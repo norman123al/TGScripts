@@ -5,7 +5,7 @@
 #feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Compare stellar halos and widths with BlurXTerminator and blink the results.
 #endif
 
-/* LRGB Deconvolution Match 1.14.3 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.14.4 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -22,7 +22,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.14.3';
+const LDM_VERSION = '1.14.4';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -196,6 +196,8 @@ function ldmBXTDefaults() {
          throw new Error('This BlurXTerminator version does not expose the required parameter: ' + key);
    if(typeof p.auto_nonstellar_psf!=='boolean')
       throw new Error('This BlurXTerminator version does not expose Automatic PSF.');
+   if(typeof p.correct_only!=='boolean')
+      throw new Error('This BlurXTerminator version does not expose Correct Only.');
    return p;
 }
 function ldmBXT(strength, halo, nonstellar) {
@@ -204,12 +206,14 @@ function ldmBXT(strength, halo, nonstellar) {
    p.adjust_star_halos=halo;
    p.sharpen_nonstellar=nonstellar;
    p.auto_nonstellar_psf=true;
+   // Correct Only suppresses sharpening even when its numeric values are set.
+   p.correct_only=false;
    // Remaining settings retain the installed process's defaults.
    return p;
 }
 
 // Empirical calibration of fractional width reduction, not a BXT transfer
-// function. Never clip the estimate; the installed process validates it.
+// function. Retain the raw estimate separately from the supported setting.
 function ldmEstimateStars(before,after,other,referenceStars){
    let result={valid:false,before:before,after:after,other:other,referenceStars:referenceStars};
    if(![before,after,other,referenceStars].every(Number.isFinite) || Math.min(before,after,other)<=0)
@@ -220,17 +224,25 @@ function ldmEstimateStars(before,after,other,referenceStars){
    if(desired<0)return {...result,reason:'The other image is already narrower than the reference result. This estimate would require negative sharpening; choose a sharper reference result.'};
    let value=referenceStars*desired/reduction;
    if(!Number.isFinite(value))return {...result,reason:'The reference calibration produced a nonfinite Sharpen Stars estimate.'};
-   return {...result,valid:true,value:value,reduction:reduction,desired:desired};
+   return {...result,valid:true,value:value,appliedValue:Math.min(value,LDM_MAX_STARS),
+      limited:value>LDM_MAX_STARS,reduction:reduction,desired:desired};
+}
+
+function ldmEstimateText(estimate){
+   if(!estimate.valid)return estimate.reason;
+   return estimate.value.toFixed(6)+'; fixed setting '+estimate.appliedValue.toFixed(6)+
+      (estimate.limited?' (BlurXTerminator maximum; the requested sharpening is unavailable).':' (held fixed during halo matching).');
 }
 
 function ldmEstimatedBXT(estimate,halo,nonstellar){
    if(!estimate.valid)throw new Error('Cannot estimate Sharpen Stars: '+estimate.reason);
    let p;
-   try{p=ldmBXT(estimate.value,halo,nonstellar);}
-   catch(e){throw new Error('Estimated Sharpen Stars = '+estimate.value.toFixed(6)+'. BlurXTerminator rejected this setting: '+
-      (e.message || String(e))+' The estimate was not clipped. No other-image BXT run was performed; the reference preview remains available.');}
-   if(Math.abs(p.sharpen_stars-estimate.value)>1e-6*Math.max(1,Math.abs(estimate.value)))
-      throw new Error('BlurXTerminator changed the Sharpen Stars estimate from '+estimate.value+' to '+p.sharpen_stars+
+   try{p=ldmBXT(estimate.appliedValue,halo,nonstellar);}
+   catch(e){throw new Error('Estimated Sharpen Stars = '+estimate.value.toFixed(6)+'; selected setting = '+estimate.appliedValue.toFixed(6)+
+      '. BlurXTerminator rejected the settings: '+(e.message || String(e))+
+      ' No other-image BXT run was performed; the reference preview remains available.');}
+   if(Math.abs(p.sharpen_stars-estimate.appliedValue)>1e-6*Math.max(1,Math.abs(estimate.appliedValue)))
+      throw new Error('BlurXTerminator changed the selected Sharpen Stars setting from '+estimate.appliedValue+' to '+p.sharpen_stars+
          '. The script will not silently substitute a different value. The reference preview remains available.');
    return p;
 }
@@ -582,7 +594,7 @@ class LDMAnalysis {
          let moffat=this.stars.filter(s=>s.model===PSFunction.Moffat).length;
          this.log('Automatic per-star PSF models: '+moffat+' Moffat; '+(this.stars.length-moffat)+
             ' Gaussian. Each pair retains its model and aperture throughout.');
-         this.log('Automatic PSF is enabled in BlurXTerminator. Remaining BXT options retain installed defaults.');
+         this.log('Automatic PSF is enabled and Correct Only is disabled in BlurXTerminator. Remaining BXT options retain installed defaults.');
          this.log('Sharpen Nonstellar='+o.nonstellar+' (user value, fixed for both images and every trial). BXT default AI/model retained.');
          this.referenceKey=ldmReference(o,this.initial);
          this.otherKey=this.referenceKey==='l'?'rgb':'l';
@@ -630,8 +642,8 @@ class LDMAnalysis {
          this.log('Reference linear fit: '+ldmFitText(rm.fit)+'.');
          this.referenceOutput=referenceOutput;this.referenceSettings=referenceSettings;
          this.estimate=ldmEstimateStars(rm.before,rm.after,this.otherKey==='l'?this.initial.l:this.initial.rgb,referenceSettings.strength);
-         this.log('Other-image Sharpen Stars estimate: '+(this.estimate.valid?this.estimate.value.toFixed(6)+' (not clipped)':this.estimate.reason));
-         this.log('Only Adjust Star Halos is optimized on '+this.otherKey+', from '+o.haloMin+' to '+o.haloMax+'. Sharpen Stars stays at the estimate; Automatic PSF stays enabled.');
+         this.log('Other-image Sharpen Stars estimate: '+ldmEstimateText(this.estimate));
+         this.log('Only Adjust Star Halos is optimized on '+this.otherKey+', from '+o.haloMin+' to '+o.haloMax+'. Sharpen Stars stays at the supported fixed setting; Automatic PSF stays enabled.');
          if(!referenceOnly)this.match();
       } catch (e) { this.dispose(); throw e; }
    }
@@ -649,7 +661,7 @@ class LDMAnalysis {
       // cannot supply enough reliable, isolated outer profiles.
       this.prepareHalos();
       try {
-         this.log('Fixed estimated Sharpen Stars='+this.estimatedStars.toFixed(6)+'. Newton search minimizes outer-profile differences; FWHM is an independent acceptance check. At most '+LDM_MAX_TRIALS+' other-image runs.');
+         this.log('Fixed Sharpen Stars='+this.estimatedStars.toFixed(6)+'. Newton search minimizes outer-profile differences; FWHM is an independent acceptance check. At most '+LDM_MAX_TRIALS+' other-image runs.');
          this.optimization=ldmHaloNewton(o,factory.adjust_star_halos,
             halo=>this.trial(this.otherKey,this.estimatedStars,halo),s=>this.log(s));
          if (!this.bestOther) throw new Error('No usable candidate has sufficient PSF and halo-profile support. Revise the reference settings or image pair.');
@@ -687,7 +699,7 @@ class LDMAnalysis {
             'RGB ('+this.sourceRGB+'): '+this.settingsText(this.best.rgb.settings)];
          this.log('FINAL BLURXTERMINATOR SETTINGS');
          for(let line of this.settingsLines)this.log(line);
-         this.log('Automatic PSF is enabled. Remaining process parameters retain installed defaults.');
+         this.log('Automatic PSF is enabled; Correct Only is disabled. Remaining process parameters retain installed defaults.');
          this.log(ldmHaloText(this.haloMetric));
          this.log('Halo wing flux ratio is other / reference after flux normalization within the common aperture. Reference dark-ring flags: '+this.referenceDarkCount+'.');
          this.log(this.describe('L vs linear RGB Y',this.final));
@@ -1068,9 +1080,9 @@ function ldmSettingsReport(a) {
    });
    if(!ready)return {rows:rows,lines:['Calculate the reference preview to show the applied BlurXTerminator settings.']};
    let other=a.referenceKey==='l'?'RGB':'Luminance';
-   let estimate=other+' Sharpen Stars estimate: '+(a.estimate.valid?a.estimate.value.toFixed(6)+' (held fixed during matching).':a.estimate.reason);
+   let estimate=other+' Sharpen Stars estimate: '+ldmEstimateText(a.estimate);
    let lines=[(done?'Result: '+(a.passed?'PASS':'REVIEW')+'    |    ':'')+
-      'Automatic PSF: on    |    BXT runs: '+a.bxtRuns];
+      'Automatic PSF: on    |    Correct Only: off    |    BXT runs: '+a.bxtRuns];
    if(done){
       lines.push(estimate);
       if(a.haloMetric)lines.push(ldmHaloText(a.haloMetric));
@@ -1144,7 +1156,7 @@ class LDMDialog extends Dialog {
       this.referenceHalo.toolTip='Default Adjust Star Halos is 0.00. Your chosen value is applied once to the reference and remains fixed during matching.';
       this.nonstellar=number(this.sharedGroup,'Sharpen Nonstellar:',o.nonstellar,0,1,2);
       this.nonstellar.toolTip='Your chosen value is fixed for both images. Automatic PSF stays enabled. Sharpen Stars is estimated from measured widths; only the other image\'s Adjust Star Halos is optimized.';
-      this.otherGroup.toolTip='Sharpen Stars is estimated from FWHM and held fixed, without clipping. Outer star profiles drive halo matching.';
+      this.otherGroup.toolTip='Sharpen Stars is estimated from FWHM, limited to the supported maximum of 0.70, and held fixed. The report shows both the estimate and the fixed setting. Outer star profiles drive halo matching.';
       this.haloMin=number(this.otherGroup,'Minimum Adjust Star Halos:',o.haloMin,LDM_MIN_HALO,LDM_MAX_HALO,2);
       this.haloMax=number(this.otherGroup,'Maximum Adjust Star Halos:',o.haloMax,LDM_MIN_HALO,LDM_MAX_HALO,2);
       this.haloMin.toolTip=this.haloMax.toolTip=this.otherGroup.toolTip+'\n\nDefault bounds -0.50 to +0.50 allow the full supported Adjust Star Halos range on the other image. Equal bounds hold its halo setting fixed. The reference uses its own settings.';

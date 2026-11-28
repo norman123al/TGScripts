@@ -14,7 +14,7 @@ After reviewing the results, choose either to create new linear image windows or
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.14.3 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.14.4 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -58,9 +58,9 @@ S_other = S_reference * (1 - F_reference_after / F_other_before) / (1 - F_refere
 
 S denotes Sharpen Stars. F denotes the median combined stellar FWHM. All three median widths use the same reference-qualified star selection. If Luminance is the reference, F_other_before is measured in the original extracted linear RGB luminance. If RGB is the reference, the estimate is calculated for Luminance instead.
 
-The estimate assumes approximately proportional fractional sharpening and similar responses in both images. It is not an exact conversion supplied by BlurXTerminator. The estimate appears below the preview tabs and stays fixed in every trial of the other image.
+The estimate assumes approximately proportional fractional sharpening and similar responses in both images. It is not an exact conversion supplied by BlurXTerminator. The report below the preview tabs shows the estimate and the fixed setting selected for the other image.
 
-The script does not cap or clip this estimate. BlurXTerminator validates the value against its own supported parameter range. If the installed process rejects it, matching stops before running the other image, reports the original estimate and process error, and keeps the reference preview available. The script cannot extend a parameter range enforced by the installed process.
+If the estimate exceeds BlurXTerminator's supported maximum of 0.70, the script retains the original estimate in the report and uses 0.70. That setting stays fixed throughout halo optimization. The report explicitly identifies the limit; the script cannot apply sharpening above the process's supported range. The final halo and FWHM checks still apply, so reaching the limit does not imply a successful match.
 
 Calibration requires a positive reference Sharpen Stars value and a measurable reduction in reference FWHM. It cannot produce a positive sharpening estimate if the other image is already narrower than the reference result. An invalid calibration is reported; no substitute sharpening value is chosen.
 
@@ -94,7 +94,7 @@ The comparison covers the reported finite apertures around reliable unsaturated 
 \section{Shared deconvolution}{
 Sharpen Nonstellar: choose the sharpening strength for nonstellar detail, from 0 to 1. Its default follows the installed BlurXTerminator default. The selected value is used for both images and remains fixed during matching.
 
-Automatic PSF is enabled for both images and every trial. All remaining BlurXTerminator options use their installed defaults.
+Automatic PSF is enabled and Correct Only is disabled for both images and every trial. Correct Only would suppress the selected stellar, halo and nonstellar sharpening, so it must remain off for this task. All remaining BlurXTerminator options use their installed defaults.
 }
 
 \section{Recommended workflow}{
@@ -106,7 +106,7 @@ Automatic PSF is enabled for both images and every trial. All remaining BlurXTer
 
 4. Use play or step to blink BEFORE BXT and AFTER initial BXT. Inspect stars, halos and nonstellar detail at 1:1 or a higher zoom. Review FWHM comparison to see how the measured reference star widths changed. If necessary, revise the reference settings and repeat this stage.
 
-5. Review the calculated Sharpen Stars estimate below the tabs. Click the bottom magnifier to optimize the other image's halo setting while holding that estimate fixed. The reference result you inspected stays fixed. You can also use the bottom magnifier directly to calculate both stages without pausing for reference inspection.
+5. Review the calculated Sharpen Stars estimate and fixed setting below the tabs. Click the bottom magnifier to optimize the other image's halo setting while holding its supported sharpening setting fixed. The reference result you inspected stays fixed. You can also use the bottom magnifier directly to calculate both stages without pausing for reference inspection.
 
 6. Inspect Matched L / RGB and FWHM comparison. Review both the halo-profile report and the final paired FWHM statistics, together with the PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.
 
@@ -144,7 +144,7 @@ This preview remains available after matching and continues to show the same ref
 \section{BlurXTerminator report}{
 The report below the tabs shows one table row for Luminance and one for RGB. The first column identifies the image and its role as reference, optimized image or pending image. Separate columns show the applied Sharpen Stars, Adjust Star Halos and Sharpen Nonstellar values. Hover over a table cell to read its full contents if an image identifier is too long to fit.
 
-After the reference-only calculation, its applied settings are shown while the other image's settings remain blank, indicated by dashes. Beneath the table, read the Automatic PSF mode, number of BlurXTerminator runs, reference before/after FWHM, paired-star count and the other image's Sharpen Stars estimate.
+After the reference-only calculation, its applied settings are shown while the other image's settings remain blank, indicated by dashes. Beneath the table, read the Automatic PSF and Correct Only modes, number of BlurXTerminator runs, reference before/after FWHM, paired-star count, and the other image's Sharpen Stars estimate and fixed setting. A note identifies estimates above the supported maximum.
 
 After matching, both rows show the settings actually used for the retained results. The accompanying text shows PASS or REVIEW, Automatic PSF mode, run count, fixed sharpening estimate, halo-profile statistics and the reason the search stopped. The estimate is reported separately from the applied settings. Changing processing settings or pressing Reset clears the calculated report.
 }
@@ -232,7 +232,9 @@ Reference below the 1.60-pixel sampling requirement: inspect whether it is overs
 
 Cannot estimate Sharpen Stars: the reference needs positive stellar sharpening and a measurable FWHM reduction. Check the reference choice and measurements. If the other image is already narrower than the reference result, reconsider which image should be the reference or the desired reference sharpening.
 
-BlurXTerminator rejects the estimate: inspect the reported value and the process's supported range. The estimate is not clipped, and no other-image BlurXTerminator run is performed. The reference preview remains available. Reconsider the reference settings or image pair; a value rejected by the installed process cannot be used by the script.
+Sharpen Stars estimate exceeds 0.70: matching continues with the supported maximum of 0.70, held fixed during halo optimization. Inspect the final FWHM and halo report. If the images still differ too much, reconsider the reference sharpening or image pair; the script cannot extend BlurXTerminator's parameter range.
+
+BlurXTerminator rejects the selected settings: matching stops before running the other image and reports the process error. The reference preview remains available. Check the installed process version, license and supported settings.
 
 Too few halo profiles: the outer wings require more space and signal than FWHM fitting. Crowding, a small isolated area, saturation, faint wings or structured background can leave fewer than 20 usable profiles. Matching stops before processing the other image, and the reference preview remains available.
 
