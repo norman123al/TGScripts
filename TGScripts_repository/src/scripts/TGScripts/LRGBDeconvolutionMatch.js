@@ -519,12 +519,23 @@ function ldmSharpenNewton(start,evaluate){
    function done(reason){return {best:best,count:cache.size,reason:reason};}
    function measured(t){return t.widthMetric.enough && Number.isFinite(t.widthResidual);}
    let first=run(start);
+   // A centered residual cannot certify a rejected image. Back off sharpening
+   // to find an admissible starting point before using its FWHM response.
+   // Reserve the last recovery trial for zero so this stays within the budget.
+   while(!ldmSafeCandidate(first) && first.strength>0 && cache.size<LDM_MAX_SHARPEN_TRIALS){
+      let strength=cache.size===LDM_MAX_SHARPEN_TRIALS-1?0:first.strength*.8;
+      let count=cache.size;first=run(strength);
+      if(cache.size===count)break;
+   }
+   if(!ldmSafeCandidate(first))return done('No admissible stellar starting trial within the supported range and trial budget');
    if(!measured(first))return done('Insufficient paired widths for stellar calibration');
-   if(Math.abs(first.widthResidual)<.005)return done('Initial setting already centers the paired FWHM residual');
+   if(first===best && Math.abs(first.widthResidual)<.005)return done('Admissible starting setting centers the paired FWHM residual');
+   if(cache.size>=LDM_MAX_SHARPEN_TRIALS)return done('Stellar calibration trial budget reached after safety recovery');
    let edge=first.widthResidual>0?LDM_MAX_STARS:0;
-   if(Math.abs(edge-start)<1e-6)return done('Sharpen Stars is at its supported boundary');
+   if(Math.abs(edge-first.strength)<1e-6)return done('Sharpen Stars is at its supported boundary');
    let second=run(edge);
    if(!measured(second))return done('Endpoint has insufficient paired widths; retained the best supported result');
+   if(second===best && Math.abs(second.widthResidual)<.005)return done('Admissible endpoint centers the paired FWHM residual');
    if(first.widthResidual*second.widthResidual>=0)return done('Target is not bracketed within the supported Sharpen Stars range');
    let lo=first.strength<second.strength?first:second,hi=lo===first?second:first;
    while(cache.size<LDM_MAX_SHARPEN_TRIALS){
@@ -536,7 +547,7 @@ function ldmSharpenNewton(start,evaluate){
       let count=cache.size,t=run(s);
       if(cache.size===count)return done('No new stellar calibration step');
       if(!measured(t))return done('Stellar trial lost measurement support');
-      if(Math.abs(t.widthResidual)<.005)return done('Paired FWHM residual centered by measured stellar calibration');
+      if(t===best && Math.abs(t.widthResidual)<.005)return done('Paired FWHM residual centered by admissible measured stellar calibration');
       if(t.widthResidual*lo.widthResidual>0)lo=t;else hi=t;
    }
    return done('Stellar calibration trial budget reached');
@@ -559,8 +570,10 @@ function ldmCost(residuals){
 /** One-parameter damped Gauss-Newton with secant derivative updates.
  * Sharpen Stars is fixed by measurement before entering the search.
  * Every halo trial starts from the original image; no final repeat is needed.
+ * The caller supplies its retention decision for successful termination. An
+ * exploratory trial can guide the derivative without qualifying as an output.
  */
-function ldmHaloNewton(o,startHalo,evaluate,log=()=>{}){
+function ldmHaloNewton(o,startHalo,evaluate,log=()=>{},isRetained=t=>ldmSafeCandidate(t)){
    let span=o.haloMax-o.haloMin,cache=new Map,best=null;
    function run(x){
       x=span>0?ldmClamp(x,0,1):0;
@@ -575,11 +588,11 @@ function ldmHaloNewton(o,startHalo,evaluate,log=()=>{}){
    let x0=span>0?ldmClamp((startHalo-o.haloMin)/span,0,1):0;
    let current=run(x0),base=current;
    function result(reason){return {best:best,count:cache.size,reason:reason};}
-   if(current.metric.pass)return result('Starting halo setting meets the profile and FWHM criteria');
+   if(current.metric.pass && isRetained(current))return result('Retained starting halo setting meets the profile and FWHM criteria');
    if(span===0)return result('The halo setting is fixed');
    let delta=x0<=0.9?0.1:-0.1,probe=run(x0+delta);
    let J=base.residuals.map((r,i)=>r!==null && probe.residuals[i]!==null?(probe.residuals[i]-r)/delta:null);
-   if(probe.metric.pass)return result('Halo derivative probe meets the profile and FWHM criteria');
+   if(probe.metric.pass && isRetained(probe))return result('Retained halo derivative probe meets the profile and FWHM criteria');
    if(!best)return result('No usable starting or halo derivative-probe result');
    let damping=1e-3,trust=0.5,rejected=0;
    function updateDerivative(from,to){
@@ -605,7 +618,7 @@ function ldmHaloNewton(o,startHalo,evaluate,log=()=>{}){
       let previousCount=cache.size,trial=run(current.x+step);
       if(!trial || cache.size===previousCount)return result('No new halo step within numerical precision');
       updateDerivative(current,trial);
-      if(trial.metric.pass)return result('Profile and FWHM criteria reached by halo adjustment');
+      if(trial.metric.pass && isRetained(trial))return result('Profile and FWHM criteria reached by retained halo adjustment');
       if(ldmUsable(trial) && trial.cost<current.cost){
          log('Halo Newton accepted step; robust loss '+current.cost.toExponential(3)+' -> '+trial.cost.toExponential(3)+'.');
          let relative=(current.cost-trial.cost)/Math.max(current.cost,1e-12);
@@ -734,7 +747,7 @@ class LDMAnalysis {
          let haloStartRuns=this.bxtRuns;
          this.log('Sharpen Stars stays fixed. Halo trials cannot worsen the retained median or P90 FWHM mismatch, lose measured stars, or introduce detected dark rings.');
          this.haloOptimization=ldmHaloNewton(o,o.haloMin,
-            halo=>this.trial(this.otherKey,this.estimatedStars,halo),s=>this.log(s));
+            halo=>this.trial(this.otherKey,this.estimatedStars,halo),s=>this.log(s),t=>t===this.bestOther);
          this.optimization={count:this.bxtRuns-1,reason:this.haloOptimization.reason};
          this.haloRuns=this.bxtRuns-haloStartRuns;
          if(this.haloOptimization.best!==this.bestOther)
