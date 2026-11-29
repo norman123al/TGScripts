@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="b458f94c65a4ef2d9559e09becfc4d21ccebb74d" type="script" releaseDate="20261129130219">
+      <package fileName="TGScripts_repository.tar.gz" sha1="f5c691870709188a228f146ba2773c26b9b045e5" type="script" releaseDate="20261129155522">
          <title>
-            TGScripts - LRGB Deconvolution Match 1.15.0
+            TGScripts - LRGB Deconvolution Match 1.15.1
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               LRGB Deconvolution Match 1.15.0 refines Sharpen Stars from measured stellar widths. If the initial trial shows dark rings or lacks reliable measurements, calibration tries weaker sharpening, even when the FWHM difference is small. Halo adjustment then keeps Sharpen Stars fixed and accepts a change only if it preserves both the median and the 90th-percentile FWHM mismatch. A rejected halo trial cannot end the search as a success, even if it passes the absolute limits.
+               LRGB Deconvolution Match 1.15.1 moves reference deconvolution to the bottom-row magnifier, which becomes inactive once the reference is ready. Use the gears to run the match, New Image to create linear output copies, or the green checkmark to apply reviewed results to both inputs with one Undo step per image. Reference before/after and Matched L / RGB each have Play/Stop and Step controls. The manual displays typeset equations and gives the complete Sharpen Stars formula in readable text, including the reference Sharpen Stars multiplier.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-11-29T13:04:56.096Z" encoding="Base64">Cgj09q6aRD+/+RiCgmp/U1isTJ7BnBnNlKJUp3svcJKaBuB0xe05/TNYAQ+FD2T+LdN1HQ9v7c85mVnYxtxkBA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-11-29T15:57:13.188Z" encoding="Base64">POfo5b2/cY7rIaQ3HcD0iVITTPigZWHlWHb1ZGFejdIAW/4l+YFvkGtSUUHZH0ftkF6qEckAb98vJ9F4MtoTAg==</Signature>
