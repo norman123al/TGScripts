@@ -85,7 +85,9 @@ For each candidate arm the script checks a short section outside the bright core
 \parameter {Minimum luminance contrast} {
 Group: Spike detection. Default: 0.025. Range: 0.0001–0.3.
 
-Contrast required to acquire a spike. In adaptive mode it scales with bright-star signal and background noise. Five out of seven samples along an arm must show directional contrast. Once a long arm is established, the script measures its straight axis and averages the light along short strips centered on that line. It compares successive strips with sky on either side. This recovers faint extensions that disappear into the noise when viewed one pixel at a time. Protection fades with the measured signal. Both sides of the ridge constrain its width so a nearby star does not widen the tip.
+Contrast required to acquire a spike. In adaptive mode the script estimates this contrast from the 99.5th and 99.9th percentiles of image brightness and the measured sky noise. This keeps unusually bright star cores from setting too high a threshold for faint arms elsewhere in the field. Five out of seven samples along an arm must show directional contrast.
+
+Once a long arm is established, the script fits a straight line to the ridge. It leaves sections with a large brightness difference between the two flanks out of that fit. If a nearby star obscures part of the ridge, the search continues for up to one measurement window along the same line. Protection resumes where the spike is measured again. Both sides of the ridge constrain its width, and protection fades with the measured signal.
 
 Raise the contrast to tighten protection or lower it to include fainter spikes. Each arm ends independently when the ridge can no longer be distinguished from the local sky, or when it reaches Maximum spike length.
 

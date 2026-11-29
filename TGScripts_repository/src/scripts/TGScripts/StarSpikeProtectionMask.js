@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.13.0
+/* Star Spike Protection Mask 1.13.1
  * Native PixInsight / PJSR script; tested with PixInsight 1.9.5.
  * TG Scripts menu package. Runtime target: PixInsight 1.9.5 with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.13.0";
+var SPM_VERSION = "1.13.1";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -334,8 +334,11 @@ SPMEngine.prototype.calibrateCutoffs=function() {
       var noise=(samples[Math.floor(.75*samples.length)]-samples[Math.floor(.25*samples.length)])/1.349;
       var scale=Math.max(bright-sky,12*noise,0.0001);
       this.coreLevel=Math.min(1,sky+Math.max(5*noise,o.coreThreshold*scale));
-      // Spike evidence is pooled along the ridge, unlike a single core pixel.
-      this.armFloor=Math.max(noise,.5*o.spikeContrast*scale,1e-6);
+      // The brightest cores set the core threshold. A few high peaks can be
+      // much brighter than the diffraction pattern. Use both bright-tail
+      // levels for the arms, with the measured sky noise as the lower bound.
+      const shoulder=Math.max(samples[Math.floor(.995*samples.length)]-sky,12*noise,.0001);
+      this.armFloor=Math.max(noise,.5*o.spikeContrast*Math.sqrt(scale*shoulder),1e-6);
    }
    console.writeln("Core cutoff: "+this.coreLevel.toFixed(6)+"; spike contrast: "+this.armFloor.toFixed(6));
 };
@@ -732,23 +735,34 @@ function SPMTipAxis(data,width,start,end) {
 SPMEngine.prototype.refineTipAxis=function(star,cs,sn,axis,length) {
    const pivot=.6*length,atPivot=axis.offset+axis.slope*pivot;
    const trials=[axis],scores=[0];
+   // The bright inner width fit can be biased by a star on one side.
+   // Also test rays through the core without forcing that fitted pivot.
+   for(let deg=-1;deg<=1;deg+=.25) {
+      trials.push({offset:0,slope:Math.tan(deg*Math.PI/180)});scores.push(0);
+   }
    for(let offset=-2.5;offset<=2.5;offset+=.5) {
       trials.push({offset:offset,slope:(atPivot-offset)/pivot});scores.push(0);
    }
-   const end=Math.min(this.o.maxLength,length+Math.min(60,.25*length));
-   for(let first=Math.ceil(.7*length);first+7<=end;first+=8) {
-      const contrasts=trials.map(line=>{
+   const end=Math.min(this.o.maxLength,length+Math.min(110,.6*length));
+   for(let first=Math.ceil(.45*length);first+7<=end;first+=8) {
+      let flankDifference=0;
+      const contrasts=trials.map((line,i)=>{
          let sum=0;
          for(let r=first;r<first+8;++r) {
             const t=line.offset+r*line.slope;
             const x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
             const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
-            sum+=ridge-(this.sample(x-5*sn,y+5*cs)+this.sample(x+5*sn,y-5*cs))/2;
+            const left=this.sample(x-5*sn,y+5*cs),right=this.sample(x+5*sn,y-5*cs);
+            sum+=ridge-(left+right)/2;
+            if(i===0)flankDifference+=Math.abs(left-right)/8;
          }
          return sum/8;
       });
       if(!contrasts.every(isFinite))continue;
       const middle=SPMQuantile(contrasts.slice(),.5),scale=Math.max(this.armFloor,Math.abs(middle));
+      // A bright field star on one side can pull the fitted axis toward it
+      // for the entire remaining length. Give clean sections the vote.
+      if(flankDifference>3*scale)continue;
       for(let i=0;i<trials.length;++i)scores[i]+=Math.max(-.4,Math.min(.4,(contrasts[i]-middle)/scale));
    }
    return trials[scores.indexOf(Math.max.apply(null,scores))];
@@ -824,8 +838,8 @@ SPMEngine.prototype.tipEndpoint=function(star,cs,sn,axis,length,limit) {
 
 /** Augment the outer part of an independently acquired arm. Interpolate the
  * narrow measured cross-sections, with zero weight at unsupported sections.
- * Two consecutive misses end the search. The last supported section bounds
- * the tip; no light is inferred beyond it or from the opposing arm. */
+ * Adjacent windows overlap. Advance a window width before declaring a long
+ * arm lost; one nearby star can obscure several consecutive measurements. */
 SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
    const length=star.lengths[arm],fitStart=Math.ceil(Math.max(12,star.radius*1.6));
    if(length<fitStart+48)return {data:data,width:width};
@@ -841,7 +855,7 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
       const cut=this.tipSection(star,cs,sn,axis,r,span);
       sections.push({r:r,cut:cut});
       if(cut && cut.confirmed){last=sections.length-1;misses=0;}else ++misses;
-      if((r>=length && misses>=2) || r===this.o.maxLength)break;
+      if((r>=length && misses*step >= (longArm?span:2*step)) || r===this.o.maxLength)break;
       if((sections.length&15)===0)SPMCheckAbort();
    }
    if(last<1)return {data:data,width:width};

@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="0fd078bc696ed80768f029e19b20a36e78ea9bc8" type="script" releaseDate="20261129224141">
+      <package fileName="TGScripts_repository.tar.gz" sha1="0d0bcc284d540fb1c7d6c23cb287a5407117026f" type="script" releaseDate="20261129231608">
          <title>
-            TGScripts - Star Spike Protection Mask 1.13.0
+            TGScripts - Star Spike Protection Mask 1.13.1
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               Star Spike Protection Mask 1.13.0 detects bright stars in sparse fields and follows straight diffraction spikes, including faint tips and arms that enter the frame from an off-image star. Local ridge measurements keep the mask from spreading onto nearby stars, galaxy cores, or blank sky. Blink the source against the protection mask or the spike-removed image in one preview, with display STF, manual stepping, and an adjustable interval. Separate buttons create a new spike-removed image or apply the median fill to the source in one undoable step.
+               Star Spike Protection Mask 1.13.1 detects fainter diffraction spikes in fields with very bright stars. When a nearby star obscures part of a long spike, the detector follows its straight axis and resumes protection where the ridge becomes visible again. Local measurements keep the mask narrow around neighboring stars and determine where each arm ends.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-11-29T22:44:10.405Z" encoding="Base64">PBCCHKIWjDCk4KzwD46WnBM2hqDlgsK8T8UEOBEHM/Oq2YWxjNeI7HvcWMotlLUG41Qx+BItcwkbnGqxyUCSCg==</Signature>
+<Signature developerId="tglebe" timestamp="2026-11-29T23:17:40.045Z" encoding="Base64">5ZZZBKlckBiR3hg2FEMHm8CpRspfVPCmNtLy0E9dNNUn/VNmUf1rpm+89XTLDnM7e7CDJs0v3KL/zZMAOLq3DA==</Signature>
