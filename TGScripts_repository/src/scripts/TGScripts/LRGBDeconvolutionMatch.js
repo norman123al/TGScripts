@@ -5,7 +5,7 @@
 #feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Compare stellar halos and widths with BlurXTerminator and blink the results.
 #endif
 
-/* LRGB Deconvolution Match 1.14.4 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.15.0 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -18,11 +18,12 @@
  * to the same trial. FWHM measurements use fixed source positions and one PSF
  * model family per star, with fit rejection and matched-star support checks.
  * Halo optimization compares background-subtracted, flux-normalized annular
- * pixel profiles at fixed radii. FWHM remains an independent acceptance check.
+ * pixel profiles at fixed radii. Measured stellar sharpening is refined first;
+ * subsequent halo trials preserve the retained FWHM match.
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.14.4';
+const LDM_VERSION = '1.15.0';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -34,6 +35,7 @@ const LDM_MIN_FWHM = 1.6;
 const LDM_MEDIAN_MISMATCH = 0.05;
 const LDM_TAIL_MISMATCH = 0.10; // P90 and supported field-region medians.
 const LDM_MAX_TRIALS = 10;
+const LDM_MAX_SHARPEN_TRIALS = 6;
 const LDM_HALO_BINS = 6;
 const LDM_HALO_MEDIAN = 0.10;
 const LDM_HALO_TAIL = 0.25;
@@ -230,8 +232,8 @@ function ldmEstimateStars(before,after,other,referenceStars){
 
 function ldmEstimateText(estimate){
    if(!estimate.valid)return estimate.reason;
-   return estimate.value.toFixed(6)+'; fixed setting '+estimate.appliedValue.toFixed(6)+
-      (estimate.limited?' (BlurXTerminator maximum; the requested sharpening is unavailable).':' (held fixed during halo matching).');
+   return estimate.value.toFixed(6)+'; initial setting '+estimate.appliedValue.toFixed(6)+
+      (estimate.limited?' (limited to the BlurXTerminator maximum before measured refinement).':' (starting point for measured refinement).');
 }
 
 function ldmEstimatedBXT(estimate,halo,nonstellar){
@@ -480,6 +482,65 @@ function ldmPrefer(a,b){
    if(a.haloMetric && b.haloMetric && (a.haloMetric.dark===0)!==(b.haloMetric.dark===0))return a.haloMetric.dark===0;
    return a.cost<b.cost;
 }
+// Retain the same measured stars. Losing difficult fits must not improve rank.
+function ldmKeepsSupport(a,b){
+   return !b || b.fits.every((f,i)=>!f || !!a.fits[i]) &&
+      b.profiles.every((p,i)=>!p || !!a.profiles[i]);
+}
+function ldmSafeCandidate(t){return ldmUsable(t) && t.haloMetric.dark===0;}
+function ldmPreferWidth(a,b){
+   if(!ldmSafeCandidate(a))return false;
+   if(!ldmSafeCandidate(b))return true;
+   if(!ldmKeepsSupport(a,b))return false;
+   let x=a.widthMetric,y=b.widthMetric;
+   if(Math.abs(x.median-y.median)>1e-9)return x.median<y.median;
+   if(Math.abs(x.p90-y.p90)>1e-9)return x.p90<y.p90;
+   return a.cost<b.cost;
+}
+function ldmWidthPreserved(a,b){
+   return ldmSafeCandidate(a) && ldmKeepsSupport(a,b) &&
+      a.widthMetric.median<=b.widthMetric.median+1e-9 &&
+      a.widthMetric.p90<=b.widthMetric.p90+1e-9;
+}
+/** Calibrate on the other image itself, at the selected minimum halo setting.
+ * Signed residual is positive when the other image's stars are wider, for
+ * either reference choice. An unsafe endpoint may bracket the root but is
+ * never retained. Flat/unbracketed responses retain the best measured trial.
+ */
+function ldmSharpenNewton(start,evaluate){
+   let cache=new Map,best=null;
+   function run(s){
+      s=ldmClamp(s,0,LDM_MAX_STARS);
+      let key=s.toFixed(8);if(cache.has(key))return cache.get(key);
+      let t=evaluate(s);cache.set(key,t);
+      if(ldmPreferWidth(t,best))best=t;
+      return t;
+   }
+   function done(reason){return {best:best,count:cache.size,reason:reason};}
+   function measured(t){return t.widthMetric.enough && Number.isFinite(t.widthResidual);}
+   let first=run(start);
+   if(!measured(first))return done('Insufficient paired widths for stellar calibration');
+   if(Math.abs(first.widthResidual)<.005)return done('Initial setting already centers the paired FWHM residual');
+   let edge=first.widthResidual>0?LDM_MAX_STARS:0;
+   if(Math.abs(edge-start)<1e-6)return done('Sharpen Stars is at its supported boundary');
+   let second=run(edge);
+   if(!measured(second))return done('Endpoint has insufficient paired widths; retained the best supported result');
+   if(first.widthResidual*second.widthResidual>=0)return done('Target is not bracketed within the supported Sharpen Stars range');
+   let lo=first.strength<second.strength?first:second,hi=lo===first?second:first;
+   while(cache.size<LDM_MAX_SHARPEN_TRIALS){
+      if(hi.strength-lo.strength<.005)return done('Stellar calibration bracket converged');
+      let s=lo.strength-lo.widthResidual*(hi.strength-lo.strength)/(hi.widthResidual-lo.widthResidual);
+      // Keep the secant step inside the bracket; avoid duplicate endpoint runs.
+      s=ldmClamp(s,lo.strength+.002,hi.strength-.002);
+      if(!Number.isFinite(s))return done('Stellar response is flat');
+      let count=cache.size,t=run(s);
+      if(cache.size===count)return done('No new stellar calibration step');
+      if(!measured(t))return done('Stellar trial lost measurement support');
+      if(Math.abs(t.widthResidual)<.005)return done('Paired FWHM residual centered by measured stellar calibration');
+      if(t.widthResidual*lo.widthResidual>0)lo=t;else hi=t;
+   }
+   return done('Stellar calibration trial budget reached');
+}
 // Width residuals are retained for diagnostic tests, not for halo optimization.
 function ldmResiduals(reference,fits){
    return reference.map((r,i)=>r && fits[i]?Math.log(fits[i].f/r.f):null);
@@ -565,6 +626,7 @@ class LDMAnalysis {
       this.owned=[]; this.o=o; this.report=[]; this.outputs=null; this.status=status;
       this.appliedToInputs=false;
       this.bxtRuns=0;this.bestOther=null;this.referenceBefore=null;this.referenceOutput=null;
+      this.trialCache=new Map;this.searchPhase='sharpen';
       try {
          ldmValidate(l,rgb,o); ldmBXT(0,o.haloMin,o.nonstellar); // Fail before allocating on missing BXT.
          this.sourceL=l.id; this.sourceRGB=rgb.id;
@@ -643,7 +705,7 @@ class LDMAnalysis {
          this.referenceOutput=referenceOutput;this.referenceSettings=referenceSettings;
          this.estimate=ldmEstimateStars(rm.before,rm.after,this.otherKey==='l'?this.initial.l:this.initial.rgb,referenceSettings.strength);
          this.log('Other-image Sharpen Stars estimate: '+ldmEstimateText(this.estimate));
-         this.log('Only Adjust Star Halos is optimized on '+this.otherKey+', from '+o.haloMin+' to '+o.haloMax+'. Sharpen Stars stays at the supported fixed setting; Automatic PSF stays enabled.');
+         this.log('Sharpen Stars will be refined on '+this.otherKey+' at halo '+o.haloMin+', then held fixed during halo matching. Automatic PSF stays enabled.');
          if(!referenceOnly)this.match();
       } catch (e) { this.dispose(); throw e; }
    }
@@ -654,21 +716,34 @@ class LDMAnalysis {
       if(!referenceOutput)throw new Error('Calculate the reference first.');
       // Preflight without allocating or executing a trial. Keep the reference
       // preview available when the calibration or process parameter is rejected.
-      let factory=ldmBXTDefaults();
-      let fixedProcess=ldmEstimatedBXT(this.estimate,ldmClamp(factory.adjust_star_halos,o.haloMin,o.haloMax),o.nonstellar);
-      this.estimatedStars=fixedProcess.sharpen_stars;
+      let initialProcess=ldmEstimatedBXT(this.estimate,o.haloMin,o.nonstellar);
       // This preflight keeps the reference preview available if the image pair
       // cannot supply enough reliable, isolated outer profiles.
       this.prepareHalos();
       try {
-         this.log('Fixed Sharpen Stars='+this.estimatedStars.toFixed(6)+'. Newton search minimizes outer-profile differences; FWHM is an independent acceptance check. At most '+LDM_MAX_TRIALS+' other-image runs.');
-         this.optimization=ldmHaloNewton(o,factory.adjust_star_halos,
+         this.searchPhase='sharpen';
+         this.log('Refining Sharpen Stars from measured paired FWHM at halo '+o.haloMin+'. At most '+LDM_MAX_SHARPEN_TRIALS+' stellar trials.');
+         this.sharpening=ldmSharpenNewton(initialProcess.sharpen_stars,
+            strength=>this.trial(this.otherKey,strength,o.haloMin));
+         if(!this.bestOther)throw new Error('No sufficiently supported stellar trial without detected dark rings. Reconsider the reference settings or halo limits.');
+         this.estimatedStars=this.bestOther.strength;
+         this.sharpeningSettings=this.bestOther.settings;
+         this.sharpeningWidth=this.bestOther.widthMetric;
+         this.log('Stellar calibration: '+this.sharpening.reason+'. Refined Sharpen Stars='+this.estimatedStars.toFixed(6)+'.');
+         this.searchPhase='halo';
+         let haloStartRuns=this.bxtRuns;
+         this.log('Sharpen Stars stays fixed. Halo trials cannot worsen the retained median or P90 FWHM mismatch, lose measured stars, or introduce detected dark rings.');
+         this.haloOptimization=ldmHaloNewton(o,o.haloMin,
             halo=>this.trial(this.otherKey,this.estimatedStars,halo),s=>this.log(s));
+         this.optimization={count:this.bxtRuns-1,reason:this.haloOptimization.reason};
+         this.haloRuns=this.bxtRuns-haloStartRuns;
+         if(this.haloOptimization.best!==this.bestOther)
+            this.optimization.reason+='; retained the better FWHM match instead of a halo-only improvement';
          if (!this.bestOther) throw new Error('No usable candidate has sufficient PSF and halo-profile support. Revise the reference settings or image pair.');
          let fixed={strength:referenceSettings.strength,halo:referenceSettings.halo,fits:referenceFits,settings:referenceSettings};
          this.best=this.referenceKey==='l'?{l:fixed,rgb:this.bestOther}:{l:this.bestOther,rgb:fixed};
          this.log('Optimizer stopped: '+this.optimization.reason+'.');
-         this.log('Actual BlurXTerminator runs: '+this.bxtRuns+' (1 reference + '+this.optimization.count+' other-image trials; no final repeat).');
+         this.log('Actual BlurXTerminator runs: '+this.bxtRuns+' (1 reference + '+this.sharpening.count+' stellar + '+this.haloRuns+' additional halo trials; cached trials reused; no final repeat).');
          this.log('Selected stellar sharpening: L='+this.best.l.strength.toFixed(4)+'; RGB='+this.best.rgb.strength.toFixed(4));
          this.log('Selected star halo adjustment: L='+this.best.l.halo.toFixed(4)+'; RGB='+this.best.rgb.halo.toFixed(4));
          status('Measuring the retained best result and preparing the scatter plot...');
@@ -770,7 +845,9 @@ class LDMAnalysis {
    }
    trial(key,strength,halo) {
       if(key===this.referenceKey)throw new Error('The fixed reference must not be searched.');
-      this.status('Newton trial '+this.bxtRuns+'/'+LDM_MAX_TRIALS+': '+(key==='l'?'L':'RGB')+' stars '+strength.toFixed(4)+', halos '+halo.toFixed(4)+'...');
+      let cacheKey=key+':'+strength.toFixed(6)+':'+halo.toFixed(6);
+      if(this.trialCache.has(cacheKey))return this.trialCache.get(cacheKey);
+      this.status((this.searchPhase==='sharpen'?'Stellar calibration':'Halo optimization')+' trial '+this.bxtRuns+': '+(key==='l'?'L':'RGB')+' stars '+strength.toFixed(4)+', halos '+halo.toFixed(4)+'...');
       let w=this.process(key,strength,halo);
       try {
          let fits=this.measureWindow(w,key);
@@ -779,19 +856,25 @@ class LDMAnalysis {
          t.haloMetric=ldmCompareHalos(this.referenceHalos,t.profiles);
          t.residuals=t.haloMetric.residuals;t.cost=ldmCost(t.residuals);
          t.widthMetric=this.referenceKey==='l'?ldmCompare(this.referenceFits,fits,this.stars):ldmCompare(fits,this.referenceFits,this.stars);
+         t.widthResidual=(this.referenceKey==='l'?-1:1)*t.widthMetric.signed;
          t.metric={...t.widthMetric,pass:t.widthMetric.pass && t.haloMetric.pass && this.referenceDarkCount===0};
          let valid=fits.filter(v=>v);
          this.log('Trial '+key+' stars='+t.strength.toFixed(6)+', halos='+t.halo.toFixed(6)+': '+valid.length+' fits; median '+ldmMedian(valid.map(v=>v.f)).toFixed(3)+' px; profile loss '+t.cost.toExponential(4)+'.');
          this.log(ldmHaloText(t.haloMetric)+'; FWHM '+(t.widthMetric.pass?'PASS':'REVIEW')+'.');
-         if(ldmPrefer(t,this.bestOther)){
+         this.log('Paired FWHM mismatch: '+(100*t.widthMetric.median).toFixed(2)+'% median / '+(100*t.widthMetric.p90).toFixed(2)+'% P90.');
+         let preserve=this.searchPhase!=='halo' || !this.bestOther || ldmWidthPreserved(t,this.bestOther);
+         if(preserve && ldmPreferWidth(t,this.bestOther)){
             if(this.bestOther){let old=this.bestOther.window;ldmClose(old);this.owned=this.owned.filter(v=>v!==old);this.bestOther.window=null;}
             t.window=w;this.owned.push(w);this.bestOther=t;w=null;
          }
+         else if(this.searchPhase==='halo' && !preserve)this.log('Retained the previous result: this halo trial worsens FWHM, loses support, or detects dark rings.');
+         this.trialCache.set(cacheKey,t);
          return t;
       } finally { ldmClose(w); }
    }
    dispose() {
       for (let w of this.owned) ldmClose(w);this.owned=[];this.outputs=null;this.referenceOutput=null;
+      this.trialCache.clear();
       if(this.referenceBefore)this.referenceBefore.free();this.referenceBefore=null;
    }
    publish() {
@@ -1085,6 +1168,8 @@ function ldmSettingsReport(a) {
       'Automatic PSF: on    |    Correct Only: off    |    BXT runs: '+a.bxtRuns];
    if(done){
       lines.push(estimate);
+      if(a.sharpening)lines.push('Measured Sharpen Stars: '+a.estimatedStars.toFixed(6)+' (fixed during halo matching); '+
+         a.sharpening.count+' stellar trials + '+a.haloRuns+' additional halo trials. FWHM match preserved.');
       if(a.haloMetric)lines.push(ldmHaloText(a.haloMetric));
       if(a.referenceDarkCount>0)lines.push('Reference dark-ring flags: '+a.referenceDarkCount+'; inspect the reference preview.');
       lines.push('Stopped: '+a.optimization.reason.replace(/\.+$/,'')+'.');
@@ -1155,8 +1240,8 @@ class LDMDialog extends Dialog {
       this.referenceStars.toolTip='Default Sharpen Stars is 0.50. Your chosen value is applied once to the reference and remains fixed during matching.';
       this.referenceHalo.toolTip='Default Adjust Star Halos is 0.00. Your chosen value is applied once to the reference and remains fixed during matching.';
       this.nonstellar=number(this.sharedGroup,'Sharpen Nonstellar:',o.nonstellar,0,1,2);
-      this.nonstellar.toolTip='Your chosen value is fixed for both images. Automatic PSF stays enabled. Sharpen Stars is estimated from measured widths; only the other image\'s Adjust Star Halos is optimized.';
-      this.otherGroup.toolTip='Sharpen Stars is estimated from FWHM, limited to the supported maximum of 0.70, and held fixed. The report shows both the estimate and the fixed setting. Outer star profiles drive halo matching.';
+      this.nonstellar.toolTip='Your chosen value is fixed for both images. Automatic PSF stays enabled. Sharpen Stars is refined from measured trials, then held fixed while matching halos.';
+      this.otherGroup.toolTip='Sharpen Stars is refined from paired FWHM measurements at the minimum halo setting, within 0 to 0.70. It then stays fixed. Halo trials preserve the retained median and P90 FWHM match. The report shows the initial estimate and applied settings.';
       this.haloMin=number(this.otherGroup,'Minimum Adjust Star Halos:',o.haloMin,LDM_MIN_HALO,LDM_MAX_HALO,2);
       this.haloMax=number(this.otherGroup,'Maximum Adjust Star Halos:',o.haloMax,LDM_MIN_HALO,LDM_MAX_HALO,2);
       this.haloMin.toolTip=this.haloMax.toolTip=this.otherGroup.toolTip+'\n\nDefault bounds -0.50 to +0.50 allow the full supported Adjust Star Halos range on the other image. Equal bounds hold its halo setting fixed. The reference uses its own settings.';
