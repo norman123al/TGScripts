@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="f5c691870709188a228f146ba2773c26b9b045e5" type="script" releaseDate="20261129155522">
+      <package fileName="TGScripts_repository.tar.gz" sha1="0fd078bc696ed80768f029e19b20a36e78ea9bc8" type="script" releaseDate="20261129224141">
          <title>
-            TGScripts - LRGB Deconvolution Match 1.15.1
+            TGScripts - Star Spike Protection Mask 1.13.0
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               LRGB Deconvolution Match 1.15.1 moves reference deconvolution to the bottom-row magnifier, which becomes inactive once the reference is ready. Use the gears to run the match, New Image to create linear output copies, or the green checkmark to apply reviewed results to both inputs with one Undo step per image. Reference before/after and Matched L / RGB each have Play/Stop and Step controls. The manual displays typeset equations and gives the complete Sharpen Stars formula in readable text, including the reference Sharpen Stars multiplier.
+               Star Spike Protection Mask 1.13.0 detects bright stars in sparse fields and follows straight diffraction spikes, including faint tips and arms that enter the frame from an off-image star. Local ridge measurements keep the mask from spreading onto nearby stars, galaxy cores, or blank sky. Blink the source against the protection mask or the spike-removed image in one preview, with display STF, manual stepping, and an adjustable interval. Separate buttons create a new spike-removed image or apply the median fill to the source in one undoable step.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-11-29T15:57:13.188Z" encoding="Base64">POfo5b2/cY7rIaQ3HcD0iVITTPigZWHlWHb1ZGFejdIAW/4l+YFvkGtSUUHZH0ftkF6qEckAb98vJ9F4MtoTAg==</Signature>
+<Signature developerId="tglebe" timestamp="2026-11-29T22:44:10.405Z" encoding="Base64">PBCCHKIWjDCk4KzwD46WnBM2hqDlgsK8T8UEOBEHM/Oq2YWxjNeI7HvcWMotlLUG41Qx+BItcwkbnGqxyUCSCg==</Signature>

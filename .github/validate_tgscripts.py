@@ -39,7 +39,8 @@ INCLUDE = re.compile(r'^\s*#include\s+(?:"([^"\n]+)"|<([^>\n]+)>)', re.M)
 FEATURE_DOC = re.compile(r'^\s*#feature-doc\s+("?)([^\n"]+?)\1\s*$', re.M)
 HELP_LITERAL = re.compile(r'["\']/(?:doc/)?(scripts/[^"\'\n]+\.html)["\']')
 HELP_ID = re.compile(r'\bDialog\.browseScriptDocumentation\(\s*["\']([\w-]+)["\']')
-PIDOC_IMAGE = re.compile(r'\\image(?:\[[^\]\n]*\])?[ \t]*(?:\{([^}\n]+)\}|([^\s{}]+))')
+PIDOC_IMAGE = re.compile(r'(?<!\\)\\(image|imageselect)\b(?:\[(?:\\.|[^\]\\])*\])?\s*')
+PIDOC_IMAGE_SWITCH = re.compile(r"\bpidoc_setImgSrc\(\s*'[^']*'\s*,\s*'([^']+)'\s*\)")
 TEXT_SUFFIXES = {".css", ".html", ".js", ".jsh", ".json", ".svg", ".txt", ".xsgn"}
 WINDOWS_DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", re.I)
 
@@ -75,6 +76,51 @@ class HelpLinks(HTMLParser):
         if tag in {"a", "img", "link", "script"}:
             key = "src" if tag in {"img", "script"} else "href"
             self.links.extend(value for name, value in attrs if name == key and value)
+            for name, value in attrs:
+                if name in {"onmouseover", "onmouseout"} and value:
+                    self.links.extend(PIDOC_IMAGE_SWITCH.findall(value))
+
+
+def pidoc_argument(text, start):
+    """Read one bare or braced argument, including nested markup in captions."""
+    while start < len(text) and text[start].isspace():
+        start += 1
+    pos, depth = start, 0
+    braced = text.startswith("{", start)
+    while pos < len(text):
+        char = text[pos]
+        if char == "\\" and pos + 1 < len(text) and text[pos + 1] in "{}%\\":
+            pos += 2
+            continue
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            if depth == 0:
+                break
+            depth -= 1
+            if braced and depth == 0:
+                return text[start + 1:pos].strip(), pos + 1
+        elif depth == 0 and char.isspace():
+            break
+        pos += 1
+    if depth or pos == start:
+        raise ValueError("expected a PiDoc image argument")
+    return text[start:pos], pos
+
+
+def pidoc_images(content):
+    content = re.sub(r"(?<!\\)%[^\n]*", "", content)
+    for match in PIDOC_IMAGE.finditer(content):
+        value, _ = pidoc_argument(content, match.end())
+        if match[1] == "image":
+            yield value
+        else:
+            # A gallery contains alternating image paths and captions.
+            pos = 0
+            while pos < len(value):
+                image, pos = pidoc_argument(value, pos)
+                _, pos = pidoc_argument(value, pos)
+                yield image
 
 
 def references(path, content):
@@ -99,8 +145,8 @@ def references(path, content):
             if url.path and not (url.scheme or url.netloc or url.path.startswith("/")):
                 yield posixpath.join(posixpath.dirname(path), unquote(url.path))
     elif path.startswith(f"{PIDOC}/") and path.endswith(".pidoc"):
-        for braced, bare in PIDOC_IMAGE.findall(content):
-            yield posixpath.join(posixpath.dirname(path), braced or bare)
+        for image in pidoc_images(content):
+            yield posixpath.join(posixpath.dirname(path), image)
 
 
 def check_layout(path, errors):
