@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="23eb23c43ae61f4a0382b406df8f49713462ab00" type="script" releaseDate="20261128175142">
+      <package fileName="TGScripts_repository.tar.gz" sha1="b458f94c65a4ef2d9559e09becfc4d21ccebb74d" type="script" releaseDate="20261129130219">
          <title>
-            TGScripts - SubframeQualityReview 0.78.3
+            TGScripts - LRGB Deconvolution Match 1.15.0
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview 0.78.3 marks lights rejected by the WBPP run log, even when paths differ in capitalization. The review toolbar can reject lower-scoring lights and mask detected trails on copies of retained registered frames. Integrate retained lights using the saved WBPP settings and blink each reviewed master against the original. Disabled inputs stay excluded. Adding registered lights outside the saved integration requires explicit selection.
+               LRGB Deconvolution Match 1.15.0 refines Sharpen Stars from measured stellar widths. If the initial trial shows dark rings or lacks reliable measurements, calibration tries weaker sharpening, even when the FWHM difference is small. Halo adjustment then keeps Sharpen Stars fixed and accepts a change only if it preserves both the median and the 90th-percentile FWHM mismatch. A rejected halo trial cannot end the search as a success, even if it passes the absolute limits.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-11-28T17:56:04.705Z" encoding="Base64">Ww68h/ZM0uoXs3PLORnMYpKcJYdCdmLqQwIZzgouJuki/brpY6WxLiilH5Rw3yKTJ24zaH1JdL1SrQhqQ/pTDA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-11-29T13:04:56.096Z" encoding="Base64">Cgj09q6aRD+/+RiCgmp/U1isTJ7BnBnNlKJUp3svcJKaBuB0xe05/TNYAQ+FD2T+LdN1HQ9v7c85mVnYxtxkBA==</Signature>
