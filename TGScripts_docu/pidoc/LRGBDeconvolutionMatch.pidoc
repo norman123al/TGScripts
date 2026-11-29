@@ -60,7 +60,9 @@ After the reference preview, the script estimates Sharpen Stars for the other im
         {1 - F_{\mathrm{ref,after}} / F_{\mathrm{ref,before}}} \]
 :#}
 
-Here S is the Sharpen Stars setting and F is the median combined stellar FWHM. The numerator gives the fractional reduction needed in the other image. The denominator gives the reduction measured in the reference. All three median widths use the same reference-qualified stars. When Luminance is the reference, the other image's starting width is measured in the original extracted linear RGB luminance. When RGB is the reference, the script estimates sharpening for Luminance.
+Here S is the Sharpen Stars setting and F is the median combined stellar FWHM. To find the reduction needed in the other image, divide the reference width after deconvolution by the other image's width before deconvolution, then subtract that ratio from one. To find the measured reference reduction, divide the reference width after deconvolution by its width before deconvolution, then subtract that ratio from one. Multiply the reference Sharpen Stars setting by the needed reduction and divide by the measured reference reduction to estimate Sharpen Stars for the other image.
+
+All three median widths use the same reference-qualified stars. When Luminance is the reference, the other image's starting width is measured in the original extracted linear RGB luminance. When RGB is the reference, the script estimates sharpening for Luminance.
 
 The estimate assumes approximately proportional fractional sharpening and similar responses in both images. It is not an exact conversion supplied by BlurXTerminator. It provides the starting value for measured refinement, since different images can respond differently to the same sharpening strength.
 
