@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="23eb23c43ae61f4a0382b406df8f49713462ab00" type="script" releaseDate="20261128175142">
+      <package fileName="TGScripts_repository.tar.gz" sha1="f5c691870709188a228f146ba2773c26b9b045e5" type="script" releaseDate="20261129155522">
          <title>
-            TGScripts - SubframeQualityReview 0.78.3
+            TGScripts - LRGB Deconvolution Match 1.15.1
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview 0.78.3 marks lights rejected by the WBPP run log, even when paths differ in capitalization. The review toolbar can reject lower-scoring lights and mask detected trails on copies of retained registered frames. Integrate retained lights using the saved WBPP settings and blink each reviewed master against the original. Disabled inputs stay excluded. Adding registered lights outside the saved integration requires explicit selection.
+               LRGB Deconvolution Match 1.15.1 moves reference deconvolution to the bottom-row magnifier, which becomes inactive once the reference is ready. Use the gears to run the match, New Image to create linear output copies, or the green checkmark to apply reviewed results to both inputs with one Undo step per image. Reference before/after and Matched L / RGB each have Play/Stop and Step controls. The manual displays typeset equations and gives the complete Sharpen Stars formula in readable text, including the reference Sharpen Stars multiplier.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-11-28T17:56:04.705Z" encoding="Base64">Ww68h/ZM0uoXs3PLORnMYpKcJYdCdmLqQwIZzgouJuki/brpY6WxLiilH5Rw3yKTJ24zaH1JdL1SrQhqQ/pTDA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-11-29T15:57:13.188Z" encoding="Base64">POfo5b2/cY7rIaQ3HcD0iVITTPigZWHlWHb1ZGFejdIAW/4l+YFvkGtSUUHZH0ftkF6qEckAb98vJ9F4MtoTAg==</Signature>
