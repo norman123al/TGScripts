@@ -329,6 +329,7 @@ SPMEngine.prototype.calibrateCutoffs=function() {
          for(var x=Math.floor(y/stride)%stride;x<this.width;x+=stride)
             samples.push(this.a[y*this.width+x]);
       var sky=SPMQuantile(samples,.5);
+      this.adaptiveSky=sky;
       var bright=samples[Math.floor(.999*samples.length)];
       var noise=(samples[Math.floor(.75*samples.length)]-samples[Math.floor(.25*samples.length)])/1.349;
       var scale=Math.max(bright-sky,12*noise,0.0001);
@@ -386,17 +387,18 @@ SPMEngine.prototype.findCores=function() {
    for (var p=0;p<n;++p) {
       if ((p&1048575)==0) SPMCheckAbort();
       if (!flags[p]) continue;
-      var head=0,tail=1;queue[0]=p;flags[p]=0;
-      var area=0,sx=0,sy=0,sxx=0,syy=0,sxy=0,weight=0,peak=0,x0=w,y0=h,x1=0,y1=0;
+      var level=flags[p],head=0,tail=1;queue[0]=p;flags[p]=0;
+      var area=0,sx=0,sy=0,sxx=0,syy=0,sxy=0,weight=0,peak=0,smoothedPeak=0,x0=w,y0=h,x1=0,y1=0;
       while (head<tail) {
          var k=queue[head++],yy=Math.floor(k/w),xx=k-yy*w,v=s[k];
          ++area;sx+=xx*v;sy+=yy*v;weight+=v;peak=Math.max(peak,a[k]);
+         smoothedPeak=Math.max(smoothedPeak,v);
          sxx+=xx*xx*v;syy+=yy*yy*v;sxy+=xx*yy*v;
          x0=Math.min(x0,xx);x1=Math.max(x1,xx);y0=Math.min(y0,yy);y1=Math.max(y1,yy);
          for (var dy=-1;dy<=1;++dy) for (var dx=-1;dx<=1;++dx) {
             if ((!dx&&!dy)||xx+dx<0||xx+dx>=w||yy+dy<0||yy+dy>=h) continue;
             var q=k+dy*w+dx;
-            if (!flags[q]) continue;
+            if (flags[q]!==level) continue;
             flags[q]=0;
             if (tail==queue.length) {
                var grown=new Int32Array(Math.min(n,queue.length*2));
@@ -406,18 +408,43 @@ SPMEngine.prototype.findCores=function() {
          }
          if ((head&65535)==0) SPMCheckAbort();
       }
-      // Exclude extended regions; this tool is intended for stars-only images.
-      if (area>=o.minArea && area<=100000 &&
-          x1-x0<Math.max(512,w*.15) && y1-y0<Math.max(512,h*.15)) {
+      if (area>=o.minArea) {
          var cx=sx/weight,cy=sy/weight;
          var vx=sxx/weight-cx*cx,vy=syy/weight-cy*cy,cov=sxy/weight-cx*cy;
          var spread=Math.sqrt((vx-vy)*(vx-vy)+4*cov*cov);
          var edge=x0==0||y0==0||x1==w-1||y1==h-1;
+         var radius=Math.sqrt(area/Math.PI);
+         var thinExtent=Math.max(x1-x0,y1-y0)>4*radius;
          // Elongated galaxy nuclei can mimic a pair of collinear arms.
          // Keep clipped stars and honor explicit core-only selection.
-         if(o.adaptThresholds&&o.minArms>0&&!edge&&vx+vy+spread>3*(vx+vy-spread))continue;
-         found.push({x:cx,y:cy,area:area,peak:peak,
-            radius:Math.sqrt(area/Math.PI),edge:edge});
+         var elongated=o.adaptThresholds&&o.minArms>0&&!edge&&
+                       (vx+vy+spread>3*(vx+vy-spread) || thinExtent);
+         var oversized=area>100000 || x1-x0>=Math.max(512,w*.15) || y1-y0>=Math.max(512,h*.15);
+         if(elongated || oversized) {
+            // In a sparse field, a bright core and its dimmer arms can all
+            // exceed the sky-based cutoff. Re-segment just this component at
+            // the requested fraction of its resolved peak. Other stars keep
+            // their original sensitivity. Each component gets one retry.
+            if(level===1 && o.adaptThresholds) {
+               var localCutoff=this.adaptiveSky+o.coreThreshold*(smoothedPeak-this.adaptiveSky);
+               if(localCutoff>this.coreLevel) {
+                  for(var j=0;j<tail;++j)if(s[queue[j]]>=localCutoff)flags[queue[j]]=2;
+                  --p; // The original seed was the earliest pixel of this component.
+               }
+            }
+            continue;
+         }
+         if(edge && thinExtent) {
+            // A bright inward arm can pull the centroid far from the clipped
+            // core. Start the edge fit on the brighter part of that component.
+            var halfPeak=(this.coreLevel+smoothedPeak)/2,bx=0,by=0,total=0;
+            for(var j=0;j<tail;++j) {
+               var q=queue[j],excess=s[q]-halfPeak;
+               if(excess>0){bx+=(q%w)*excess;by+=Math.floor(q/w)*excess;total+=excess;}
+            }
+            if(total>0){cx=bx/total;cy=by/total;}
+         }
+         found.push({x:cx,y:cy,area:area,peak:peak,radius:radius,edge:edge});
       }
    }
    this.candidates=found.sort(function(a,b){return b.area-a.area;});
@@ -565,11 +592,21 @@ SPMEngine.prototype.measureStar=function(star) {
       // Seed on five supported samples in seven. Once acquired, follow weaker
       // continuous signal and allow short gaps. No pixels are filled across a
       // gap unless the transverse measurement finds signal there.
-      var recent=[],end=0,strongest=0;
-      var seedLimit=start+Math.max(30,Math.ceil(star.radius));
+      var recent=[],end=0,strongest=0,firstStrip=start;
+      var armAngle=angle+arm*Math.PI/2,cs=Math.cos(armAngle),sn=Math.sin(armAngle);
+      var seedRange=Math.max(30,Math.ceil(star.radius));
       for(var r=start;r<=o.maxLength;++r) {
-         var p=this.strip(star,angle+arm*Math.PI/2,r);
-         if(!p)break;
+         var p=this.strip(star,armAngle,r);
+         if(!p) {
+            if(!star.edge || recent.length)break;
+            // A fitted center can be off-frame. Search until the first usable
+            // strip, unless its three-pixel ridge is already pointing away.
+            var x=star.x+r*cs,y=star.y+r*sn;
+            if((x < -1 && cs<=0)||(x>this.width && cs>=0)||
+               (y < -1 && sn<=0)||(y>this.height && sn>=0))break;
+            continue;
+         }
+         if(!recent.length)firstStrip=r;
          recent.push(p.excess);
          if(recent.length>7)recent.shift();
          if(recent.length===7) {
@@ -580,9 +617,9 @@ SPMEngine.prototype.measureStar=function(star) {
                for(var j=6;j>=0;--j)if(recent[j]>=threshold){end=r-6+j;break;}
             }
          }
-         if(end?r-end>=18:r>=seedLimit)break;
+         if(end?r-end>=18:r-firstStrip>=seedRange)break;
       }
-      if(end>0 && !this.hasSpikeRidge(star,angle+arm*Math.PI/2,start,end)){end=0;strongest=0;}
+      if(end>0 && !this.hasSpikeRidge(star,armAngle,firstStrip,end)){end=0;strongest=0;}
       if(end>=o.maxLength-1&&end>0)star.truncated=true;
       star.evidence.push(strongest);star.lengths.push(end);
       if(end>0)++star.arms;
@@ -717,6 +754,8 @@ SPMEngine.prototype.refineTipAxis=function(star,cs,sn,axis,length) {
    return trials[scores.indexOf(Math.max.apply(null,scores))];
 };
 
+const SPM_TIP_SKY_OFFSETS=[-15,-10,-6,6,10,15];
+
 /** Compare the ridge with six parallel sky strips. Each group averages eight
  * longitudinal samples. Their median rejects compact sources, and the scatter
  * of the sky strips accounts for locally correlated noise. Measure the width
@@ -724,7 +763,7 @@ SPMEngine.prototype.refineTipAxis=function(star,cs,sn,axis,length) {
 SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    const t=axis.offset+r*axis.slope;
    if(!isFinite(this.sample(star.x+r*cs-t*sn,star.y+r*sn+t*cs)))return null;
-   const skyOffsets=[-15,-10,-6,6,10,15],cuts=[],deviations=[];
+   const cuts=[],deviations=[];
    const start=Math.min(r-span/2,this.o.maxLength-23);
    for(let first=start;first<start+span;first+=8) {
       const sums=new Float64Array(15);
@@ -737,7 +776,7 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
          if(!isFinite(this.sample(bx-15*sn,by+15*cs)) ||
             !isFinite(this.sample(bx+15*sn,by-15*cs)))continue;
          for(let t=-4;t<=4;++t)sums[t+4]+=this.sample(bx-t*sn,by+t*cs);
-         for(let k=0;k<6;++k)sums[9+k]+=this.sample(bx-skyOffsets[k]*sn,by+skyOffsets[k]*cs);
+         for(let k=0;k<6;++k)sums[9+k]+=this.sample(bx-SPM_TIP_SKY_OFFSETS[k]*sn,by+SPM_TIP_SKY_OFFSETS[k]*cs);
          ++count;
       }
       if(count<6)continue;
@@ -760,6 +799,27 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    }
    weights.push(0);
    return {weights:weights,confirmed:signal>=floor && prominence>=.65*floor};
+};
+
+/** A long averaging window can still see the inner arm after its center has
+ * crossed onto sky. Bound the extension by the last locally supported ridge
+ * sample. The median of the same sky strips rejects a star on one flank.
+ * A seven-pixel neighborhood ending at the sample must also show contrast. */
+SPMEngine.prototype.tipEndpoint=function(star,cs,sn,axis,length,limit) {
+   if(limit<=length)return limit;
+   let end=length;
+   const recent=[],floor=.25*this.armFloor;
+   for(let r=Math.max(0,length-6);r<=limit;++r) {
+      const t=axis.offset+r*axis.slope,x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
+      const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
+      const sky=SPM_TIP_SKY_OFFSETS.map(d=>this.sample(x-d*sn,y+d*cs)).filter(isFinite);
+      const contrast=sky.length===6?ridge-SPMQuantile(sky,.5):0;
+      recent.push(isFinite(contrast)?contrast:0);
+      if(recent.length>7)recent.shift();
+      if(r>length && contrast>=.5*floor && recent.length===7 &&
+         SPMQuantile(recent.slice(),.5)>=floor)end=r;
+   }
+   return end;
 };
 
 /** Augment the outer part of an independently acquired arm. Interpolate the
@@ -785,7 +845,8 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
       if((sections.length&15)===0)SPMCheckAbort();
    }
    if(last<1)return {data:data,width:width};
-   const tip=sections[last].r,newLength=Math.max(length,tip);
+   const tip=this.tipEndpoint(star,cs,sn,axis,length,sections[last].r);
+   const newLength=Math.max(length,tip);
    const newWidth=Math.max(width,Math.ceil(Math.max(Math.abs(axis.offset+axis.slope*start),
                                                      Math.abs(axis.offset+axis.slope*tip)))+4);
    const stride=2*newWidth+1,oldStride=2*width+1;
@@ -805,7 +866,7 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
    }
    for(let i=1;i<=last;++i) {
       const a=sections[i-1],b=sections[i],left=a.weights,right=b.weights;
-      for(let r=a.r;r<=b.r;++r) {
+      for(let r=a.r;r<=Math.min(b.r,tip);++r) {
          const axisT=axis.offset+axis.slope*r,f=(r-a.r)/(b.r-a.r);
          const fade=Math.min(1,(r-start)/step,tip===this.o.maxLength?1:(tip-r)/step);
          for(let t=Math.ceil(axisT-4);t<=Math.floor(axisT+4);++t) {

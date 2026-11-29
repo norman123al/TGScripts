@@ -58,6 +58,8 @@ Documentation icon: Open the built-in help.
 
 \parameter {Adapt thresholds to image brightness} {
 Enabled by default. The script samples the median sky level, the bright end of the image histogram and the sky noise. It uses these measurements to convert both thresholds into luminance units. The Process Console shows the effective cutoffs. Turn this option off to enter absolute normalized luminance values. A saved instance with absolute thresholds opens with this option off.
+
+In a sparse field, the initial cutoff can join a bright core to its fainter arms. If that region is too elongated or too large to qualify, the detector measures the core again using its own peak brightness. Other stars keep their original cutoff.
 }
 
 \parameter {Minimum bright-core area (px)} {
@@ -86,6 +88,8 @@ Group: Spike detection. Default: 0.025. Range: 0.0001–0.3.
 Contrast required to acquire a spike. In adaptive mode it scales with bright-star signal and background noise. Five out of seven samples along an arm must show directional contrast. Once a long arm is established, the script measures its straight axis and averages the light along short strips centered on that line. It compares successive strips with sky on either side. This recovers faint extensions that disappear into the noise when viewed one pixel at a time. Protection fades with the measured signal. Both sides of the ridge constrain its width so a nearby star does not widen the tip.
 
 Raise the contrast to tighten protection or lower it to include fainter spikes. Each arm ends independently when the ridge can no longer be distinguished from the local sky, or when it reaches Maximum spike length.
+
+For a star centered outside the image, the detector starts measuring each arm where it first becomes visible. At the faint end of a long spike, it checks the local ridge against sky strips on both sides before extending the mask.
 }
 
 \parameter {Measure spike angle automatically} {
