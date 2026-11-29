@@ -1,0 +1,214 @@
+\documentclass PIScriptDoc
+
+\script StarSpikeProtectionMask
+
+\brief {Create luminance-guided protection masks for bright stars and diffraction spikes.}
+
+\keywords {stars, diffraction spikes, luminance, mask, growth, preview}
+
+\description {
+Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.
+
+\s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
+
+Use PixInsight 1.9.5 with the V8 scripting engine and a linear or stretched RGB or grayscale image. The detector is intended for roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+}
+
+\usage {
+1. Open your luminance, RGB or stars-only image and launch StarSpikeProtectionMask from Script > TG Scripts.
+
+2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.
+
+3. Click the magnifier to open Preview. Under Blink source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Step forward or Play to inspect a spike.
+
+4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.
+
+5. Adjust Core radius to change only the central profiles. To expand protection around both cores and spikes, try Grow protected area = 2 pixels. Add blur only if you want softer transitions.
+
+6. Click the green checkmark to create the mask. Save the XISF when prompted. Cancelling the save dialog leaves the generated image open.
+
+7. Assign the generated image as a mask to the matching target, enable masking and leave Invert Mask OFF. Inspect the mask overlay before applying your image process.
+}
+
+\section {Installation} {
+Launch the installed script from Script > TG Scripts > StarSpikeProtectionMask. To try a local copy, choose Script > Execute Script File and select StarSpikeProtectionMask.js.
+}
+
+
+\section {Interface and symbol buttons} {
+Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. The Preview tab lets you choose which image to blink against the source. Values in pixels refer to the full-resolution source at every preview zoom.
+
+Triangle: New instance: drag to the workspace to store the current settings.
+
+Magnifier: Update preview and selected-star count.
+
+Green checkmark: Create the full-resolution mask and optionally save it.
+
+Click the picture with a plus sign to create a new spike-removed image in a separate window.
+
+Click the picture with a pencil to apply spike removal directly to the selected source. PixInsight Undo restores the previous pixels in one step.
+
+Red cross: Close the dialog.
+
+Reset symbol: Restore all parameter defaults, keeping the selected source image. Clear the preview and return to Settings; click the magnifier to recalculate. Saved instance icons are unchanged.
+
+Documentation icon: Open the built-in help.
+}
+
+
+\parameter {Adapt thresholds to image brightness} {
+Enabled by default. The script samples the median sky level, the bright end of the image histogram and the sky noise. It uses these measurements to convert both thresholds into luminance units. The Process Console shows the effective cutoffs. Turn this option off to enter absolute normalized luminance values. A saved instance with absolute thresholds opens with this option off.
+}
+
+\parameter {Minimum bright-core area (px)} {
+Group: Star selection. Default: 100. Range: 1–10000 whole pixels.
+
+The main lower limit for choosing stars. It counts connected pixels above Core luminance threshold after slight smoothing. Increase it to select fewer, larger bright cores; decrease it to include smaller ones. It is a size-based brightness measure, not a stellar magnitude. Changing this value does not expand the mask of a star that remains selected.
+}
+
+\parameter {Core luminance threshold} {
+Group: Star selection. Default: 0.60. Range: 0.0001–0.9999.
+
+In adaptive mode this is a fraction of the measured bright-star signal above the sky, subject to a noise floor. In absolute mode this is a normalized luminance level. Lower it when the actual image samples are too dark for stars to qualify. Changing this threshold also changes measured core areas, so review the minimum-area setting afterward. ScreenTransferFunction (STF) is a display stretch and does not change these measurements.
+}
+
+\parameter {Required spike arms (0 = any)} {
+Group: Star selection. Default: 2. Range: 0–4 whole arms.
+
+The number of detected arms a star must have to qualify. Two accommodates many asymmetric or partly clipped stars. Three or four makes selection stricter. At zero, any core that meets the brightness and area limits can receive protection, including a compact galaxy nucleus.
+
+For each candidate arm the script checks a short section outside the bright core. A spike has a narrow ridge with fainter light on both sides. Comparing the near and far sides at the same distances from the core helps distinguish diffraction from a broad galaxy bulge. This uses the source image and works on unsolved images and stars-only layers.
+}
+
+\parameter {Minimum luminance contrast} {
+Group: Spike detection. Default: 0.025. Range: 0.0001–0.3.
+
+Contrast required to acquire a spike. In adaptive mode it scales with bright-star signal and background noise. Five out of seven samples along an arm must show directional contrast. Once a long arm is established, the script measures its straight axis and averages the light along short strips centered on that line. It compares successive strips with sky on either side. This recovers faint extensions that disappear into the noise when viewed one pixel at a time. Protection fades with the measured signal. Both sides of the ridge constrain its width so a nearby star does not widen the tip.
+
+Raise the contrast to tighten protection or lower it to include fainter spikes. Each arm ends independently when the ridge can no longer be distinguished from the local sky, or when it reaches Maximum spike length.
+}
+
+\parameter {Measure spike angle automatically} {
+Group: Spike detection. Default: On. Range: On or Off.
+
+Estimate the shared spike direction from bright stars, then refine it for individual stars. Turn it off to enter a manual direction.
+}
+
+\parameter {Spike-axis angle (degrees)} {
+Group: Spike detection. Default: 0. Range: 0–90 degrees.
+
+Manual direction of one spike axis, measured clockwise from the image's horizontal axis. It is used only when automatic angle measurement is off. Either of the two perpendicular axes can be specified.
+}
+
+\parameter {Maximum spike length (px)} {
+Group: Spike detection. Default: 600. Range: 30–3000 whole pixels.
+
+The maximum distance searched from a star's center along each arm. Increase it if the console reports that spikes reach this limit. It is a search limit, not a growth control: increasing it has no effect when the measured spikes already end sooner.
+}
+
+\parameter {Core radius (\%)} {
+Group: Mask settings. Default: 100. Range: 10–200 percent.
+
+Scale the luminance-shaped central profile. At 100 percent it uses the measured extent; 60 percent makes it smaller. The effect is confined to the core profile, leaving the measured spike arms in place. Protection within the footprint follows luminance rather than forming a uniformly black disk.
+}
+
+\parameter {Grow protected area (px)} {
+Group: Mask settings. Default: 0. Range: 0–12 whole pixels.
+
+Expand all existing protection around cores, spike sides and spike tips by a circular radius. Zero disables growth. Start with 2 or 3 pixels. Gray protection levels are retained, the selected-star count does not change, and nearby protected regions can merge. Growth is applied before whole-mask blur.
+}
+
+\parameter {Whole-mask blur sigma (0 = off)} {
+Group: Mask settings. Default: 0. Range: 0–25 pixels.
+
+Gaussian smoothing of the completed mask. Zero disables blur; 2 pixels is a useful starting point when additional softness is wanted. Sigma is the Gaussian standard deviation. Blur spreads transitions and can turn narrow black spikes gray, reducing their protection. It does not select more stars or provide an exact growth distance.
+}
+
+\parameter {Offer to save the mask as XISF} {
+Group: Mask settings. Default: On. Range: On or Off.
+
+Show a save dialog after interactive mask creation. If disabled, save the generated image with File > Save As. Cancelling Save leaves the mask available. Choose a destination different from the source image.
+}
+
+\section {Preview and source comparison} {
+The magnifier calculates the full-resolution mask, including growth and blur. Choose Protection mask under Blink source with to inspect its coverage. Choose Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan. Use the mouse wheel to zoom and drag to pan.
+
+At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.
+
+Step forward pauses and switches once. Play alternates the frames and Stop holds the displayed frame. Interval (s) sets how long each frame is shown, from 0.10 to 10.00 seconds, with a default of 0.75. You can change the interval or comparison during playback. Leaving the tab stops playback.
+
+Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness. The new-instance triangle saves the comparison, interval and STF preference.
+
+Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.
+}
+
+\section {Create or apply a spike-removed image} {
+In the bottom row, click the picture with a plus sign to create a separate spike-removed image. The new window uses the source dimensions and sample format. Its name includes \c{_spikes_removed}. Use File > Save As to keep it.
+
+To edit the open source view, click the picture with a pencil. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal uses the script's protection mask and preserves alpha channels. Any previously enabled image mask is restored after the operation.
+
+The green checkmark and view-target instances create protection masks. The blink selector affects only the preview. Each bottom-row button performs the same action whichever comparison is displayed.
+}
+
+
+\section {Adjust mask size} {
+A practical starting sequence is: select stars with the area and detection controls; inspect the luminance profiles with Core radius at 100, growth at 0 and blur at 0; adjust the core size if necessary; add 2 pixels of growth; then add modest blur only if needed. Refresh and inspect after each step.
+
+A growth radius of 2 pixels expands a long straight spike by approximately 2 pixels on each side, making it about 4 pixels wider. The operation uses a circular footprint on the pixel grid and is clipped at image boundaries. Because black is the protected region, the corresponding operation in MorphologicalTransformation is Erosion of this mask, or Dilation of its inverse. Growth preserves graded protection instead of converting the mask to a binary image.
+}
+
+
+\section {Growth examples} {
+These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.
+
+Move the pointer over a growth value to compare these images in place.
+\imageselect[imageWidth:441px,imageHeight:auto,menupos:bottom] {
+   growth_0px_detail.png {0 pixels}
+   growth_2px_detail.png {2 pixels}
+   growth_5px_detail.png {5 pixels}
+}
+}
+
+\section {Save and reuse settings} {
+Choose the source and settings, then drag the triangle onto an empty part of the workspace. Double-click the resulting process icon to open PixInsight's Script panel and click its blue Apply Global circle to reopen the mask dialog. Save the process icons or the project to retain them across sessions. Keep the script at its installed location. The icon stores the parameters and source view identifier, not source pixels or the preview bitmap.
+
+If the saved source is closed or renamed, select a source in the dialog. Dragging an instance onto a main image runs immediately on that image, using the stored settings and creating a separate mask. This execution mode leaves the result open without a save dialog; use File > Save As. Apply instances to full images, not PixInsight previews, so the output covers the entire target.
+}
+
+
+\section {Troubleshooting} {
+Too many stars are selected: Increase Minimum bright-core area first. To restrict selection to clearer diffraction patterns, increase Required spike arms.
+
+A desired star is missing: Reduce Minimum bright-core area. If the source is dark, lower Core luminance threshold. If the core qualifies but the arms are faint or clipped, reduce Minimum luminance contrast or Required spike arms.
+
+A field star lies on a spike: Pixels shared with the spike receive spike protection. When Required spike arms is positive, a smaller star centered on a larger star's measured spike needs evidence on a different axis to qualify for its own core. At zero, all qualifying cores are intentionally protected. Check the measured footprint with growth and blur at zero before adding a margin.
+
+The mask is too wide around the core: Reduce Core radius. If faint wings remain too extensive, increase Minimum luminance contrast. Inspect with growth and blur set to zero while adjusting the underlying profile.
+
+Cores and spikes need more protection: Increase Grow protected area, starting at 2 pixels. Refresh the preview at 1:1.
+
+If a spike tip looks cut short, compare the mask with the STF-enabled source preview at 1:1. When the console reports a length-limit warning, increase Maximum spike length and refresh the preview. Otherwise try lowering Minimum luminance contrast. Faint tips can appear gray in the mask because they receive partial protection.
+
+A control seems to do nothing: Area and arm count choose stars; they do not resize retained stars. Maximum length affects only spikes that reach the search limit. Manual angle is active only with automatic measurement off. Refresh the preview after any change.
+
+A blurred spike looks gray instead of black: Reduce Whole-mask blur sigma. For a wider protected band, increase growth before adding blur.
+
+No stars are selected: Reduce the area or luminance cutoffs. Check actual image brightness rather than its STF appearance. The script does not create an empty all-white mask.
+
+The mask does not align with the target: Confirm that source and target have the same dimensions and alignment. Apply identical cropping, resizing and rotation to both.
+
+A calculation needs to stop: Use Abort in the PixInsight Process Console. Partial output is closed on cancellation.
+}
+
+
+\section {Suitable images and limitations} {
+Luminance is extracted using the source RGB working space; grayscale input is used directly. Color and image stretch affect the measured signal. For a linear image, enable adaptive thresholds first. Lower the minimum core area if smaller spiked stars are missing. If only one arm is visible near the frame edge, set Required spike arms to 1. Inspect the mask at 1:1. Noise, diffraction from nearby stars and elongated nonstellar structures can still affect selection. The detector assumes two approximately perpendicular spike axes. Curved or unusually broad spikes, severe crowding, nebulosity, and stars lying on another star's spike can require manual correction. The transverse profile search is bounded to 12–32 pixels on each side of an axis. Frame-clipped stars have less evidence available, and growth cannot extend outside the image.
+}
+
+
+\section {Applying and saving the mask} {
+Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF. The script performs all image processing in PixInsight. Its optional XISF output is written to the location you choose in the save dialog. The mask is not applied automatically. Keep it geometrically aligned with the target. The output can be saved and reopened as XISF for use with any image having the same alignment.
+}
+
+
+\make
