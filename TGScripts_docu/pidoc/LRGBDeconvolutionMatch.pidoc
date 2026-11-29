@@ -14,7 +14,7 @@ After reviewing the results, choose either to create new linear image windows or
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.15.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.15.1 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -52,11 +52,15 @@ These values are applied once to the reference. Inspect the Reference before/aft
 }
 
 \section{Other image: estimated sharpening and halo optimization}{
-Sharpen Stars is calculated after the reference preview using this empirical estimate:
+After the reference preview, the script estimates Sharpen Stars for the other image from the fractional reduction in the reference star widths.
 
-S_other = S_reference * (1 - F_reference_after / F_other_before) / (1 - F_reference_after / F_reference_before).
+\equation[unnumbered]{#:
+\[ S_{\mathrm{other}} = S_{\mathrm{ref}}\,
+   \frac{1 - F_{\mathrm{ref,after}} / F_{\mathrm{other,before}}}
+        {1 - F_{\mathrm{ref,after}} / F_{\mathrm{ref,before}}} \]
+:#}
 
-S denotes Sharpen Stars. F denotes the median combined stellar FWHM. All three median widths use the same reference-qualified star selection. If Luminance is the reference, F_other_before is measured in the original extracted linear RGB luminance. If RGB is the reference, the estimate is calculated for Luminance instead.
+Here S is the Sharpen Stars setting and F is the median combined stellar FWHM. The numerator gives the fractional reduction needed in the other image. The denominator gives the reduction measured in the reference. All three median widths use the same reference-qualified stars. When Luminance is the reference, the other image's starting width is measured in the original extracted linear RGB luminance. When RGB is the reference, the script estimates sharpening for Luminance.
 
 The estimate assumes approximately proportional fractional sharpening and similar responses in both images. It is not an exact conversion supplied by BlurXTerminator. It provides the starting value for measured refinement, since different images can respond differently to the same sharpening strength.
 
@@ -84,7 +88,14 @@ For each star, a circular aperture and a separate outer background annulus fit i
 
 Six annuli sample the outer profile from a radius equal to the reference star's combined FWHM to the flux-aperture radius. Both images use the same radii in registered-image pixels, held fixed for every trial. Each profile follows its measured stellar center. Annular flux is expressed as a fraction of the flux in the full aperture. The measurement therefore responds to both the amount and radial distribution of light in the wings.
 
-The halo mismatch for a star is the sum of absolute differences between its six normalized annular fluxes, divided by the average of the two profiles' summed absolute annular fluxes. Zero means identical profiles. The halo criteria require a median mismatch of no more than 10 percent and a 90th-percentile mismatch of no more than 25 percent. These are practical acceptance limits, not statistical confidence intervals.
+For one star, let r\sub{k} and o\sub{k} be the normalized flux in annulus k of the reference and other image, respectively. The halo mismatch sums the absolute flux differences across the six annuli and divides by the mean total absolute wing flux.
+
+\equation[unnumbered]{#:
+\[ H = \frac{2\sum_{k=1}^{6} \left|o_k-r_k\right|}
+            {\sum_{k=1}^{6} \left(\left|o_k\right|+\left|r_k\right|\right)} \]
+:#}
+
+Zero means identical measured profiles. The report expresses H as a percentage. The halo criteria require a median mismatch of at most 10 percent and a 90th-percentile mismatch of at most 25 percent across the measured stars.
 
 Profile selection requires adequate total stellar and outer-wing signal, room for the background annulus, and reliable measurements in both source images and the deconvolved reference. At least 20 profiles are required. This selection stays fixed during matching; a trial must retain at least 20 profiles and 80 percent of that selection. Failed measurements incur a penalty and cannot improve the search by disappearing.
 
@@ -106,31 +117,31 @@ Automatic PSF is enabled and Correct Only is disabled for both images and every 
 
 2. Set the reference Sharpen Stars and Adjust Star Halos values, choose Sharpen Nonstellar, and review the other image's halo limits.
 
-3. In Reference before/after, click the magnifier inside the tab. Only the reference is deconvolved at this stage.
+3. Click the magnifier in the bottom action row to deconvolve the reference. The script opens Reference before/after and disables the magnifier while that reference result is available.
 
 4. Use play or step to blink BEFORE BXT and AFTER initial BXT. Inspect stars, halos and nonstellar detail at 1:1 or a higher zoom. Review FWHM comparison to see how the measured reference star widths changed. If necessary, revise the reference settings and repeat this stage.
 
-5. Review the initial Sharpen Stars estimate below the tabs. Click the bottom magnifier to refine the other image's sharpening from actual FWHM measurements, then match its halos with that sharpening held fixed. The reference result you inspected stays fixed. You can also use the bottom magnifier directly to calculate both stages without pausing for reference inspection.
+5. Review the initial Sharpen Stars estimate below the tabs. Click the gears in the bottom row to match the other image to the reference you inspected. The script refines stellar sharpening using measured FWHM, then holds sharpening fixed while matching halos. To run both stages together, click the gears before calculating a reference preview.
 
 6. Inspect Matched L / RGB and FWHM comparison. Review both the halo-profile report and the final paired FWHM statistics, together with the PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.
 
-7. Choose how to use the results. Click the green checkmark to create two new linear output images, or click the blue square next to it to apply the results directly to the two input images. Apply a display STF as needed and save the images when ready.
+7. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.
 
 Stellar refinement uses at most six other-image trials. Halo matching considers at most ten settings, reusing the retained stellar trial, so matching requires at most sixteen BlurXTerminator runs including the reference. It normally stops earlier when measurements converge. The actual execution count, separate stellar and additional halo counts, and stopping reason appear below the tabs. Use the Process Console Abort control to cancel a calculation.
 
-Changing processing settings clears the current previews. Changing display options does not rerun BlurXTerminator. After a completed match, the bottom magnifier calculates a fresh pair. Recalculate if an input image has been edited outside the script.
+Changing either input or a processing setting clears the current results. With both inputs selected, the magnifier then becomes available again. Changing a display option or switching tabs keeps the prepared reference. After a completed match, click the gears to calculate a fresh pair. Recalculate if an input image has been edited outside the script.
 }
 
 \section{Using the results}{
 Both result buttons become available after the full match, including a result marked REVIEW. Inspect the previews and the report before using either button. Neither button runs BlurXTerminator again, stretches the data, performs LRGB combination or saves files to disk.
 
-Green checkmark: create two new image windows and leave the inputs unchanged. Their names use the input image identifiers with a _BXT suffix; an additional numeric suffix avoids a name conflict.
+The New Image symbol creates two linear image windows and preserves both inputs. The new names use the input image identifiers with a _BXT suffix. A numeric suffix avoids name conflicts.
 
-Blue square: replace the pixels of both selected input images with the reviewed deconvolved results. No new output windows are created. The input names, image metadata and display settings are retained. The full images are updated, irrespective of attached masks; the masks and their enabled states are retained.
+The green checkmark applies the reviewed results directly to both selected input images. It replaces their pixels and preserves their names, metadata and display settings. The update covers each full image, including masked pixels, and preserves any attached masks and their enabled states.
 
 Each input receives one Undo step. Close the script, activate the relevant image and use PixInsight's Undo to restore its previous pixels. Undo each image separately to restore the pair. Save the images yourself when you are satisfied.
 
-After applying, the blue square is disabled for those results. The previews and report remain available, and the green checkmark can still create copies of the same results. Calculating again uses the current input pixels: undo the application first if you want to try different settings on the original data.
+After applying, the green checkmark is disabled for those results. The previews and report remain available, and the New Image symbol can still create copies. A new calculation uses the current input pixels. Undo the application first to try different settings on the original data.
 
 If an original input has been closed or its processing history or geometry has changed, applying is refused. Select the intended inputs and calculate a fresh preview.
 }
@@ -138,7 +149,7 @@ If an original input has been closed or its processing history or geometry has c
 \section{Reference before/after preview}{
 This tab compares the reference before deconvolution with its initial BlurXTerminator result. An RGB reference is displayed as its extracted luminance in both frames.
 
-Play alternates every 0.75 seconds. Step pauses blinking and switches one frame. The label above the image identifies BEFORE BXT or AFTER initial BXT. Zoom and pan are preserved while switching frames. Use the magnifier symbols above the image for zoom in, zoom out, 1:1 and fit.
+Use Play and Step below the image in Reference before/after to compare the original reference with its deconvolved result. Play alternates frames every 0.75 seconds and changes to a black Stop square during playback. Step pauses blinking and switches one frame. The label above the image identifies BEFORE BXT or AFTER initial BXT. Zoom and pan are preserved while switching frames. The zoom controls above the image provide zoom in, zoom out, 1:1 and fit.
 
 Display STF uses the same display stretch for both frames, based on the original reference. Brightness is not equalized between the before and after images. Disable Display STF to view the linear data directly.
 
@@ -164,7 +175,13 @@ Green outlined diamonds: final deconvolved Luminance on the horizontal axis, and
 
 The legend explicitly identifies the horizontal (x) and vertical (y) measurements for every series. Blue and orange keep their colors whichever image is the reference. The reference and optimized image are identified in the legend. The green final-image comparison is added only after matching finishes.
 
-For each star, the fitted PSF provides widths along its major and minor axes. The combined FWHM is their geometric mean: sqrt(FWHM_x * FWHM_y), the diameter of a circle with the same area as the fitted half-maximum ellipse. All widths are measured in pixels on the registered image grid. The legend reports median combined, major-axis and minor-axis widths in horizontal / vertical order.
+For each star, the fitted PSF provides widths along its major and minor axes. Their geometric mean gives the combined FWHM, the diameter of a circle with the same area as the fitted half-maximum ellipse.
+
+\equation[unnumbered]{#:
+\[ F = \sqrt{F_{\mathrm{major}}\,F_{\mathrm{minor}}} \]
+:#}
+
+All widths are measured in pixels on the registered image grid. The legend reports median combined, major-axis and minor-axis widths in horizontal / vertical order.
 
 Each series has its own paired-star count and least-squares straight-line fit of its vertical widths against its horizontal widths, with a freely fitted slope and intercept. Its fitted line has the same color as its points and spans their measured horizontal range. Every displayed pair contributes equally to that series' fit.
 
@@ -174,13 +191,27 @@ A dashed gray y = x line marks equal FWHM values. For the blue and orange before
 
 For blue and orange, the paired count is shown relative to the initial reliable common-star selection. The reference series includes valid before/after measurements; the optimized image uses reference-qualified stars with valid measurements in its retained result. The green series counts valid pairs relative to the reference-qualified selection used during matching. A star with a rejected measurement is excluded from both sides of that comparison. Counts can differ between series.
 
-The fitted equation uses x and y as defined in the legend. R-squared, also called the coefficient of determination, is the fraction of the variation in the vertical widths explained by that series' fitted line. A value of 1 means a perfect straight-line fit; 0 means the line explains none of that variation. For example, 0.60 means that the fit explains 60 percent of the measured variation in y. A high R-squared does not establish equal star widths: points can follow a straight line that differs from y = x. It also does not assess image quality or guarantee a good LRGB match. A short explanation appears below the scatter plot.
+For each star i, the fitted line predicts its vertical width from its horizontal width. The slope is m and the intercept is b. R\sup{2}, the coefficient of determination, gives the fraction of the measured vertical variation explained by the fitted line.
 
-If horizontal widths have insufficient spread, no fitted line is shown and the reason is displayed. R-squared is undefined when all vertical widths are equal.
+\equation[unnumbered]{#:
+\[ \hat{y}_i = m x_i + b, \qquad
+   R^2 = 1 - \frac{\sum_i (y_i-\hat{y}_i)^2}{\sum_i (y_i-\bar{y})^2} \]
+:#}
+
+Here y\sub{i} is the measured vertical width, the hat marks its predicted value, and the bar marks the mean measured vertical width. A value of 1 means a perfect straight-line fit. A value of 0.60 means the line explains 60 percent of the measured variation. Even with a high R\sup{2}, a fitted line can differ from the equality line. Use the dashed line and the paired mismatch to judge agreement in star widths.
+
+If horizontal widths have insufficient spread, no fitted line is shown and the reason is displayed. R\sup{2} is undefined when all vertical widths are equal.
 
 The reference measurements and fit stay unchanged when the additional series are added. Viewing this tab or switching display options does not run BlurXTerminator again. Changing processing settings or pressing Reset clears the plotted results.
 
-Below the plot, the final comparison reports paired-star count, median absolute mismatch and 90th-percentile mismatch between final Luminance and extracted RGB luminance. A 90th-percentile value of 10 percent means that 90 percent of the measured pairs differ by no more than that amount. Relative mismatch is the width difference divided by the average of the two widths.
+Below the plot, the final comparison reports the paired-star count and the median and 90th percentile of the absolute FWHM mismatch. For one star, the mismatch is the absolute difference between its final Luminance and extracted RGB luminance widths, divided by their mean.
+
+\equation[unnumbered]{#:
+\[ D = \frac{2\left|F_{\mathrm{L}}-F_{\mathrm{RGB}}\right|}
+            {F_{\mathrm{L}}+F_{\mathrm{RGB}}} \]
+:#}
+
+The report expresses D as a percentage. A 90th-percentile value of 10 percent means that 90 percent of the measured pairs differ by no more than that amount.
 
 PASS means the halo-profile, dark-ring and star-width criteria are met, including separate FWHM comparisons of the red, green and blue channels against L. Halo profiles are compared between L and extracted RGB luminance. REVIEW means at least one criterion was not met. You can still create the images for inspection. The reference is not weakened to force agreement. The Process Console provides individual RGB-channel and regional results.
 
@@ -190,7 +221,7 @@ Similar FWHMs do not guarantee identical star profiles, halos or appearance afte
 \section{Matched L / RGB preview}{
 This tab blinks the final deconvolved L against the extracted luminance of the final deconvolved RGB image. The frame label identifies the image and whether it is the reference. The RGB output itself remains a color image.
 
-Play, step, zoom and pan work as in the reference preview. Display STF uses a shared display stretch. Align preview brightness compensates for brightness differences to make star widths easier to compare. Turn it off when you want to inspect the unadjusted relative brightness.
+Use Play and Step below the image in Matched L / RGB to blink or switch between the two results. Zoom and pan work as in the reference preview. Display STF uses a shared display stretch. Align preview brightness compensates for brightness differences to make star widths easier to compare. Turn it off when you want to inspect the unadjusted relative brightness.
 
 All display adjustments affect only the preview. They do not stretch or normalize the output images.
 }
@@ -208,19 +239,19 @@ The Process Console reports how many stars were accepted. The plot shows the num
 }
 
 \section{Symbol buttons}{
-Reference-tab magnifier: calculate the reference deconvolution and its before/after preview.
+The magnifier in the bottom row deconvolves the reference and opens its before/after preview. It is available when both inputs are selected, processing is idle, and the current settings have no prepared reference.
 
-Bottom magnifier: match the other image to the prepared reference, or calculate both stages if needed. After completion, calculate a fresh pair.
+The gears match the other image to the prepared reference, or calculate both stages if needed. After completion, click the gears again to calculate a fresh pair.
 
-Play/stop and step: blink or switch frames in the active preview tab.
+Reference before/after and Matched L / RGB each have their own Play/Stop and Step buttons beneath the image. They become available when that preview has frames. Switching tabs stops playback.
 
 Triangle: drag onto the workspace to save your selected images and settings as a process instance. Run the instance globally with those images open.
 
 Reset: restore defaults, clear both image selections and clear the previews and estimate. Reference Sharpen Stars returns to 0.50 and Adjust Star Halos to 0.00; the other image's halo limits return to -0.50 through +0.50.
 
-Green checkmark: create two linear output windows from the completed match. It is unavailable after the reference-only stage.
+The New Image symbol creates two linear output windows from the completed match and preserves both inputs. It becomes available after matching.
 
-Blue square: apply the completed results to both input images with one Undo step per image. It is unavailable after the reference-only stage or after the same results have already been applied.
+The green checkmark applies the reviewed results to both input images with one Undo step per image. It becomes available after matching and is disabled once those results have been applied.
 
 Red cross: close the script. Created output images and changes applied to input images are retained.
 

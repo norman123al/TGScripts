@@ -5,7 +5,7 @@
 #feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Compare stellar halos and widths with BlurXTerminator and blink the results.
 #endif
 
-/* LRGB Deconvolution Match 1.15.0 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.15.1 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -23,7 +23,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.15.0';
+const LDM_VERSION = '1.15.1';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -1199,18 +1199,12 @@ class LDMDialog extends Dialog {
    constructor(o) {
       super(); this.windowTitle='LRGB Deconvolution Match '+LDM_VERSION;
       this.analysis=null;this.frames=null;this.referenceFrames=null;this.running=false;
-      this.blinking=false;this.referenceBlinking=false;this.frame=0;this.referenceFrame=1;
+      this.blinking=false;this.frame=0;this.referenceFrame=1;
       this.timer=new Timer(0.75,false,this);
       this.timer.onTimeout=()=>{
          if(!this.blinking || this.running) return;
-         try { this.showFrame(1-this.frame); this.timer.start(); }
+         try { this.advancePreview(); this.timer.start(); }
          catch(e) { this.stopBlink(); this.status.text='Blink stopped: '+(e.message || String(e)); }
-      };
-      this.referenceTimer=new Timer(0.75,false,this);
-      this.referenceTimer.onTimeout=()=>{
-         if(!this.referenceBlinking || this.running)return;
-         try{this.showReferenceFrame(1-this.referenceFrame);this.referenceTimer.start();}
-         catch(e){this.stopBlink();this.status.text='Reference blink stopped: '+(e.message || String(e));}
       };
       this.intro=new Label(this); this.intro.wordWrapping=true;
       this.intro.text='Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. '+
@@ -1264,32 +1258,24 @@ class LDMDialog extends Dialog {
       this.referenceViewer=new ImageView(this.referencePage);this.referenceViewer.setScaledMinSize(525,263);
       this.referenceViewer.statusMessage.wordWrapping=true;
       this.referenceViewer.scrollbox.setScaledMinSize(80,60);
-      this.referenceViewer.setStatusMessage('Select both images, then use this tab\'s magnifier to deconvolve only the reference.');
+      this.referenceViewer.setStatusMessage('Select both images, then use the bottom magnifier to deconvolve the reference.');
       this.referenceDisplay=new CheckBox(this.referencePage);this.referenceDisplay.text='Display STF';this.referenceDisplay.checked=o.referenceDisplay;
       this.referenceDisplay.toolTip='Apply the same display transfer, derived from the original reference, to both before/after buffers. No brightness normalization and no change to output pixels.';
-      this.referenceCalculate=ldmTool(this.referencePage,':/toolbar/view-zoom.png','Deconvolve only the reference once. Inspect before/after here, then use the bottom magnifier to match the other image.',()=>this.calculateReference());
-      this.referencePlay=ldmTool(this.referencePage,':/icons/play.png','Blink the original reference and its initial BXT result every 0.75 seconds.',()=>{
-         let was=this.referenceBlinking;this.stopBlink();
-         if(!was && this.referenceFrames){this.referenceBlinking=true;this.referenceTimer.start();this.updateButtons();}
-      });
-      this.referenceStep=ldmTool(this.referencePage,':/icons/step-forward.png','Pause and switch between the reference before and after BXT.',()=>{this.stopBlink();if(this.referenceFrames)this.showReferenceFrame(1-this.referenceFrame);});
       let referenceTools=new HorizontalSizer;referenceTools.spacing=8;
-      referenceTools.add(this.referenceCalculate);referenceTools.add(this.referenceDisplay);referenceTools.addStretch();referenceTools.add(this.referencePlay);referenceTools.add(this.referenceStep);
+      referenceTools.add(this.referenceDisplay);referenceTools.addStretch();
+      this.referencePlayback=this.addPlayback(this.referencePage,referenceTools);
       this.referencePage.sizer=new VerticalSizer;this.referencePage.sizer.margin=6;this.referencePage.sizer.spacing=6;
       this.referencePage.sizer.add(this.referenceViewer,100);this.referencePage.sizer.add(referenceTools);
       this.viewer=new ImageView(this.previewPage);this.viewer.setScaledMinSize(525,263);
       this.viewer.statusMessage.wordWrapping=true;
       this.viewer.scrollbox.setScaledMinSize(80,60);
-      this.viewer.setStatusMessage('Click the magnifier to calculate deconvolved preview copies.');
+      this.viewer.setStatusMessage('Use the gears button to calculate the matched previews.');
       this.autoDisplay=new CheckBox(this.previewPage); this.autoDisplay.text='Display STF'; this.autoDisplay.checked=o.autoDisplay;
       this.normalizeDisplay=new CheckBox(this.previewPage); this.normalizeDisplay.text='Align preview brightness'; this.normalizeDisplay.checked=o.normalizeDisplay;
       this.normalizeDisplay.toolTip='Use a positive affine scale on the L display buffer only, matching median fitted star amplitude and background to RGB Y. Output samples are untouched.';
-      this.play=ldmTool(this.previewPage,':/icons/play.png','Start/stop blinking L and extracted RGB luminance every 0.75 seconds.',()=>{
-         let was=this.blinking;this.stopBlink();if(!was && this.frames){this.blinking=true;this.timer.start();this.updateButtons();}
-      });
-      this.step=ldmTool(this.previewPage,':/icons/step-forward.png','Pause and switch once between L and extracted RGB luminance.',()=>{this.stopBlink();if(this.frames)this.showFrame(1-this.frame);});
       let display=new HorizontalSizer; display.spacing=8;
-      display.add(this.autoDisplay); display.add(this.normalizeDisplay); display.addStretch(); display.add(this.play); display.add(this.step);
+      display.add(this.autoDisplay); display.add(this.normalizeDisplay); display.addStretch();
+      this.matchedPlayback=this.addPlayback(this.previewPage,display);
       this.previewPage.sizer=new VerticalSizer; this.previewPage.sizer.margin=6;this.previewPage.sizer.spacing=6;
       this.previewPage.sizer.add(this.viewer,100);this.previewPage.sizer.add(display);
       // The full plot and legend scroll without setting the minimum size of
@@ -1335,18 +1321,21 @@ class LDMDialog extends Dialog {
       this.reportNote.toolTip='Halo mismatch compares flux-normalized outer profiles in fixed pixel apertures. Wing flux ratio is other / reference. '+
          'Halo limits: median 10%, P90 25%, no detected dark rings. FWHM limits remain 5% / 10%. A halo match alone cannot establish a full match.';
       this.reportGroup.sizer.add(this.reportTable);this.reportGroup.sizer.add(this.reportNote);
-      this.status=new Label(this);this.status.wordWrapping=true;this.status.text='Magnifier: calculate. Green checkmark: create new images. Blue square: apply results to input images.';
+      this.status=new Label(this);this.status.wordWrapping=true;this.status.text='Use the magnifier to deconvolve the reference or the gears to run the match.';
       this.status.minHeight=2*this.font.height;
       this.instance=ldmTool(this,':/process-interface/new-instance.png','Drag to save the current settings as a process icon.');
       this.instance.onMousePress=()=>{Parameters.clear();let p=this.options();for(let k of Object.keys(p))Parameters.set(k,p[k]);this.newInstance();};
-      this.preview=ldmTool(this,':/toolbar/view-zoom.png','Match the other image to the prepared reference. If none is prepared, calculate both stages. Click again after completion to recalculate from the selected source images.',()=>this.calculate());
+      this.referenceCalculate=ldmTool(this,':/toolbar/view-zoom.png','Deconvolve the reference and inspect its before/after preview. Available once per reference result.',()=>this.calculateReference());
+      this.preview=ldmTool(this,':/icons/gears.png','Match the other image to the prepared reference. If none is prepared, calculate both stages. Click again after completion to recalculate from the selected source images.',()=>this.calculate());
       this.reset=ldmTool(this,':/process-interface/reset.png','Reset numerical and display settings, and release preview copies.',()=>this.resetSettings());
-      this.create=ldmTool(this,':/process-interface/execute.png','Create the two linear deconvolved images from the reviewed preview.',()=>this.publish());
-      this.applyInputs=ldmTool(this,':/process-interface/apply.png','Apply the reviewed results to both input images, replacing their pixels. One Undo step per image. No new output windows or disk saves.',()=>this.applyToInputs());
+      this.create=ldmTool(this,':/toolbar/image-new.png','Create linear deconvolved images in two new windows. Both inputs are preserved.',()=>this.publish());
+      this.applyInputs=ldmTool(this,':/process-interface/execute.png','Apply reviewed results to both input images. Replaces their pixels with one Undo step per image.',()=>this.applyToInputs());
       this.close=ldmTool(this,':/process-interface/cancel.png','Close and release temporary preview images.',()=>this.cancel());
       this.help=ldmTool(this,':/process-interface/browse-documentation.png','Open the PIDoc user guide.',ldmShowDocumentation);
       let actions=new HorizontalSizer;actions.spacing=8;
-      actions.add(this.instance);actions.add(this.preview);actions.add(this.reset);actions.addStretch();actions.add(this.create);actions.add(this.applyInputs);actions.add(this.close);actions.add(this.help);
+      actions.add(this.instance);actions.add(this.referenceCalculate);actions.add(this.preview);actions.add(this.reset);
+      actions.addStretch();
+      actions.add(this.create);actions.add(this.applyInputs);actions.add(this.close);actions.add(this.help);
       let deconvolutionRow=new HorizontalSizer;deconvolutionRow.spacing=10;
       deconvolutionRow.add(this.referenceGroup,50);deconvolutionRow.add(this.otherGroup,50);
       this.deconvolutionSection.sizer.add(deconvolutionRow);this.deconvolutionSection.sizer.add(this.sharedGroup);
@@ -1451,15 +1440,34 @@ class LDMDialog extends Dialog {
       for(let k of ['autoDisplay','normalizeDisplay','referenceDisplay'])o[k]=this[k].checked;
       o.reference=['auto','l','rgb'][this.reference.currentItem];return o;
    }
-   updateButtons() {
-      let ready=!this.running && !!this.frames;
-      this.play.enabled=this.step.enabled=ready;this.create.enabled=!this.running && !!(this.analysis && this.analysis.outputs);
-      this.applyInputs.enabled=this.create.enabled && !this.analysis.appliedToInputs;
-      this.referencePlay.enabled=this.referenceStep.enabled=!this.running && !!this.referenceFrames;
-      this.play.icon=this.scaledResource(this.blinking?':/icons/media-stop.png':':/icons/play.png');
-      this.referencePlay.icon=this.scaledResource(this.referenceBlinking?':/icons/media-stop.png':':/icons/play.png');
+   addPlayback(parent,row) {
+      const play=ldmTool(parent,':/icons/play.png','Blink this preview every 0.75 seconds. Click again to stop.',()=>{
+         if(!play.enabled)return;
+         if(this.blinking){this.stopBlink();return;}
+         this.blinking=true;this.timer.start();this.updateButtons();
+      });
+      const step=ldmTool(parent,':/icons/step-forward.png','Pause blinking and switch to the other frame.',()=>{
+         if(step.enabled){this.stopBlink();this.advancePreview();}
+      });
+      row.add(play);row.add(step);
+      return {play,step};
    }
-   stopBlink() {this.timer.stop();this.referenceTimer.stop();this.blinking=false;this.referenceBlinking=false;this.updateButtons();}
+   updateButtons() {
+      this.preview.enabled=!this.running && ldmExists(this.lList.currentView) && ldmExists(this.rgbList.currentView);
+      this.referenceCalculate.enabled=this.preview.enabled && !this.analysis?.referenceOutput;
+      let page=this.tabs.currentPageIndex;
+      this.referencePlayback.play.enabled=this.referencePlayback.step.enabled=!this.running && page===0 && !!this.referenceFrames;
+      this.matchedPlayback.play.enabled=this.matchedPlayback.step.enabled=!this.running && page===1 && !!this.frames;
+      this.create.enabled=!this.running && !!(this.analysis && this.analysis.outputs);
+      this.applyInputs.enabled=this.create.enabled && !this.analysis.appliedToInputs;
+      this.referencePlayback.play.icon=this.scaledResource(this.blinking && page===0?':/icons/media-stop.png':':/icons/play.png');
+      this.matchedPlayback.play.icon=this.scaledResource(this.blinking && page===1?':/icons/media-stop.png':':/icons/play.png');
+   }
+   stopBlink() {this.timer.stop();this.blinking=false;this.updateButtons();}
+   advancePreview() {
+      if(this.tabs.currentPageIndex===0 && this.referenceFrames)this.showReferenceFrame(1-this.referenceFrame);
+      else if(this.tabs.currentPageIndex===1 && this.frames)this.showFrame(1-this.frame);
+   }
    showReferenceFrame(index) {
       if(!this.referenceFrames)return;
       this.referenceViewer.regenerate(this.referenceFrames[index]);this.referenceFrame=index;
@@ -1494,24 +1502,25 @@ class LDMDialog extends Dialog {
       if(this.running)return;
       this.clearFrames();this.clearReferenceFrames();if(this.analysis)this.analysis.dispose();this.analysis=null;
       this.updateMeasurements();
-      this.viewer.setStatusMessage('Click the magnifier to calculate a fresh preview.');
-      this.referenceViewer.setStatusMessage('Use this tab\'s magnifier to calculate the reference before/after preview.');
+      this.viewer.setStatusMessage('Use the gears button to calculate the matched previews.');
+      this.referenceViewer.setStatusMessage('Select both images, then use the bottom magnifier to deconvolve the reference.');
       this.status.text='Ready to calculate.';this.updateButtons();this.scheduleLayout();
    }
    busy(value) {
       this.running=value;
-      for(let c of [...this.numeric,this.lList,this.rgbList,this.reference,this.imagesBar,this.deconvolutionBar,this.reportBar,this.tabs,this.instance,this.preview,this.referenceCalculate,this.reset,this.create,this.applyInputs,this.close,this.help])c.enabled=!value;
+      for(let c of [...this.numeric,this.lList,this.rgbList,this.reference,this.imagesBar,this.deconvolutionBar,this.reportBar,this.tabs,this.instance,this.reset,this.close,this.help])c.enabled=!value;
       this.updateButtons();
       this.scheduleLayout();
    }
    calculateReference() {
-      if(this.running)return;this.invalidate();this.busy(true);console.show();
+      if(!this.referenceCalculate.enabled || this.analysis?.referenceOutput)return;
+      this.invalidate();this.busy(true);console.show();
       let abort=console.abortEnabled;console.abortEnabled=true;
       try{
          this.analysis=new LDMAnalysis(this.lList.currentView,this.rgbList.currentView,this.options(),s=>{this.status.text=s;ldmAbort();},true);
          this.makeReferenceFrames();this.tabs.currentPageIndex=0;
          this.showReferenceSettings();
-         this.status.text='Inspect BEFORE/AFTER and FWHM comparison, then use the bottom magnifier to match the other image to this reference result.';
+         this.status.text='Inspect the reference preview and FWHM comparison, then use the gears to match the other image.';
       }catch(e){this.status.text='Error: '+(e.message || String(e));new MessageBox(this.status.text,'Reference preview',StdIcon.Error,StdButton.Ok).execute();}
       finally{console.abortEnabled=abort;this.busy(false);}
    }
@@ -1592,7 +1601,7 @@ class LDMDialog extends Dialog {
       for(let k of ['referenceStars','referenceHalo','nonstellar','haloMin','haloMax'])this[k].setValue(o[k]);
       for(let k of ['autoDisplay','normalizeDisplay','referenceDisplay'])this[k].checked=o[k];this.reference.currentItem=0;
       this.lList.currentView=new View;this.rgbList.currentView=new View;
-      this.ensureLayoutUpdated();
+      this.updateButtons();this.ensureLayoutUpdated();
    }
    dispose() {this.layoutTimer.stop();this.clearFrames();this.clearReferenceFrames();if(this.analysis)this.analysis.dispose();this.analysis=null;}
 }
