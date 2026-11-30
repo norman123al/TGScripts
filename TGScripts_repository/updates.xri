@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="f5c691870709188a228f146ba2773c26b9b045e5" type="script" releaseDate="20261129155522">
+      <package fileName="TGScripts_repository.tar.gz" sha1="0d0bcc284d540fb1c7d6c23cb287a5407117026f" type="script" releaseDate="20261129231608">
          <title>
-            TGScripts - LRGB Deconvolution Match 1.15.1
+            TGScripts - Star Spike Protection Mask 1.13.1
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               LRGB Deconvolution Match 1.15.1 moves reference deconvolution to the bottom-row magnifier, which becomes inactive once the reference is ready. Use the gears to run the match, New Image to create linear output copies, or the green checkmark to apply reviewed results to both inputs with one Undo step per image. Reference before/after and Matched L / RGB each have Play/Stop and Step controls. The manual displays typeset equations and gives the complete Sharpen Stars formula in readable text, including the reference Sharpen Stars multiplier.
+               Star Spike Protection Mask 1.13.1 detects fainter diffraction spikes in fields with very bright stars. When a nearby star obscures part of a long spike, the detector follows its straight axis and resumes protection where the ridge becomes visible again. Local measurements keep the mask narrow around neighboring stars and determine where each arm ends.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-11-29T15:57:13.188Z" encoding="Base64">POfo5b2/cY7rIaQ3HcD0iVITTPigZWHlWHb1ZGFejdIAW/4l+YFvkGtSUUHZH0ftkF6qEckAb98vJ9F4MtoTAg==</Signature>
+<Signature developerId="tglebe" timestamp="2026-11-29T23:17:40.045Z" encoding="Base64">5ZZZBKlckBiR3hg2FEMHm8CpRspfVPCmNtLy0E9dNNUn/VNmUf1rpm+89XTLDnM7e7CDJs0v3KL/zZMAOLq3DA==</Signature>

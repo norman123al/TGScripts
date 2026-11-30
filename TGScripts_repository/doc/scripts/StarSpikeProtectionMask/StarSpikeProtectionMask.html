@@ -7,7 +7,7 @@
    <meta name="author" content="" />
    <meta name="description" content="Create luminance-guided protection masks for bright stars and diffraction spikes." />
    <meta name="robots" content="INDEX,FOLLOW" />
-   <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.0" />
+   <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
    <script type="text/javascript" src="../../pidoc/scripts/pidoc-utility.js"></script>
    <link type="text/css" href="../../pidoc/css/pidoc-common.css" rel="stylesheet" />
@@ -39,28 +39,30 @@
 <li class="pidoc_tocItem"><a href="#__Parameters__">2&emsp;Parameters</a></li>
 
 <ul>
-<li class="pidoc_tocSubitem"><a href="#__parameter001__">2.1&emsp;Minimum bright-core area (px)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter002__">2.2&emsp;Core luminance threshold</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter003__">2.3&emsp;Required spike arms (0 = any)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter004__">2.4&emsp;Minimum luminance contrast</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter005__">2.5&emsp;Measure spike angle automatically</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter006__">2.6&emsp;Spike-axis angle (degrees)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter007__">2.7&emsp;Maximum spike length (px)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter008__">2.8&emsp;Core radius (%)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter009__">2.9&emsp;Grow protected area (px)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter010__">2.10&emsp;Whole-mask blur sigma (0 = off)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter011__">2.11&emsp;Offer to save the result as XISF</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter001__">2.1&emsp;Adapt thresholds to image brightness</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter002__">2.2&emsp;Minimum bright-core area (px)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter003__">2.3&emsp;Core luminance threshold</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter004__">2.4&emsp;Required spike arms (0 = any)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter005__">2.5&emsp;Minimum luminance contrast</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter006__">2.6&emsp;Measure spike angle automatically</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter007__">2.7&emsp;Spike-axis angle (degrees)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter008__">2.8&emsp;Maximum spike length (px)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter009__">2.9&emsp;Core radius (%)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter010__">2.10&emsp;Grow protected area (px)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter011__">2.11&emsp;Whole-mask blur sigma (0 = off)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter012__">2.12&emsp;Offer to save the mask as XISF</a></li>
 </ul>
 <li class="pidoc_tocItem"><a href="#__Usage__">3&emsp;Usage</a></li>
 <li class="pidoc_tocItem"><a href="#__Installation__">4&emsp;Installation</a></li>
 <li class="pidoc_tocItem"><a href="#__Interface_and_symbol_buttons__">5&emsp;Interface and symbol buttons</a></li>
 <li class="pidoc_tocItem"><a href="#__Preview_and_source_comparison__">6&emsp;Preview and source comparison</a></li>
-<li class="pidoc_tocItem"><a href="#__Adjust_mask_size__">7&emsp;Adjust mask size</a></li>
-<li class="pidoc_tocItem"><a href="#__Growth_examples__">8&emsp;Growth examples</a></li>
-<li class="pidoc_tocItem"><a href="#__Save_and_reuse_settings__">9&emsp;Save and reuse settings</a></li>
-<li class="pidoc_tocItem"><a href="#__Troubleshooting__">10&emsp;Troubleshooting</a></li>
-<li class="pidoc_tocItem"><a href="#__Suitable_images_and_limitations__">11&emsp;Suitable images and limitations</a></li>
-<li class="pidoc_tocItem"><a href="#__Applying_and_saving_the_mask__">12&emsp;Applying and saving the mask</a></li>
+<li class="pidoc_tocItem"><a href="#__Create_or_apply_a_spikeremoved_image__">7&emsp;Create or apply a spike-removed image</a></li>
+<li class="pidoc_tocItem"><a href="#__Adjust_mask_size__">8&emsp;Adjust mask size</a></li>
+<li class="pidoc_tocItem"><a href="#__Growth_examples__">9&emsp;Growth examples</a></li>
+<li class="pidoc_tocItem"><a href="#__Save_and_reuse_settings__">10&emsp;Save and reuse settings</a></li>
+<li class="pidoc_tocItem"><a href="#__Troubleshooting__">11&emsp;Troubleshooting</a></li>
+<li class="pidoc_tocItem"><a href="#__Suitable_images_and_limitations__">12&emsp;Suitable images and limitations</a></li>
+<li class="pidoc_tocItem"><a href="#__Applying_and_saving_the_mask__">13&emsp;Applying and saving the mask</a></li>
 </ul>
 </div>
 
@@ -70,9 +72,9 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses the image's luminance to follow the shape and brightness of the cores and spikes. The source image is read without changing its pixels.</p>
+<p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Use PixInsight 1.9.5 with the V8 scripting engine and a stretched stars-only RGB or grayscale image. The detector is intended for roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
+<p>Use PixInsight 1.9.5 with the V8 scripting engine and a linear or stretched RGB or grayscale image. The detector is intended for roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -82,87 +84,99 @@
    <div id="Parameters">
       <div id="__parameter001__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.1&emsp;Minimum bright-core area (px)</h4>
-<p>Group: Star selection. Default: 100. Range: 1–10000 whole pixels.</p>
-<p>The main lower limit for choosing stars. It counts connected pixels above Core luminance threshold after slight smoothing. Increase it to select fewer, larger bright cores; decrease it to include smaller ones. It is a size-based brightness measure, not a stellar magnitude. Changing this value does not expand the mask of a star that remains selected.</p>
+   <h4 class="pidoc_parameterTitle">2.1&emsp;Adapt thresholds to image brightness</h4>
+<p>Enabled by default. The script samples the median sky level, the bright end of the image histogram and the sky noise. It uses these measurements to convert both thresholds into luminance units. The Process Console shows the effective cutoffs. Turn this option off to enter absolute normalized luminance values. A saved instance with absolute thresholds opens with this option off.</p>
+<p>In a sparse field, the initial cutoff can join a bright core to its fainter arms. If that region is too elongated or too large to qualify, the detector measures the core again using its own peak brightness. Other stars keep their original cutoff.</p>
 </div>
 
       </div>
       <div id="__parameter002__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.2&emsp;Core luminance threshold</h4>
-<p>Group: Star selection. Default: 0.60. Range: 0.0001–0.9999.</p>
-<p>The luminance level used to define a bright core. Lower it when the actual image samples are too dark for stars to qualify. Changing this threshold also changes measured core areas, so review the minimum-area setting afterward. ScreenTransferFunction (STF) is a display stretch and does not change these measurements.</p>
+   <h4 class="pidoc_parameterTitle">2.2&emsp;Minimum bright-core area (px)</h4>
+<p>Group: Star selection. Default: 100. Range: 1–10000 whole pixels.</p>
+<p>The main lower limit for choosing stars. It counts connected pixels above Core luminance threshold after slight smoothing. Increase it to select fewer, larger bright cores; decrease it to include smaller ones. It is a size-based brightness measure, not a stellar magnitude. Changing this value does not expand the mask of a star that remains selected.</p>
 </div>
 
       </div>
       <div id="__parameter003__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.3&emsp;Required spike arms (0 = any)</h4>
-<p>Group: Star selection. Default: 2. Range: 0–4 whole arms.</p>
-<p>The number of detected arms a star must have to qualify. Two accommodates many asymmetric or partly clipped stars. Three or four makes selection stricter. Zero admits qualifying stars without spikes; those stars receive core protection.</p>
+   <h4 class="pidoc_parameterTitle">2.3&emsp;Core luminance threshold</h4>
+<p>Group: Star selection. Default: 0.60. Range: 0.0001–0.9999.</p>
+<p>In adaptive mode this is a fraction of the measured bright-star signal above the sky, subject to a noise floor. In absolute mode this is a normalized luminance level. Lower it when the actual image samples are too dark for stars to qualify. Changing this threshold also changes measured core areas, so review the minimum-area setting afterward. ScreenTransferFunction (STF) is a display stretch and does not change these measurements.</p>
 </div>
 
       </div>
       <div id="__parameter004__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.4&emsp;Minimum luminance contrast</h4>
-<p>Group: Spike detection. Default: 0.025. Range: 0.0001–0.3.</p>
-<p>The minimum signal above local background for core wings and spike profiles. Raise it to tighten protection and reject faint structures; lower it to include fainter wings and spikes. Local noise can impose a higher effective cutoff. This setting can change both the profile and which stars qualify.</p>
+   <h4 class="pidoc_parameterTitle">2.4&emsp;Required spike arms (0 = any)</h4>
+<p>Group: Star selection. Default: 2. Range: 0–4 whole arms.</p>
+<p>The number of detected arms a star must have to qualify. Two accommodates many asymmetric or partly clipped stars. Three or four makes selection stricter. At zero, any core that meets the brightness and area limits can receive protection, including a compact galaxy nucleus.</p>
+<p>For each candidate arm the script checks a short section outside the bright core. A spike has a narrow ridge with fainter light on both sides. Comparing the near and far sides at the same distances from the core helps distinguish diffraction from a broad galaxy bulge. This uses the source image and works on unsolved images and stars-only layers.</p>
 </div>
 
       </div>
       <div id="__parameter005__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.5&emsp;Measure spike angle automatically</h4>
-<p>Group: Spike detection. Default: On. Range: On or Off.</p>
-<p>Estimate the shared spike direction from bright stars, then refine it for individual stars. Turn it off to enter a manual direction.</p>
+   <h4 class="pidoc_parameterTitle">2.5&emsp;Minimum luminance contrast</h4>
+<p>Group: Spike detection. Default: 0.025. Range: 0.0001–0.3.</p>
+<p>Contrast required to acquire a spike. In adaptive mode the script estimates this contrast from the 99.5th and 99.9th percentiles of image brightness and the measured sky noise. This keeps unusually bright star cores from setting too high a threshold for faint arms elsewhere in the field. Five out of seven samples along an arm must show directional contrast.</p>
+<p>Once a long arm is established, the script fits a straight line to the ridge. It leaves sections with a large brightness difference between the two flanks out of that fit. If a nearby star obscures part of the ridge, the search continues for up to one measurement window along the same line. Protection resumes where the spike is measured again. Both sides of the ridge constrain its width, and protection fades with the measured signal.</p>
+<p>Raise the contrast to tighten protection or lower it to include fainter spikes. Each arm ends independently when the ridge can no longer be distinguished from the local sky, or when it reaches Maximum spike length.</p>
+<p>For a star centered outside the image, the detector starts measuring each arm where it first becomes visible. At the faint end of a long spike, it checks the local ridge against sky strips on both sides before extending the mask.</p>
 </div>
 
       </div>
       <div id="__parameter006__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.6&emsp;Spike-axis angle (degrees)</h4>
-<p>Group: Spike detection. Default: 0. Range: 0–90 degrees.</p>
-<p>Manual direction of one spike axis, measured clockwise from the image's horizontal axis. It is used only when automatic angle measurement is off. Either of the two perpendicular axes can be specified.</p>
+   <h4 class="pidoc_parameterTitle">2.6&emsp;Measure spike angle automatically</h4>
+<p>Group: Spike detection. Default: On. Range: On or Off.</p>
+<p>Estimate the shared spike direction from bright stars, then refine it for individual stars. Turn it off to enter a manual direction.</p>
 </div>
 
       </div>
       <div id="__parameter007__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.7&emsp;Maximum spike length (px)</h4>
-<p>Group: Spike detection. Default: 600. Range: 30–3000 whole pixels.</p>
-<p>The maximum distance searched from a star's center along each arm. Increase it if the console reports that spikes reach this limit. It is a search limit, not a growth control: increasing it has no effect when the measured spikes already end sooner.</p>
+   <h4 class="pidoc_parameterTitle">2.7&emsp;Spike-axis angle (degrees)</h4>
+<p>Group: Spike detection. Default: 0. Range: 0–90 degrees.</p>
+<p>Manual direction of one spike axis, measured clockwise from the image's horizontal axis. It is used only when automatic angle measurement is off. Either of the two perpendicular axes can be specified.</p>
 </div>
 
       </div>
       <div id="__parameter008__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.8&emsp;Core radius (%)</h4>
-<p>Group: Mask settings. Default: 100. Range: 10–200 percent.</p>
-<p>Scale the luminance-shaped central profile. At 100 percent it uses the measured extent; 60 percent makes it smaller. The effect is confined to the core profile, leaving the measured spike arms in place. Protection within the footprint follows luminance rather than forming a uniformly black disk.</p>
+   <h4 class="pidoc_parameterTitle">2.8&emsp;Maximum spike length (px)</h4>
+<p>Group: Spike detection. Default: 600. Range: 30–3000 whole pixels.</p>
+<p>The maximum distance searched from a star's center along each arm. Increase it if the console reports that spikes reach this limit. It is a search limit, not a growth control: increasing it has no effect when the measured spikes already end sooner.</p>
 </div>
 
       </div>
       <div id="__parameter009__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.9&emsp;Grow protected area (px)</h4>
-<p>Group: Mask settings. Default: 0. Range: 0–12 whole pixels.</p>
-<p>Expand all existing protection around cores, spike sides and spike tips by a circular radius. Zero disables growth. Start with 2 or 3 pixels. Gray protection levels are retained, the selected-star count does not change, and nearby protected regions can merge. Growth is applied before whole-mask blur.</p>
+   <h4 class="pidoc_parameterTitle">2.9&emsp;Core radius (%)</h4>
+<p>Group: Mask settings. Default: 100. Range: 10–200 percent.</p>
+<p>Scale the luminance-shaped central profile. At 100 percent it uses the measured extent; 60 percent makes it smaller. The effect is confined to the core profile, leaving the measured spike arms in place. Protection within the footprint follows luminance rather than forming a uniformly black disk.</p>
 </div>
 
       </div>
       <div id="__parameter010__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.10&emsp;Whole-mask blur sigma (0 = off)</h4>
-<p>Group: Mask settings. Default: 0. Range: 0–25 pixels.</p>
-<p>Gaussian smoothing of the completed mask. Zero disables blur; 2 pixels is a useful starting point when additional softness is wanted. Sigma is the Gaussian standard deviation. Blur spreads transitions and can turn narrow black spikes gray, reducing their protection. It does not select more stars or provide an exact growth distance.</p>
+   <h4 class="pidoc_parameterTitle">2.10&emsp;Grow protected area (px)</h4>
+<p>Group: Mask settings. Default: 0. Range: 0–12 whole pixels.</p>
+<p>Expand all existing protection around cores, spike sides and spike tips by a circular radius. Zero disables growth. Start with 2 or 3 pixels. Gray protection levels are retained, the selected-star count does not change, and nearby protected regions can merge. Growth is applied before whole-mask blur.</p>
 </div>
 
       </div>
       <div id="__parameter011__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.11&emsp;Offer to save the result as XISF</h4>
+   <h4 class="pidoc_parameterTitle">2.11&emsp;Whole-mask blur sigma (0 = off)</h4>
+<p>Group: Mask settings. Default: 0. Range: 0–25 pixels.</p>
+<p>Gaussian smoothing of the completed mask. Zero disables blur; 2 pixels is a useful starting point when additional softness is wanted. Sigma is the Gaussian standard deviation. Blur spreads transitions and can turn narrow black spikes gray, reducing their protection. It does not select more stars or provide an exact growth distance.</p>
+</div>
+
+      </div>
+      <div id="__parameter012__">
+<div class="pidoc_parameter">
+   <h4 class="pidoc_parameterTitle">2.12&emsp;Offer to save the mask as XISF</h4>
 <p>Group: Mask settings. Default: On. Range: On or Off.</p>
 <p>Show a save dialog after interactive mask creation. If disabled, save the generated image with File &gt; Save As. Cancelling Save leaves the mask available. Choose a destination different from the source image.</p>
 </div>
@@ -175,9 +189,9 @@
    <h3 class="pidoc_sectionTitle">3&emsp;Usage</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Usage', this );">[hide]</p>
    <div id="Usage">
-<p>1. Open your stretched stars-only image and launch StarSpikeProtectionMask from Script &gt; TG Scripts.</p>
+<p>1. Open your luminance, RGB or stars-only image and launch StarSpikeProtectionMask from Script &gt; TG Scripts.</p>
 <p>2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.</p>
-<p>3. Click the magnifier to update the preview. Read the selected-star count and inspect the mask at 1:1.</p>
+<p>3. Click the magnifier to open Preview. Under Blink source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Step forward or Play to inspect a spike.</p>
 <p>4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.</p>
 <p>5. Adjust Core radius to change only the central profiles. To expand protection around both cores and spikes, try Grow protected area = 2 pixels. Add blur only if you want softer transitions.</p>
 <p>6. Click the green checkmark to create the mask. Save the XISF when prompted. Cancelling the save dialog leaves the generated image open.</p>
@@ -189,7 +203,7 @@
    <h3 class="pidoc_sectionTitle">4&emsp;Installation</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Installation', this );">[hide]</p>
    <div id="Installation">
-<p>Extract the supplied archive to a permanent location. Keep the TG Scripts folder intact, including StarSpikeProtectionMask.js, doc/ and rsc/. In PixInsight, choose Script &gt; Feature Scripts &gt; Add and select that TG Scripts folder. Finish registration, then run Script &gt; TG Scripts &gt; StarSpikeProtectionMask. The documentation icon opens the bundled help.</p>
+<p>Launch the installed script from Script &gt; TG Scripts &gt; StarSpikeProtectionMask. To try a local copy, choose Script &gt; Execute Script File and select StarSpikeProtectionMask.js.</p>
    </div>
 </div>
 
@@ -197,10 +211,12 @@
    <h3 class="pidoc_sectionTitle">5&emsp;Interface and symbol buttons</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Interface_and_symbol_buttons', this );">[hide]</p>
    <div id="Interface_and_symbol_buttons">
-<p>Settings contains the source selector and three titled groups: Star selection, Spike detection and Mask settings. Mask preview is the second tab. Values in pixels refer to the full-resolution source, regardless of the preview zoom.</p>
+<p>Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. The Preview tab lets you choose which image to blink against the source. Values in pixels refer to the full-resolution source at every preview zoom.</p>
 <p>Triangle: New instance: drag to the workspace to store the current settings.</p>
 <p>Magnifier: Update preview and selected-star count.</p>
 <p>Green checkmark: Create the full-resolution mask and optionally save it.</p>
+<p>Click the picture with a plus sign to create a new spike-removed image in a separate window.</p>
+<p>Click the picture with a pencil to apply spike removal directly to the selected source. PixInsight Undo restores the previous pixels in one step.</p>
 <p>Red cross: Close the dialog.</p>
 <p>Reset symbol: Restore all parameter defaults, keeping the selected source image. Clear the preview and return to Settings; click the magnifier to recalculate. Saved instance icons are unchanged.</p>
 <p>Documentation icon: Open the built-in help.</p>
@@ -211,13 +227,26 @@
    <h3 class="pidoc_sectionTitle">6&emsp;Preview and source comparison</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Preview_and_source_comparison', this );">[hide]</p>
    <div id="Preview_and_source_comparison">
-<p>Update preview calculates the complete mask with the current settings, including growth and blur. Use the viewer's zoom controls for fit-to-window and 1:1, the mouse wheel to zoom, and dragging to pan. Inspect narrow spikes at 1:1. Show source image for comparison switches between the original RGB or grayscale image and the mask while retaining the viewing scale and position. The source display does not apply STF.</p>
-<p>Changing a setting or the source clears the preview. Click the magnifier to calculate it again; slider changes do not trigger continuous processing. The status line reports the number of selected stars. Previewing creates no permanent mask image. The display is an 8-bit bitmap, while Create mask produces full-precision Float32 output and rereads the source.</p>
+<p>The magnifier calculates the full-resolution mask, including growth and blur. Choose Protection mask under Blink source with to inspect its coverage. Choose Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan. Use the mouse wheel to zoom and drag to pan.</p>
+<p>At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.</p>
+<p>Step forward pauses and switches once. Play alternates the frames and Stop holds the displayed frame. Interval (s) sets how long each frame is shown, from 0.10 to 10.00 seconds, with a default of 0.75. You can change the interval or comparison during playback. Leaving the tab stops playback.</p>
+<p>Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness. The new-instance triangle saves the comparison, interval and STF preference.</p>
+<p>Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.</p>
+   </div>
+</div>
+
+<div class="pidoc_section" id="__Create_or_apply_a_spikeremoved_image__">
+   <h3 class="pidoc_sectionTitle">7&emsp;Create or apply a spike-removed image</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Create_or_apply_a_spikeremoved_image', this );">[hide]</p>
+   <div id="Create_or_apply_a_spikeremoved_image">
+<p>In the bottom row, click the picture with a plus sign to create a separate spike-removed image. The new window uses the source dimensions and sample format. Its name includes <span class="pidoc_code">_spikes_removed</span>. Use File &gt; Save As to keep it.</p>
+<p>To edit the open source view, click the picture with a pencil. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal uses the script's protection mask and preserves alpha channels. Any previously enabled image mask is restored after the operation.</p>
+<p>The green checkmark and view-target instances create protection masks. The blink selector affects only the preview. Each bottom-row button performs the same action whichever comparison is displayed.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Adjust_mask_size__">
-   <h3 class="pidoc_sectionTitle">7&emsp;Adjust mask size</h3>
+   <h3 class="pidoc_sectionTitle">8&emsp;Adjust mask size</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Adjust_mask_size', this );">[hide]</p>
    <div id="Adjust_mask_size">
 <p>A practical starting sequence is: select stars with the area and detection controls; inspect the luminance profiles with Core radius at 100, growth at 0 and blur at 0; adjust the core size if necessary; add 2 pixels of growth; then add modest blur only if needed. Refresh and inspect after each step.</p>
@@ -226,24 +255,24 @@
 </div>
 
 <div class="pidoc_section" id="__Growth_examples__">
-   <h3 class="pidoc_sectionTitle">8&emsp;Growth examples</h3>
+   <h3 class="pidoc_sectionTitle">9&emsp;Growth examples</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Growth_examples', this );">[hide]</p>
    <div id="Growth_examples">
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="8hugumvtjn38qdr2" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="CXIeTK3Lu0cvlMDl" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="8hugumvtjn38qdr2_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8hugumvtjn38qdr2', 'images/growth_0px_detail.png'); pidoc_hideGroup('8hugumvtjn38qdr2', 3); pidoc_setOpacity('8hugumvtjn38qdr2_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="8hugumvtjn38qdr2_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8hugumvtjn38qdr2', 'images/growth_2px_detail.png'); pidoc_hideGroup('8hugumvtjn38qdr2', 3); pidoc_setOpacity('8hugumvtjn38qdr2_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="8hugumvtjn38qdr2_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8hugumvtjn38qdr2', 'images/growth_5px_detail.png'); pidoc_hideGroup('8hugumvtjn38qdr2', 3); pidoc_setOpacity('8hugumvtjn38qdr2_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="CXIeTK3Lu0cvlMDl_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('CXIeTK3Lu0cvlMDl', 'images/growth_0px_detail.png'); pidoc_hideGroup('CXIeTK3Lu0cvlMDl', 3); pidoc_setOpacity('CXIeTK3Lu0cvlMDl_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="CXIeTK3Lu0cvlMDl_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('CXIeTK3Lu0cvlMDl', 'images/growth_2px_detail.png'); pidoc_hideGroup('CXIeTK3Lu0cvlMDl', 3); pidoc_setOpacity('CXIeTK3Lu0cvlMDl_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="CXIeTK3Lu0cvlMDl_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('CXIeTK3Lu0cvlMDl', 'images/growth_5px_detail.png'); pidoc_hideGroup('CXIeTK3Lu0cvlMDl', 3); pidoc_setOpacity('CXIeTK3Lu0cvlMDl_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Save_and_reuse_settings__">
-   <h3 class="pidoc_sectionTitle">9&emsp;Save and reuse settings</h3>
+   <h3 class="pidoc_sectionTitle">10&emsp;Save and reuse settings</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Save_and_reuse_settings', this );">[hide]</p>
    <div id="Save_and_reuse_settings">
 <p>Choose the source and settings, then drag the triangle onto an empty part of the workspace. Double-click the resulting process icon to open PixInsight's Script panel and click its blue Apply Global circle to reopen the mask dialog. Save the process icons or the project to retain them across sessions. Keep the script at its installed location. The icon stores the parameters and source view identifier, not source pixels or the preview bitmap.</p>
@@ -252,14 +281,15 @@
 </div>
 
 <div class="pidoc_section" id="__Troubleshooting__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Troubleshooting</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Troubleshooting</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Troubleshooting', this );">[hide]</p>
    <div id="Troubleshooting">
 <p>Too many stars are selected: Increase Minimum bright-core area first. To restrict selection to clearer diffraction patterns, increase Required spike arms.</p>
 <p>A desired star is missing: Reduce Minimum bright-core area. If the source is dark, lower Core luminance threshold. If the core qualifies but the arms are faint or clipped, reduce Minimum luminance contrast or Required spike arms.</p>
+<p>A field star lies on a spike: Pixels shared with the spike receive spike protection. When Required spike arms is positive, a smaller star centered on a larger star's measured spike needs evidence on a different axis to qualify for its own core. At zero, all qualifying cores are intentionally protected. Check the measured footprint with growth and blur at zero before adding a margin.</p>
 <p>The mask is too wide around the core: Reduce Core radius. If faint wings remain too extensive, increase Minimum luminance contrast. Inspect with growth and blur set to zero while adjusting the underlying profile.</p>
 <p>Cores and spikes need more protection: Increase Grow protected area, starting at 2 pixels. Refresh the preview at 1:1.</p>
-<p>Spike tips are cut short: Check the console for the maximum-length warning and increase Maximum spike length if needed. Lower Minimum luminance contrast to detect faint extensions. Growth adds a margin around the detected profile.</p>
+<p>If a spike tip looks cut short, compare the mask with the STF-enabled source preview at 1:1. When the console reports a length-limit warning, increase Maximum spike length and refresh the preview. Otherwise try lowering Minimum luminance contrast. Faint tips can appear gray in the mask because they receive partial protection.</p>
 <p>A control seems to do nothing: Area and arm count choose stars; they do not resize retained stars. Maximum length affects only spikes that reach the search limit. Manual angle is active only with automatic measurement off. Refresh the preview after any change.</p>
 <p>A blurred spike looks gray instead of black: Reduce Whole-mask blur sigma. For a wider protected band, increase growth before adding blur.</p>
 <p>No stars are selected: Reduce the area or luminance cutoffs. Check actual image brightness rather than its STF appearance. The script does not create an empty all-white mask.</p>
@@ -269,25 +299,25 @@
 </div>
 
 <div class="pidoc_section" id="__Suitable_images_and_limitations__">
-   <h3 class="pidoc_sectionTitle">11&emsp;Suitable images and limitations</h3>
+   <h3 class="pidoc_sectionTitle">12&emsp;Suitable images and limitations</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Suitable_images_and_limitations', this );">[hide]</p>
    <div id="Suitable_images_and_limitations">
-<p>Luminance is extracted using the source RGB working space; grayscale input is used directly. Color and image stretch affect the measured signal. Linear data generally requires adjusted thresholds or a stretched copy used for mask detection. The detector assumes two approximately perpendicular spike axes. Curved or unusually broad spikes, severe crowding, nebulosity, and stars lying on another star's spike can require manual correction. The transverse profile search is bounded to 12–32 pixels on each side of an axis. Frame-clipped stars have less evidence available, and growth cannot extend outside the image.</p>
+<p>Luminance is extracted using the source RGB working space; grayscale input is used directly. Color and image stretch affect the measured signal. For a linear image, enable adaptive thresholds first. Lower the minimum core area if smaller spiked stars are missing. If only one arm is visible near the frame edge, set Required spike arms to 1. Inspect the mask at 1:1. Noise, diffraction from nearby stars and elongated nonstellar structures can still affect selection. The detector assumes two approximately perpendicular spike axes. Curved or unusually broad spikes, severe crowding, nebulosity, and stars lying on another star's spike can require manual correction. The transverse profile search is bounded to 12–32 pixels on each side of an axis. Frame-clipped stars have less evidence available, and growth cannot extend outside the image.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Applying_and_saving_the_mask__">
-   <h3 class="pidoc_sectionTitle">12&emsp;Applying and saving the mask</h3>
+   <h3 class="pidoc_sectionTitle">13&emsp;Applying and saving the mask</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Applying_and_saving_the_mask', this );">[hide]</p>
    <div id="Applying_and_saving_the_mask">
-<p>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF. The mask is not applied automatically. Keep it geometrically aligned with the target. The output can be saved and reopened as XISF for use with any image having the same alignment.</p>
+<p>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF. The script performs all image processing in PixInsight. Its optional XISF output is written to the location you choose in the save dialog. The mask is not applied automatically. Keep it geometrically aligned with the target. The output can be saved and reopened as XISF for use with any image having the same alignment.</p>
    </div>
 </div>
 
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.0 on 2026-10-10 15:07:02 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-11-29 23:04:14 UTC</p>
 </div>
 <br/>
 <br/>
