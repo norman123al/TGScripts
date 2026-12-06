@@ -40,7 +40,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.78.3 -- PixInsight 1.9.6+, V8.
+/* Subframe Quality Review 0.81.2 -- PixInsight 1.9.6+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -64,7 +64,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.78.3';
+const SQR_VERSION='0.81.2';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -77,7 +77,7 @@ const SQR_TRAIL_REVIEW_LIMIT=40;
  * corner measurement is opt-in, and no rejection flag is an option. */
 function sqrDefaults(){return {wbpp:'',originals:'',destination:'',wbppImport:null,observingSite:null,siteHeadersOnly:false,percent:10,measureCorners:false,reference:'best',trailWidth:9,
    patch:22,autoCornerSize:true,margin:2,minStars:10,signalWeight:40,starsWeight:15,fwhmWeight:100,eccentricityWeight:40,cornerWeight:20,backgroundWeight:20,skyScoreKPI:'skyQuality',belowMeanWeight:20,guideWeight:25,correlationOnly:false,rankOfRanks:false,
-   maxFits:2000,displaySTF:true,alignBrightness:true,blinkInterval:.75,mosaicCornerPercent:10,regionRotation:'off',reviewOrder:0,reviewReverse:false,histogramOrder:'value',scatterX:'0:fwhm',scatterY:'0:signal',logFolder:'',logTimeZone:'auto',logUTCOffset:0,guidingMode:'available',qualityCollapsed:false,inputsCollapsed:false,reviewInfoCollapsed:false,messagesCollapsed:false,
+   maxFits:2000,displaySTF:true,alignBrightness:true,removeGradient:false,blinkInterval:.75,mosaicCornerPercent:10,regionRotation:'off',reviewOrder:0,reviewReverse:false,histogramOrder:'value',scatterX:'0:fwhm',scatterY:'0:signal',logFolder:'',logTimeZone:'auto',logUTCOffset:0,guidingMode:'available',qualityCollapsed:false,inputsCollapsed:false,reviewInfoCollapsed:false,messagesCollapsed:false,
    fwhmEnabled:true,fwhmAperture:0,fwhmSeeing:0,fwhmGoodPercent:115,fwhmMediumPercent:135,fwhmSeeingGood:1.5,fwhmSeeingMedium:2.5,fwhmAltitude:45,fwhmOptics:0,fwhmWavelengths:{},
    bortleClass:6,sqmReading:0,sqmTime:'',sqmTimeFromLog:false,recommendation:{snrPercent:95,minFrames:20,includeRejected:false,useROI:false,roi:null,geometry:null,plotKPI:'score'}};}
 
@@ -2552,7 +2552,9 @@ function sqrReviewedMasterVersions(wbpp,group,groups){
          let when=stamp?stamp[1]+' '+stamp[2]+':'+stamp[3]+':'+stamp[4]+'.'+stamp[5]+' UTC':find.name;
          let counts=[['NCOMBINE',' kept'],['SQRREJ',' excluded'],['SQRTRAIL',' masked']]
             .filter(([id])=>m.keywords[id]!==undefined).map(([id,label])=>m.keywords[id]+label);
-         versions.push({path,width:m.width,height:m.height,fingerprint:m.fingerprint,when,label:counts.concat(when).join(' · ')});
+         versions.push({path,width:m.width,height:m.height,fingerprint:m.fingerprint,when,
+            created:stamp?when.replace(' UTC',''):m.keywords.DATE||'',
+            kept:m.keywords.NCOMBINE,excluded:m.keywords.SQRREJ,masked:m.keywords.SQRTRAIL,label:counts.concat(when).join(' · ')});
       }catch(e){++unreadable;console.warningln('Cannot list reviewed master '+path+': '+e);}
    }while(find.next());}finally{find.end();}
    versions.sort((a,b)=>b.when.localeCompare(a.when));return {versions,unreadable};
@@ -4037,6 +4039,14 @@ function sqrRestore(journalPath,indices,session,notify,expectedPlan){
 /* Recommendations use the current Review Score without changing Score/R1--R4.
  * Freeze its best-first ordering, then test nested sets against the SNR limit.
  * Nothing below moves files or changes rejection decisions implicitly. */
+// A filter name alone cannot distinguish separate runs, exposure groups or
+// target fields. Bind saved coordinates to the original master and its size.
+function sqrMasterROIKey(group){
+   if(group.master)return JSON.stringify([sqrPath(group.master),group.width,group.height]);
+   // Recommendations can also use a preview when a matched master is missing.
+   const path=group.rows[0]?.registered?.path;
+   return path?JSON.stringify(['registered',sqrDir(path),group.filter,group.exposure,group.width,group.height,group.channels]):null;
+}
 function sqrRecommendationOptions(o={}){
    let v=o.recommendation||{};
    return {snrPercent:Number.isFinite(v.snrPercent)?Math.max(50,Math.min(100,v.snrPercent)):95,
@@ -4563,7 +4573,13 @@ class SQRMasterROIDialog extends Dialog {
 class SQRRecommendationDialog extends Dialog {
    constructor(group,o,guideAvailable){super();this.windowTitle='Rejection recommendation — '+(group.filter||'group');this.group=group;this.o=o;this.guideAvailable=guideAvailable;this.recommendation=null;this.running=false;
       let config=sqrRecommendationOptions({recommendation:group.recommendationSettings||o.recommendation}),field=group.roi||[0,0,group.width,group.height],w=field[2]-field[0],h=field[3]-field[1];
+      const key=sqrMasterROIKey(group),shared=o.masterROIs?.[key];
+      if(group.recommendationSettings?.masterKey&&group.recommendationSettings.masterKey!==key){
+         config.roi=null;config.useROI=false;
+      }
+      if(shared)Object.assign(config,shared,{geometry:[group.width,group.height]});
       let geometryMatches=!config.geometry||config.geometry[0]===group.width&&config.geometry[1]===group.height;
+      this.roiDefined=geometryMatches&&!!config.roi;
       let roi=geometryMatches&&config.roi?config.roi:[Math.round(field[0]+w*.3),Math.round(field[1]+h*.3),Math.round(field[0]+w*.7),Math.round(field[1]+h*.7)];
       this.snr=sqrNumber(this,'Preserve SNR (%):',config.snrPercent,50,100,1);this.minimum=sqrNumber(this,'Minimum retained:',config.minFrames,7,100000,0);
       this.snr.toolTip='At least this percentage of the best measured SNR among the tested stacks. Default 95%. The estimate is specific to the test integration.';
@@ -4576,7 +4592,7 @@ class SQRRecommendationDialog extends Dialog {
       this.preview=new ViewList(this);this.preview.getPreviews();this.preview.setScaledMinWidth(200);
       this.preview.toolTip='Optional: copy coordinates from a preview on an aligned image with the same dimensions. All ROI content contributes to aperture signal; avoid unrelated bright stars and leave clean sky outside.';
       this.drawROI=sqrButton(this,'Draw on master…',()=>{let bitmap=null;
-         try{bitmap=sqrMasterROIBitmap(group);let dialog=new SQRMasterROIDialog(group,bitmap,this.useROI.checked?this.options().roi:null);
+         try{bitmap=sqrMasterROIBitmap(group);let dialog=new SQRMasterROIDialog(group,bitmap,this.options().roi);
             if(dialog.execute())this.setObjectROI(dialog.roi);}
          catch(e){this.status.text=e.message||String(e);}finally{if(bitmap)bitmap.clear();}});
       this.hasROIMaster=!!group.roi&&!!group.master&&File.exists(group.master);
@@ -4613,7 +4629,7 @@ class SQRRecommendationDialog extends Dialog {
       finally{this.settingROI=false;}
       this.changed();
    }
-   options(){let [x,y,w,h]=this.coords.map(c=>Math.round(c.value));return {snrPercent:this.snr.value,minFrames:Math.round(this.minimum.value),includeRejected:this.includeRejected.checked,useROI:this.useROI.checked,roi:[x,y,x+w,y+h],geometry:[this.group.width,this.group.height],plotKPI:this.selectedKPI().key};}
+   options(){let [x,y,w,h]=this.coords.map(c=>Math.round(c.value));return {snrPercent:this.snr.value,minFrames:Math.round(this.minimum.value),includeRejected:this.includeRejected.checked,masterKey:sqrMasterROIKey(this.group),useROI:this.useROI.checked,roi:this.roiDefined||this.useROI.checked?[x,y,x+w,y+h]:null,geometry:[this.group.width,this.group.height],plotKPI:this.selectedKPI().key};}
    selectedKPI(){return SQR_RECOMMENDATION_KPIS[this.plotKPI.currentItem]||SQR_RECOMMENDATION_KPIS.find(k=>k.key==='score');}
    key(fingerprint=sqrFingerprint,result=this.recommendation){
       let accepted=result?.applied&&result.options.includeRejected?new Set(result.rejected):null;
@@ -4645,7 +4661,9 @@ class SQRRecommendationDialog extends Dialog {
       if(cache?.key===this.analysisKey){this.recommendation=cache.result;this.refreshResult();}
       else if(cache){delete this.group.recommendationCache;this.status.text='Inputs, measurements or analysis settings changed. Analyze again to refresh the recommendation.';}
    }
-   changed(clear=true){for(let c of [...this.coords,this.preview])c.enabled=this.useROI.checked&&!this.running;
+   changed(clear=true){
+      if(this.useROI.checked)this.roiDefined=true;
+      for(let c of [...this.coords,this.preview])c.enabled=this.useROI.checked&&!this.running;
       this.drawROI.enabled=this.hasROIMaster&&!this.running;
       this.group.recommendationSettings=this.options();
       if(clear){let key=this.key();if(key!==this.analysisKey){this.analysisKey=key;this.recommendation=null;delete this.group.recommendationCache;
@@ -5072,6 +5090,80 @@ function sqrInstallPixelReadout(viewer,bitmapProvider){
    viewport.onHide=function(){if(hide)hide.call(this);viewer.clearPixelReadout();};
    viewport.onPaint=function(x0,y0,x1,y1){if(paint)paint.call(this,x0,y0,x1,y1);viewer.refreshPixelReadout();};
 }
+// Fit gradients across the original field, independent of the selected preview.
+// Small patch medians suppress stars. Discard registration padding and clip
+// outlying patch residuals so a bright object has less influence on the plane.
+function sqrBlinkGradient(source){
+   const width=source.width,height=source.height;
+   const nx=Math.min(24,width),ny=Math.min(24,height);
+   const w=Math.min(21,Math.floor(width/nx)),h=Math.min(21,Math.floor(height/ny));
+   const values=new Float32Array(w*h),slopes=[];
+   for(let c=0;c<source.numberOfNominalChannels;++c){
+      let samples=[];
+      for(let j=0;j<ny;++j)for(let i=0;i<nx;++i){
+         const x=Math.floor((i+0.5)*width/nx-w/2),y=Math.floor((j+0.5)*height/ny-h/2);
+         source.getSamples(values,new Rect(x,y,x+w,y+h),c);
+         const sky=values.filter(v=>Number.isFinite(v)&&v!==0&&v<1);
+         if(sky.length<0.9*values.length)continue;
+         samples.push({x:(x+w/2)/width-0.5,y:(y+h/2)/height-0.5,z:sqrMedian(sky)});
+      }
+      // Center the normal equations to solve just for the two slopes.
+      // Leave a channel alone if valid samples cannot constrain a plane.
+      let dx=0,dy=0;
+      for(let pass=0;pass<6&&samples.length>=12;++pass){
+         let mx=0,my=0,mz=0;
+         for(let p of samples){mx+=p.x;my+=p.y;mz+=p.z;}
+         mx/=samples.length;my/=samples.length;mz/=samples.length;
+         let xx=0,xy=0,yy=0,xz=0,yz=0;
+         for(let p of samples){
+            const x=p.x-mx,y=p.y-my,z=p.z-mz;
+            xx+=x*x;xy+=x*y;yy+=y*y;xz+=x*z;yz+=y*z;
+         }
+         const det=xx*yy-xy*xy;
+         if(det<1e-8*samples.length*samples.length){dx=dy=0;break;}
+         dx=(xz*yy-yz*xy)/det;
+         dy=(yz*xx-xz*xy)/det;
+         if(pass===5)break;
+         const residual=samples.map(p=>p.z-dx*p.x-dy*p.y),center=sqrMedian(residual);
+         const deviations=residual.map(v=>Math.abs(v-center));
+         const limit=Math.max(1e-8,3*1.4826*sqrMedian(deviations));
+         const kept=samples.filter((p,i)=>deviations[i]<=limit);
+         if(kept.length===samples.length)break;
+         if(kept.length<12){dx=dy=0;break;}
+         samples=kept;
+      }
+      slopes.push({dx:dx/width,dy:dy/height});
+   }
+   return slopes;
+}
+
+// Subtract the tilt about the full-image center from a preview copy only.
+// Work in strips to bound scratch space, even for a full-frame RGB preview.
+function sqrFlattenPreview(image,source,rect,slopes){
+   const regions=Array.isArray(rect[0])?rect:[rect];
+   const w=regions[0][2]-regions[0][0],h=regions[0][3]-regions[0][1];
+   const strip=Math.min(h,Math.max(1,Math.floor(262144/w)));
+   const pixels=new Float32Array(w*strip);
+   for(let c=0;c<slopes.length;++c){
+      const {dx,dy}=slopes[c];
+      if(!dx&&!dy)continue;
+      for(let i=0;i<regions.length;++i){
+         const [x0,y0]=regions[i],left=(i%2)*w,top=Math.floor(i/2)*h;
+         const offset=dx*(x0-(source.width-1)/2)+dy*(y0-(source.height-1)/2);
+         for(let first=0;first<h;first+=strip){
+            const end=Math.min(first+strip,h),area=new Rect(left,top+first,left+w,top+end);
+            image.getSamples(pixels,area,c);
+            let k=0;
+            for(let y=first;y<end;++y){
+               const base=offset+dy*y;
+               for(let x=0;x<w;++x,++k)if(pixels[k]!==0)pixels[k]-=base+dx*x;
+            }
+            image.setSamples(pixels,area,c);
+         }
+      }
+   }
+}
+
 /** Copy a single region or the four corners into a temporary preview image.
  * Mosaic rectangles are TL, TR, BL, BR, copied at native pixel resolution.
  * Assemble before display calibration so all corners share one brightness
@@ -5090,12 +5182,16 @@ function sqrAssignPreview(image,source,rect){
 /** Return two rendered preview bitmaps for identical image coordinates.
  * Brightness alignment and the shared reference-derived stretch modify temporary
  * images only. The dialog owns the returned bitmaps and releases them on reload. */
-function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null){
+function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null,gradients=null){
    let da=new Image,db=b?new Image:null,frames=[];
    try{
       if(b&&(a.width!==b.width||a.height!==b.height||a.numberOfNominalChannels!==b.numberOfNominalChannels))
          throw new Error('Reference and registered frame must have identical dimensions and channels.');
       sqrAssignPreview(da,a,rect);if(b)sqrAssignPreview(db,b,rect);
+      if(o.removeGradient){
+         sqrFlattenPreview(da,a,rect,gradients?gradients[0]:sqrBlinkGradient(a));
+         if(b)sqrFlattenPreview(db,b,rect,gradients?gradients[1]:sqrBlinkGradient(b));
+      }
       if(b&&o.alignBrightness){
          // Robust affine background/contrast alignment for display only.
          for(let c=0;c<da.numberOfNominalChannels;++c){
@@ -5112,20 +5208,23 @@ function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null){
  * retained. The fingerprint, crop and display options invalidate the entry;
  * returned reference bitmaps are borrowed and released by the dialog cache. */
 function sqrReferenceDisplay(path,o,rect,cache,bands){
-   let key=JSON.stringify([sqrKey(path),sqrFingerprint(path),rect,!!o.alignBrightness,!!o.displaySTF,bands]);
+   let key=JSON.stringify([sqrKey(path),sqrFingerprint(path),rect,!!o.alignBrightness,!!o.displaySTF,!!o.removeGradient,bands]);
    if(cache.data?.key===key)return cache.data;
    if(cache.data){cache.data.bitmap.clear();cache.data=null;}
    let source=null,crop=new Image,bitmap=null;
    try{
       source=sqrReadImage(path,true);
       let width=source.width,height=source.height,channels=source.numberOfNominalChannels;
-      sqrAssignPreview(crop,source,rect);source.free();source=null;
+      const gradient=o.removeGradient?sqrBlinkGradient(source):null;
+      sqrAssignPreview(crop,source,rect);
+      if(gradient)sqrFlattenPreview(crop,source,rect,gradient);
+      source.free();source=null;
       let whole=new Rect(0,0,crop.width,crop.height),stats=[];
       if(o.alignBrightness)for(let c=0;c<channels;++c){let median=crop.median(whole,c,c);stats.push({median,mad:crop.MAD(median,whole,c,c)});}
       let stretch=o.displaySTF?crop.computeAutoStretch():null;
       if(o.displaySTF)crop.applyDisplayFunction(stretch);
       crop.truncate();sqrApplyTrailBands(crop,bands,rect);bitmap=crop.render();bitmap.sqrChannels=channels;
-      return cache.data={key,width,height,channels,stats,stretch,bitmap};
+      return cache.data={key,width,height,channels,stats,stretch,bitmap,gradient};
    }catch(e){if(bitmap)bitmap.clear();throw e;}finally{if(source)source.free();crop.free();}
 }
 function sqrFrames(path,reference,o,rect,isMaster=false,cache=null,bands=null,refBands=null){
@@ -5140,7 +5239,8 @@ function sqrFrames(path,reference,o,rect,isMaster=false,cache=null,bands=null,re
 function sqrRegionFrames(path,reference,o,regions,isMaster=false,bands=null,refBands=null){
    let a=null,b=null,frames=[];
    try{a=sqrReadImage(path,isMaster);if(reference)b=sqrReadImage(reference,true);
-      for(let rect of regions)frames.push(sqrRenderFrames(a,b,o,rect,bands,refBands));return frames;
+      const gradients=o.removeGradient?[sqrBlinkGradient(a),b?sqrBlinkGradient(b):null]:null;
+      for(let rect of regions)frames.push(sqrRenderFrames(a,b,o,rect,bands,refBands,gradients));return frames;
    }catch(e){for(let pair of frames)for(let frame of pair)frame.clear();throw e;}
    finally{if(a)a.free();if(b)b.free();}
 }
@@ -5156,6 +5256,11 @@ function sqrRotationFrame(path,o,rect,display=null,isMaster=false,bands=null){
       if(display&&(source.width!==display.width||source.height!==display.height||channels!==display.channels))
          throw new Error(display.bitmap?'Reference and registered frame must have identical dimensions and channels.':'Rotating subframes must have identical dimensions and channels.');
       sqrAssignPreview(image,source,rect);
+      if(o.removeGradient){
+         // A masked copy and its original share one sky model.
+         const gradient=o.reference==='trail'&&display?.gradient?display.gradient:sqrBlinkGradient(source);
+         sqrFlattenPreview(image,source,rect,gradient);
+      }
       let whole=new Rect(0,0,image.width,image.height),stats=[];
       if(o.alignBrightness)for(let c=0;c<channels;++c){let median=image.median(whole,c,c);stats.push({median,mad:image.MAD(median,whole,c,c)});}
       if(!display)display={width:source.width,height:source.height,channels,stats,stretch:o.displaySTF?image.computeAutoStretch():null};
@@ -5351,6 +5456,173 @@ class SQRTrailRepairDialog extends Dialog {
       this.onShow=()=>view.zoomToFit();show.checked=!!bands.length;if(show.checked)redraw();sync();
    }
 }
+// Measure the first (linear integration) image, never the preview bitmap or
+// rejection maps. Both masters share the object, sky margin and sky-star mask.
+function sqrMasterObjectSNR(path,geometry,radius){
+   let image=sqrReadImage(path,true),local=new Image;
+   try{
+      const c=image.numberOfNominalChannels===3?1:0;
+      // Recommendation crops are relative to the common field. Masters have
+      // full-frame coordinates, so restore the field origin before copying.
+      const area=geometry.photometryCrop.map((v,i)=>v+geometry.crop[i%2]);
+      if(area[2]>image.width||area[3]>image.height)throw Error('The sky margin extends beyond the master.');
+      local.assign(image,new Rect(...area),c,c);image.free();image=null;
+      // Registration padding can masquerade as low-noise sky, especially
+      // before the common usable field has been measured.
+      const stride=Math.max(1,Math.floor(Math.sqrt(local.width*local.height/4096)));
+      let zeros=0,count=0;
+      for(let y=0;y<local.height;y+=stride)for(let x=0;x<local.width;x+=stride){
+         if(local.sample(x,y)===0)++zeros;
+         ++count;
+      }
+      if(zeros>0.01*count)throw Error('Too many black pixels. Move the ROI and its sky margin away from registration borders.');
+      if(!geometry.skyMask)geometry.skyMask=sqrRecommendationSkyMask(local,radius);
+      return sqrRecommendationAperture(local,geometry.aperture,geometry.skyMask).snr;
+   }finally{local.free();if(image)image.free();}
+}
+// Reserve identical space around both Blink previews. Changing the caption
+// during playback or switching tabs must not move the image's center.
+function sqrLayoutBlinkPage(page,view,tools,caption){
+   view.setScaledMinSize(800,320);
+   caption.wordWrapping=true;
+   caption.setFixedHeight(2*caption.font.height);
+   page.sizer=new VerticalSizer;
+   page.sizer.margin=6;page.sizer.spacing=8;
+   page.sizer.add(view,100);page.sizer.add(tools);page.sizer.add(caption);
+}
+
+// Share one numeric result per file revision between the toolbar and table.
+function sqrReviewedSNR(cache,path,key=JSON.stringify([path,sqrFingerprint(path)])){
+   if(!cache.versions.has(key))
+      cache.versions.set(key,sqrMasterObjectSNR(path,cache.geometry,cache.radius));
+   return cache.versions.get(key);
+}
+function sqrSNRPercent(change){
+   return (change<0?'−':'+')+Math.abs(change).toFixed(1)+'%';
+}
+
+// WBPP can store the input count in ImageIntegration history instead of
+// NCOMBINE. Read only metadata, and never use the exposure's DATE-OBS.
+function sqrOriginalMasterDetails(path){
+   const details={},reader=new FileFormatInstance(new FileFormat(File.extractExtension(path),true,false));
+   try{
+      if(!reader.open(path,'verbosity 0'))return details;
+      const keywords=Object.fromEntries(reader.keywords.map(k=>[k.name,sqrUnquote(k.value)]));
+      details.kept=keywords.NCOMBINE;
+      let created=reader.format.canStoreProperties?reader.readProperty('XISF:CreationTime'):null;
+      if(created instanceof Date)created=created.toISOString();
+      details.created=String(created||keywords.DATE||'').replace('T',' ').replace(/Z$/,'');
+      if(!details.kept&&reader.format.canStoreImageProperties){
+         const xml=reader.readImageProperty('PixInsight:ProcessingHistory');
+         if(xml&&xml.length<=64*1024*1024&&!/<!DOCTYPE|<!ENTITY/i.test(xml)){
+            const doc=new XMLDocument;doc.parse(xml);
+            const integration=doc.rootElement.childElementsByName('instance').filter(e=>e.attributeValue('class')==='ImageIntegration').pop();
+            const count=integration?.childElementsByName('parameter').find(e=>e.attributeValue('id')==='numberOfImages');
+            if(count&&Number(count.attributeValue('value'))>0)details.kept=count.attributeValue('value');
+         }
+      }
+   }catch(e){console.warningln('Cannot read all master metadata: '+e);}
+   finally{reader.close();}
+   return details;
+}
+
+class SQRMasterSNRDialog extends Dialog {
+   constructor(page){
+      super();
+      this.windowTitle='Compare object SNR — '+(page.objectField().filter||'masters');
+      this.userMaximizable=true;
+      const cache=page.snrCache;
+      if(!cache.details)cache.details=sqrOriginalMasterDetails(page.refPath);
+      const baseline={...cache.details,path:page.refPath,snr:cache.original,change:0};
+      const versions=page.versions.map(v=>({...v}));
+      const headings=['Master','Created (UTC)','Kept','Excluded','Masked','Object SNR','Change'];
+      const fields=['created','kept','excluded','masked','snr','change'];
+      const tree=this.table=new TreeBox(this);
+      tree.numberOfColumns=headings.length;tree.rootDecoration=false;tree.alternateRowColor=true;
+      tree.headerVisible=true;tree.headerSorting=false;tree.multipleSelection=false;
+      headings.forEach((name,i)=>tree.setHeaderText(i,name));
+      tree.setScaledMinSize(660,240);
+
+      const status=new Label(this),label=new Label(this);label.text='Sort by:';
+      const order=this.order=new ComboBox(this);
+      for(let name of headings.slice(1))order.addItem(name);
+      order.currentItem=4;
+      let descending=true;
+      const direction=this.direction=sqrButton(this,'Descending ↓',()=>{
+         descending=!descending;direction.text=descending?'Descending ↓':'Ascending ↑';sort();
+      });
+      const top=new HorizontalSizer;top.spacing=8;top.add(label);top.add(order);top.add(direction);top.addStretch();
+      const choose=node=>{
+         if(!node?.version||node.version===baseline)return;
+         this.selectedPath=node.version.path;this.ok();
+      };
+      const select=sqrButton(this,'Blink selected',()=>choose(tree.currentNode));
+      const close=sqrButton(this,'Close',()=>this.cancel());close.escapeButton=true;
+      tree.onNodeDoubleClicked=choose;
+      tree.onNodeSelectionUpdated=()=>{select.enabled=!!tree.currentNode?.version&&tree.currentNode.version!==baseline;};
+      const bottom=new HorizontalSizer;bottom.spacing=8;bottom.add(status,100);bottom.add(select);bottom.add(close);
+      this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;
+      this.sizer.add(top);this.sizer.add(tree,100);this.sizer.add(bottom);
+
+      const update=(node,v)=>{
+         const values=[v===baseline?'Original WBPP':'Reviewed',v.created||'—',v.kept??'—',v.excluded??'—',v.masked??'—',
+            v.snr!==undefined?v.snr.toFixed(2):v.error?'Unavailable':'…',
+            v===baseline?'Baseline':v.change===undefined?'—':sqrSNRPercent(v.change)];
+         values.forEach((value,i)=>{
+            node.setText(i,String(value));
+            node.setToolTip(i,v.error?v.error+'\n'+v.path:v.path);
+            if(i>=2)node.setAlignment(i,TextAlignment.Right|TextAlignment.VertCenter);
+         });
+      };
+      const populate=()=>{
+         const selected=tree.currentNode?.version?.path||page.reviewedPath;
+         tree.clear();
+         for(let v of [baseline,...versions]){
+            const node=new TreeBoxNode(tree);node.version=v;update(node,v);
+            if(v.path===selected){tree.currentNode=node;node.selected=true;}
+         }
+         for(let i=0;i<headings.length;++i)tree.adjustColumnWidthToContents(i);
+      };
+      // Keep the original first and missing values last in either direction.
+      // Compare raw numbers, since formatted strings can sort incorrectly.
+      const sort=()=>{
+         const field=fields[order.currentItem];
+         versions.sort((a,b)=>{
+            const x=a[field],y=b[field],missingX=x==null||x==='',missingY=y==null||y==='';
+            if(missingX||missingY)return Number(missingX)-Number(missingY);
+            const cmp=field==='created'?x.localeCompare(y):Number(x)-Number(y);
+            return descending?-cmp:cmp;
+         });
+         populate();
+      };
+      order.onItemSelected=sort;
+      order.enabled=direction.enabled=false;
+      populate();
+      // Yield between files so Close can stop a long comparison. Reopening
+      // continues from the cached measurements; failed files remain retryable.
+      let index=0;
+      this.timer=new Timer(0.02,true,this);
+      this.timer.onTimeout=()=>{
+         const v=versions[index];
+         try{
+            v.snr=sqrReviewedSNR(cache,v.path);
+            v.change=100*(v.snr/cache.original-1);
+         }catch(e){v.error=e.message||String(e);}
+         update(tree.child(++index),v);
+         if(index<versions.length)status.text='Measured '+index+' of '+versions.length+' reviewed masters…';
+         else{
+            this.timer.stop();order.enabled=direction.enabled=true;sort();
+            status.text='Double-click a reviewed master to blink it.';
+         }
+      };
+      status.text='Measuring reviewed masters…';
+      this.onShow=()=>{if(index<versions.length)this.timer.start();};
+      this.onHide=()=>this.timer.stop();
+      this.resize(Math.min(this.logicalPixelsToPhysical(820),this.availableScreenRect.width*.9),
+                  Math.min(this.logicalPixelsToPhysical(420),this.availableScreenRect.height*.8));
+   }
+}
+
 class SQRMasterBlinkPage extends Control {
    constructor(parent,owner,o){
       super(parent);this.ownerDialog=owner;this.selections=new Map;this.referenceCache={};this.versions=[];this.indexShown=0;
@@ -5364,17 +5636,115 @@ class SQRMasterBlinkPage extends Control {
       this.interval.onValueUpdated=v=>{this.clock.interval=sqrBlinkInterval(v);if(this.playing)this.clock.start();};
       this.play=sqrTool(this,':/icons/play.png','Blink the two masters.',()=>this.setPlaying(!this.playing));
       this.step=sqrTool(this,':/icons/step-forward.png','Pause and show the other master.',()=>{this.setPlaying(false);if(this.pair)this.showImage(1-this.indexShown);});
-      let row=new HorizontalSizer;row.spacing=6;row.add(label);row.add(this.versionList);row.addStretch();row.add(this.interval);row.add(this.play);row.add(this.step);
-      this.view=new ImageView(this);this.view.setScaledMinSize(580,260);
+      let row=new HorizontalSizer;row.spacing=8;
+      row.add(label,0,Alignment.Center);row.add(this.versionList,0,Alignment.Center);
+      row.addStretch();
+      for(let control of [this.interval,this.play,this.step])row.add(control,0,Alignment.Center);
+      row.addStretch();
+      this.drawROI=sqrButton(this,'Draw ROI…',()=>this.drawObjectROI());
+      this.drawROI.toolTip='Draw an object aperture on the original master to compare background-limited SNR.';
+      this.clearROI=sqrButton(this,'Clear ROI',()=>this.setObjectROI(null));
+      this.clearROI.toolTip='Clear this original master’s shared ROI and turn off Use object ROI in Recommend rejection.';
+      this.compareSNR=sqrButton(this,'Compare SNR…',()=>this.compareVersions());
+      this.compareSNR.toolTip='Measure all reviewed versions using the original master’s ROI. Requires a valid original object SNR.';
+      for(let button of [this.drawROI,this.clearROI,this.compareSNR])row.add(button,0,Alignment.Center);
+      this.view=new ImageView(this);
       this.view.onShow=()=>{if(this.fitOnShow&&this.view.isValid){this.view.zoomToFit();this.fitOnShow=false;}this.view.scrollbox.viewport.update();};
       sqrInstallPixelReadout(this.view,()=>this.pair?.[this.indexShown]||null);
       this.stretch=new CheckBox(this);this.stretch.text='Display STF';this.stretch.checked=o.displaySTF;this.stretch.toolTip='Apply the original master’s display stretch to both images.';
       this.stretch.onCheck=()=>this.loadPair();this.view.appendTopControl(this.stretch);
-      this.caption=new Label(this);this.caption.wordWrapping=true;this.caption.minHeight=this.font.height;
-      this.sizer=new VerticalSizer;this.sizer.margin=6;this.sizer.spacing=6;this.sizer.add(row);this.sizer.add(this.view,100);this.sizer.add(this.caption);
+      // The status label stretches. Put the readout after it, at the far
+      // right, without changing the height shared with the frame toolbar.
+      this.objectSNR=new Label(this.view.toolBar_Control);
+      this.objectSNR.useRichText=true;this.objectSNR.textAlignment=TextAlignment.Center;
+      this.objectSNR.setScaledMinWidth(430);
+      this.objectSNR.styleSheet='QLabel { background-color: #d3e3ed; color: #142e42; border: 1px solid #8baabd; border-radius: 4px; padding: 1px 8px; }';
+      this.view.toolBar_Control.sizer.add(this.objectSNR,0,Alignment.Center);
+      this.view.onCustomPaint=g=>{
+         if(!this.pair||!this.objectROI)return;
+         g.pen=new Pen(0xffffd451,0);g.drawRect(...this.objectROI);
+      };
+      this.caption=new Label(this);
+      sqrLayoutBlinkPage(this,this.view,row,this.caption);
       this.empty('Load the WBPP file list to compare masters.');
       this.onShow=()=>this.refresh(undefined,true);
       this.onHide=()=>this.setPlaying(false);
+   }
+   compareVersions(){
+      if(!this.pair||!this.objectROI||this.ownerDialog.running)return;
+      const resume=this.playing;
+      this.setPlaying(false);
+      try{
+         // New integrations may have appeared since the tab was opened.
+         this.refresh(this.reviewedPath,true);
+         if(!this.snrCache||!this.pair)return;
+         const dialog=new SQRMasterSNRDialog(this);
+         if(dialog.execute()&&dialog.selectedPath){
+            this.versionList.currentItem=this.versions.findIndex(v=>v.path===dialog.selectedPath);
+            this.loadPair();
+         }
+      }catch(e){this.ownerDialog.error(e);}
+      finally{this.setPlaying(resume);}
+   }
+   objectField(){
+      const g=this.ownerDialog.group();
+      return {...g,roi:g.roi||[0,0,this.imageW,this.imageH]};
+   }
+   drawObjectROI(){
+      if(!this.pair||this.ownerDialog.running)return;
+      const resume=this.playing;
+      this.setPlaying(false);
+      let bitmap=null;
+      try{
+         const group=this.objectField();
+         bitmap=sqrMasterROIBitmap(group);
+         const dialog=new SQRMasterROIDialog(group,bitmap,this.objectROI);
+         if(dialog.execute())this.setObjectROI(dialog.roi);
+      }catch(e){this.ownerDialog.error(e);}
+      finally{if(bitmap)bitmap.clear();this.setPlaying(resume);}
+   }
+   setObjectROI(roi){
+      if(!this.pair)return;
+      const owner=this.ownerDialog,group=owner.group(),key=sqrMasterROIKey(group);
+      const active=owner.masterROIs[key]?.useROI||false;
+      const invalidated=owner.rememberMasterROI(group,roi,active);
+      owner.syncOptions();
+      if(invalidated){
+         sqrRank(owner.session);owner.populateRows(false);
+         owner.status.text='Master ROI changed. Analyze again to refresh the rejection recommendation.';
+      }
+      this.loadPair();
+   }
+   // Retain one mask for the current field and scalar results per version.
+   // Playback, zoom and STF changes require no new photometry.
+   updateObjectSNR(originalKey,reviewedKey){
+      this.objectROI=this.pair?this.ownerDialog.masterROIs[sqrMasterROIKey(this.ownerDialog.group())]?.roi:null;
+      this.drawROI.enabled=!!this.pair;this.clearROI.enabled=!!this.objectROI;
+      this.view.scrollbox.viewport.update();
+      const label=this.objectSNR,roi=this.objectROI;
+      label.visible=!!roi;this.compareSNR.enabled=false;
+      if(!roi){this.snrCache=null;label.text='';label.toolTip='';return;}
+      let side='Original';
+      try{
+         const group=this.objectField(),fwhm=group.masterRow?.metrics?.[0]?.fwhm;
+         const radius=fwhm>0?6*fwhm:16;
+         const key=JSON.stringify([this.selectionKey,originalKey,group.roi,roi,radius]);
+         if(this.snrCache?.key!==key){
+            this.snrCache=null;
+            const geometry=sqrRecommendationGeometry(group,{useROI:true,roi});
+            const original=sqrMasterObjectSNR(this.refPath,geometry,radius);
+            this.snrCache={key,geometry,original,radius,versions:new Map};
+         }
+         const original=this.snrCache.original;
+         this.compareSNR.enabled=true;side='Reviewed';
+         const reviewed=sqrReviewedSNR(this.snrCache,this.reviewedPath,reviewedKey);
+         label.text='<b>Object SNR</b>&emsp; Original <b>'+original.toFixed(2)+'</b>&emsp; Reviewed <b>'+
+                    reviewed.toFixed(2)+'</b>&emsp; Change <b>'+sqrSNRPercent(100*(reviewed/original-1))+'</b>';
+         label.toolTip='Background-limited SNR'+(group.channels===3?' (green)':'')+' · Change relative to original.\nX '+roi[0]+'   Y '+roi[1]+'   '+(roi[2]-roi[0])+' × '+(roi[3]-roi[1])+' px';
+      }catch(e){
+         label.text=side+' object SNR unavailable · hover for details';
+         label.toolTip=e.message||String(e);
+      }
    }
    setPlaying(on){
       this.playing=!!on&&!!this.pair;this.clock.stop();if(this.playing)this.clock.start();
@@ -5382,7 +5752,7 @@ class SQRMasterBlinkPage extends Control {
       this.play.toolTip=this.playing?'Stop blinking.':'Blink the two masters.';
    }
    clearPair(){
-      this.setPlaying(false);if(this.pair)this.pair[0].clear();this.pair=null;this.loadedKey=null;
+      this.setPlaying(false);if(this.pair)this.pair[0].clear();this.pair=null;this.loadedKey=null;this.updateObjectSNR();
       if(this.referenceCache.data)this.referenceCache.data.bitmap.clear();this.referenceCache={};
    }
    empty(message){
@@ -5411,8 +5781,9 @@ class SQRMasterBlinkPage extends Control {
       if(!ref||!File.exists(ref)){this.empty('The original WBPP master for this group is unavailable. Restore it and refresh the file list.');return;}
       let continuePlaying=this.playing;
       try{
-         let key=JSON.stringify([ref,sqrFingerprint(ref),v.path,v.fingerprint,this.stretch.checked]);
-         if(this.pair&&this.loadedKey===key)return;
+         const originalKey=JSON.stringify([ref,sqrFingerprint(ref)]),reviewedKey=JSON.stringify([v.path,sqrFingerprint(v.path)]);
+         const key=JSON.stringify([originalKey,reviewedKey,this.stretch.checked]);
+         if(this.pair&&this.loadedKey===key){this.updateObjectSNR(originalKey,reviewedKey);return;}
          this.setPlaying(false);if(this.pair)this.pair[0].clear();this.pair=null;
          // Only the selected integration and the common WBPP reference are rendered.
          // Timer ticks reuse both bitmaps and leave the viewport transform intact.
@@ -5420,6 +5791,7 @@ class SQRMasterBlinkPage extends Control {
          this.view.setStatusMessage('');
          this.loadedKey=key;this.refPath=ref;this.reviewedPath=v.path;
          let fit=!this.view.isValid||this.imageW!==v.width||this.imageH!==v.height;this.imageW=v.width;this.imageH=v.height;
+         this.updateObjectSNR(originalKey,reviewedKey);
          this.showImage(0,fit);this.play.enabled=this.step.enabled=this.stretch.enabled=true;this.setPlaying(continuePlaying);
       }catch(e){this.empty('Cannot compare these masters. '+e);}
    }
@@ -5433,8 +5805,9 @@ class SQRMasterBlinkPage extends Control {
 class SQRDialog extends Dialog {
    constructor(o,session=null){
       super();o={...sqrDefaults(),...o,logFolder:sqrLogFolderOption(o)};this.windowTitle='Subframe Quality Review '+SQR_VERSION;
+      this.userMaximizable=true;
       this.measurementOptions=sqrMeasurementOptions(o);
-      this.fwhmOptions=sqrFWHMOptions(o);this.wbppImport=o.wbppImport||null;this.recommendationOptions=sqrRecommendationOptions(o);
+      this.fwhmOptions=sqrFWHMOptions(o);this.wbppImport=o.wbppImport||null;this.recommendationOptions=sqrRecommendationOptions(o);this.masterROIs={...o.masterROIs};
       this.session=session;this.scannedInputs=session?.options;this.running=false;this.frames=null;this.blinking=false;this.frame=0;this.current=null;this.selectionCleared=false;this.qualityCollapsed=!!o.qualityCollapsed;this.inputsCollapsed=!!o.inputsCollapsed;this.reviewInfoCollapsed=!!o.reviewInfoCollapsed;this.messagesCollapsed=!!o.messagesCollapsed;this.fitPreviewOnShow=false;
       this.resumeBlinkOnReturn=false;this.referenceDisplay={};
       this.responsiveLayouts=[];
@@ -5685,7 +6058,7 @@ class SQRDialog extends Dialog {
       this.table.toolTip='Click a selected row to deselect it. Click Reject or press Space to mark an original. Double-click an image to blink. Hover over a cell for its explanation.';
       this.reviewPage.sizer=new VerticalSizer;this.reviewPage.sizer.margin=6;this.reviewPage.sizer.spacing=8;
       this.reviewPage.sizer.add(this.reviewTop);this.reviewPage.sizer.add(this.table,100);this.reviewPage.sizer.add(this.reviewInfoBar);this.reviewPage.sizer.add(this.reviewInfo);
-      this.viewer=new ImageView(this.blinkPage);this.viewer.setScaledMinSize(800,320);this.viewer.setStatusMessage('Double-click a registered frame in the Review table.');
+      this.viewer=new ImageView(this.blinkPage);this.viewer.setStatusMessage('Double-click a registered frame in the Review table.');
       sqrInstallPixelReadout(this.viewer,()=>this.frames?.[this.frame]||null);
       // ImageView normally fits on every reveal. Fit a newly loaded hidden
       // preview once its viewport is visible, then retain zoom on later tab visits.
@@ -5693,7 +6066,10 @@ class SQRDialog extends Dialog {
       this.displaySTF=new CheckBox(this.blinkPage);this.displaySTF.text='Display STF';this.displaySTF.checked=o.displaySTF;
       this.alignBrightness=new CheckBox(this.blinkPage);this.alignBrightness.text='Align preview brightness';this.alignBrightness.checked=o.alignBrightness;
       this.alignBrightness.toolTip='Display-only background and contrast alignment. Turn off to compare transparency differences. Source pixels and quality measurements are unchanged.';
-      this.viewer.appendTopControl(this.displaySTF);this.viewer.appendTopControl(this.alignBrightness);
+      this.removeGradient=new CheckBox(this.blinkPage);this.removeGradient.text='Remove linear gradient';this.removeGradient.checked=!!o.removeGradient;
+      this.removeGradient.toolTip='Display only. Fit each channel across the full frame and remove the slope before brightness alignment and STF.';
+      this.viewer.appendTopControl(this.displaySTF);this.viewer.appendTopControl(this.alignBrightness);this.viewer.appendTopControl(this.removeGradient);
+      this.removeGradient.onCheck=()=>{this.reloadBlink(true);this.syncOptions();};
       this.keepTrail=sqrButton(this.blinkPage,'Keep despite trail',()=>{
          if(this.running||!this.current?.trailReview)return;
          this.current.metrics[0].trailReviewed=true;this.populateRows(false);this.ensurePreview();
@@ -5718,7 +6094,7 @@ class SQRDialog extends Dialog {
       this.blinkInterval.onValueUpdated=value=>{this.setBlinkInterval(value);this.syncOptions();};
       this.play=sqrTool(this.blinkPage,':/icons/play.png','Start blinking.',()=>{if(this.blinking)this.stopBlink();else this.startBlink();});
       this.step=sqrTool(this.blinkPage,':/icons/step-forward.png','Pause and advance the preview.',()=>{this.stopBlink();this.advancePlayback();});
-      this.frameLabel=new Label(this.blinkPage);this.frameLabel.text='No frame loaded';this.frameLabel.minHeight=2*this.font.height;this.frameLabel.wordWrapping=true;
+      this.frameLabel=new Label(this.blinkPage);this.frameLabel.text='No frame loaded';
       let referenceLabel=new Label(this.blinkPage);referenceLabel.text='Blink mode:';
       this.rotationLabel=new Label(this.blinkPage);this.rotationLabel.text='Rotate regions:';
       this.previous=sqrTool(this.blinkPage,':/icons/arrow-left.png','Previous image in the Review list. Preserve zoom, position and playback.',()=>this.navigate(-1));
@@ -5735,8 +6111,7 @@ class SQRDialog extends Dialog {
          if(control){control.parent=this.blinkTools;control.show();this.blinkTools.sizer.add(control,0,Alignment.Center);}
          else this.blinkTools.sizer.addStretch();
       }
-      this.blinkPage.sizer=new VerticalSizer;this.blinkPage.sizer.margin=6;this.blinkPage.sizer.spacing=8;
-      this.blinkPage.sizer.add(this.viewer,100);this.blinkPage.sizer.add(this.blinkTools);this.blinkPage.sizer.add(this.frameLabel);
+      sqrLayoutBlinkPage(this.blinkPage,this.viewer,this.blinkTools,this.frameLabel);
       let kpiLabel=new Label(this.histogramPage);kpiLabel.text='Quality indicator:';
       this.availableKPIs=[];this.kpiSelect=new ComboBox(this.histogramPage);this.kpiSelect.setScaledMinWidth(200);
       this.kpiSelect.onItemSelected=()=>{if(!this.updatingKPIs)this.updateHistogram();};
@@ -5872,7 +6247,7 @@ class SQRDialog extends Dialog {
          // Query the layout's minimum at the available width. Measuring with
          // adjustToContents() would shrink the live WebView before expanding it.
          let containers=[this.inputs,this.conditions,this.logTools,this.settings,this.tabs,this.reviewPage,this.reviewTop,this.reviewOptions,this.reviewInfo,this.reviewGuide,this.detailsGroup,
-            this.blinkPage,this.blinkTools,this.histogramPage,this.histogramTools,this.scatterPage,this.messages];
+            this.blinkPage,this.blinkTools,this.masterBlink,this.histogramPage,this.histogramTools,this.scatterPage,this.messages];
          for(let pass=0;pass<3;++pass){
             let width=view.width;
             for(let layout of this.responsiveLayouts)layout.reflow(width-24*this.displayPixelRatio);
@@ -5899,7 +6274,7 @@ class SQRDialog extends Dialog {
    options(){let o={...sqrDefaults(),...sqrFWHMOptions(this.fwhmOptions),wbppImport:this.wbppImport,bortleClass:this.bortle.currentItem,sqmReading:this.sqm.value,sqmTime:this.sqmTime.text.trim(),sqmTimeFromLog:!!this.sqmTimePreset&&this.sqmTime.text.trim()===this.sqmTimePreset};o.fwhmAperture=this.aperture.value;o.fwhmSeeing=this.seeing.value;for(let k of Object.keys(this.folders))o[k]=this.folders[k].edit.text.trim();
       Object.assign(o,this.measurementOptions);
       o.rankOfRanks=this.rankScoring.checked;o.correlationOnly=this.correlationOnly.checked&&!o.rankOfRanks;for(let k of Object.keys(this.weights))o[k]=o.correlationOnly?this.manualWeights[k]:this.weights[k].value;
-      o.skyScoreKPI=SQR_SKY_SCORE_CHOICES[this.skyScoreKPI.currentItem].key;o.recommendation={...this.recommendationOptions};
+      o.skyScoreKPI=SQR_SKY_SCORE_CHOICES[this.skyScoreKPI.currentItem].key;o.recommendation={...this.recommendationOptions};o.masterROIs={...this.masterROIs};
       let sameRun=sqrSameRunFolders(this.runFolders,o);
       o.observingSite=sameRun&&this.observingSite?{...this.observingSite}:null;
       o.siteHeadersOnly=sameRun&&this.siteHeadersOnly;
@@ -5911,12 +6286,38 @@ class SQRDialog extends Dialog {
       o.qualityCollapsed=this.qualityCollapsed;o.inputsCollapsed=this.inputsCollapsed;o.reviewInfoCollapsed=this.reviewInfoCollapsed;o.messagesCollapsed=this.messagesCollapsed;
       o.scatterX=sqrKPIKey(this.scatterKPIs[this.scatterX.currentItem]);o.scatterY=sqrKPIKey(this.scatterKPIs[this.scatterY.currentItem]);
       o.reviewOrder=SQR_REVIEW_SORTS[this.order.currentItem][0];o.reviewReverse=this.reviewReverse;
-      o.maxFits=this.maxFits;o.displaySTF=this.displaySTF.checked;o.alignBrightness=this.alignBrightness.checked;o.histogramOrder=this.histogramOrder.currentItem===1?'time':'value';return o;}
+      o.maxFits=this.maxFits;o.displaySTF=this.displaySTF.checked;o.alignBrightness=this.alignBrightness.checked;o.removeGradient=this.removeGradient.checked;o.histogramOrder=this.histogramOrder.currentItem===1?'time':'value';return o;}
    savedOptions(){let o=this.options();delete o.measureCorners;return o;}
+   rememberMasterROI(group,roi,useROI){
+      const key=sqrMasterROIKey(group);
+      if(!key)return false;
+      const state={roi:roi?roi.slice():null,useROI:!!roi&&!!useROI};
+      this.masterROIs[key]=state;
+      let invalidated=false;
+      for(let g of this.session.groups){
+         if(sqrMasterROIKey(g)!==key)continue;
+         const old=g.recommendationSettings;
+         if(!old)continue;
+         // An inactive ROI has no effect on a field-SNR recommendation.
+         if(old.useROI!==state.useROI||(old.useROI&&JSON.stringify(old.roi)!==JSON.stringify(state.roi))){
+            delete g.recommendationCache;delete g.recommendationReview;delete g.recommendationPendingReview;
+            g.reviewComplete=false;invalidated=true;
+         }
+         g.recommendationSettings={...old,...state,masterKey:key,geometry:[g.width,g.height]};
+      }
+      return invalidated;
+   }
    recommendRejection(){
       if(this.running||!this.session||this.scanRequired||!this.group())return;
       this.stopBlink();this.syncOptions();sqrRank(this.session);let dialog=new SQRRecommendationDialog(this.group(),this.session.options,!!this.session.guiding?.enabled);
-      dialog.execute();this.recommendationOptions=dialog.options();this.syncOptions();sqrRank(this.session);
+      dialog.execute();
+      const config=dialog.options();
+      // Carry general defaults forward without passing this master's aperture
+      // to an unrelated image of the same size.
+      this.recommendationOptions=sqrRecommendationOptions({recommendation:{...config,roi:null,geometry:null,useROI:false}});
+      this.rememberMasterROI(this.group(),config.roi,config.useROI);
+      this.syncOptions();sqrRank(this.session);
+      if(this.tabs.currentPageIndex===4)this.masterBlink.loadPair();
       if(dialog.reviewApplied){this.clearFrames();let reinstated=dialog.recommendation.reinstate.length;
          this.status.text='Recommendation applied for '+(this.group().filter||'the selected group')+'. New rejection marks: '+dialog.applied+'.'+(reinstated?' Rejection marks cleared: '+reinstated+'.':'')+' No originals moved.'+sqrTrailNotice(this.group().rows.filter(r=>!r.reject&&!r.moved&&!r.isMaster));}
       this.populateRows(false);
@@ -6303,6 +6704,7 @@ class SQRDialog extends Dialog {
       let hadCorners=sqrHasCornerMeasurements(this.session);this.useCornerMeasurements=false;
       if(this.session){for(let g of this.session.groups){delete g.recommendationReview;delete g.recommendationPendingReview;delete g.recommendationCache;g.reviewComplete=false;g.measureSignature='';g.correlationScoring=null;g.transparencySummary='';g.cloudExtinctionSummary='';g.skyQualitySummary='';for(let r of sqrGroupRows(g)){r.measureSignature='';r.metrics={};sqrClearTransparency(r);delete r.backgroundMeans;r.skyBackground=null;r.score=null;r.scoreWithoutCorners=null;r.scoreWithCorners=null;r.scoreCorrelated=null;r.rankCorrelated=null;r.scoreRankOfRanks=null;r.rankOfRanks=null;r.rankComponents=[];r.rankOfRanksDetail='';r.rankWithoutCorners=null;r.rankWithCorners=null;r.candidate=false;r.reasons=[];r.dataReviewReasons=[];r.mainIssue='';r.mainIssueDetail='';r.scoreContributions=[];r.cornerSeverity=null;r.measuredCornerSeverity=null;r.worstCorner='';r.belowMeanCount=null;r.belowMeanFraction=null;r.belowMeanFieldFraction=null;r.belowMeanCornerFraction=null;r.belowMeanAvailable=0;r.belowMeanTotal=0;r.belowMeanComplete=false;r.belowMeanDetail='';}}}
       this.updateCornerControls();this.syncOptions();this.clearFrames();this.populateRows();
+      if(this.tabs.currentPageIndex===4)this.masterBlink.loadPair();
       this.status.text='Measurement settings changed.'+(hadCorners?' Corner measurements were cleared.':'')+' Click Measure corners beside the magnifier to measure the previews, or use the magnifier for field measurements.';
    }
    rerank(){if(this.running)return;if(!this.session){this.updateScoreWeightControls();this.updateHistogram();return;}try{this.syncOptions();for(let g of this.session.groups)for(let r of sqrGroupRows(g))r.guidingIgnored=sqrIgnoreGuiding(r,this.session.options);if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);this.populateRows();}catch(e){this.error(e);}}
@@ -6626,6 +7028,8 @@ class SQRDialog extends Dialog {
             if(previewSignature!==this.measurementPreviewSignature())this.clearFrames(false);
          }
          console.abortEnabled=abort;this.busy(false);
+         // Even a partial measurement can change the usable field or the SNR mask radius.
+         if(started&&this.tabs.currentPageIndex===4)this.masterBlink.loadPair();
       }
       if(measured){let n=this.session.groups.reduce((s,g)=>s+g.rows.filter(sqrNeedsReview).length,0);
          let summary='Measured. '+n+' review candidates; no originals selected automatically.'+sqrSkyCalibrationSummary(skyResult)+(calibrationError?' Sky brightness: '+calibrationError:'');this.status.text=summary;
@@ -6675,7 +7079,7 @@ class SQRDialog extends Dialog {
          if(!g.regions){this.clearPreviewKeepingView();this.status.text='Measure this group before rotating its preview regions.';return false;}
          let reference=this.regionRotation.currentItem===2?sqrReference(g,this.options().reference,this.current):null;
          if(reference&&!reference.path){this.clearPreviewKeepingView();this.status.text='No matching reference is available. Choose another reference or Rotate regions: Image only.';return false;}
-         let o=this.options(),key=JSON.stringify([r.registered.path,!!r.isMaster,reference?.path||'',sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness]);
+         let o=this.options(),key=JSON.stringify([r.registered.path,!!r.isMaster,reference?.path||'',sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness,o.removeGradient]);
          if(this.regionFramesKey!==key){this.clearRegionFrames();this.regionFrames=sqrRegionFrames(r.registered.path,reference?.path||'',o,g.regions,!!r.isMaster,r.trailBands,reference?.row?.trailBands);this.regionFramesKey=key;}
          this.frames=this.regionFrames[this.region.currentItem];this.framesFromRegions=true;this.loadedReference=reference;this.frame=0;
          this.setPreviewImage(this.frames[0],keepView);
@@ -6690,7 +7094,7 @@ class SQRDialog extends Dialog {
       if(!rows.length||!g?.regions){this.clearPreviewKeepingView();this.updateDetails();this.updateButtons();this.status.text=rows.length?'Measure this group before rotating subframes.':'No subframes are visible in the Review list.';return false;}
       let r=rows.includes(this.current)?this.current:rows[0];this.selectBlinkRow(r);
       let keepView=preserveView&&(this.viewer.isValid||!!this.savedPreviewView),o=this.options(),rect=g.regions[this.region.currentItem];
-      let key=JSON.stringify([g.directoryName,g.rows[0]?.registered.path,rect,o.displaySTF,o.alignBrightness]);
+      let key=JSON.stringify([g.directoryName,g.rows[0]?.registered.path,rect,o.displaySTF,o.alignBrightness,o.removeGradient]);
       let display=this.rotationDisplay?.key===key?this.rotationDisplay.data:null;
       // A synchronous frame read needs the reentry guard, not the whole-dialog
       // busy state. Do not pump UI events or change enabled states mid-frame.
@@ -6751,7 +7155,7 @@ class SQRDialog extends Dialog {
    setSession(s){this.clearFrames();this.session=s;this.scannedInputs=s.options;this.useCornerMeasurements=sqrHasCornerMeasurements(s)&&s.options.measureCorners!==false;this.current=null;let o={...sqrDefaults(),...s.options,logFolder:sqrLogFolderOption(s.options)};
       this.runFolders={wbpp:o.wbpp,originals:o.originals};this.cornerScoreChoice=sqrHasCornerMeasurements(s)?this.useCornerMeasurements:null;
       this.wbppImport=o.wbppImport||null;
-      this.fwhmOptions=sqrFWHMOptions(o);this.recommendationOptions=sqrRecommendationOptions(o);
+      this.fwhmOptions=sqrFWHMOptions(o);this.recommendationOptions=sqrRecommendationOptions(o);this.masterROIs={...o.masterROIs};
       this.observingSite=sqrValidSite(o.observingSite)?o.observingSite:null;this.siteHeadersOnly=!!o.siteHeadersOnly;
       this.aperture.setValue(this.fwhmOptions.fwhmAperture);this.fwhmOptions.fwhmAperture=this.aperture.value;
       this.seeing.setValue(this.fwhmOptions.fwhmSeeing);
@@ -6768,10 +7172,10 @@ class SQRDialog extends Dialog {
       this.setBlinkInterval(o.blinkInterval);
       this.mosaicSize.setValue(o.mosaicCornerPercent);
       this.preferredTrailWidth=o.trailWidth;
-      this.maxFits=o.maxFits;this.displaySTF.checked=o.displaySTF;this.alignBrightness.checked=o.alignBrightness;this.histogramOrder.currentItem=o.histogramOrder==='time'?1:0;
+      this.maxFits=o.maxFits;this.displaySTF.checked=o.displaySTF;this.alignBrightness.checked=o.alignBrightness;this.removeGradient.checked=!!o.removeGradient;this.histogramOrder.currentItem=o.histogramOrder==='time'?1:0;
       this.setScatterOptions(o);
       this.order.currentItem=sqrReviewOrderIndex(o.reviewOrder);this.reviewReverse=!!o.reviewReverse;this.loadAutorun(false);if(this.session){this.syncOptions();if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);}this.populateGroups();this.setInputsCollapsed(o.inputsCollapsed);this.setQualityCollapsed(o.qualityCollapsed);this.setReviewInfoCollapsed(o.reviewInfoCollapsed);this.setMessagesCollapsed(o.messagesCollapsed);}
-   resetSettings(){let defaults=sqrDefaults(),folders=this.options();this.measurementOptions=sqrMeasurementOptions(defaults);this.recommendationOptions=sqrRecommendationOptions(defaults);if(this.session)for(let g of this.session.groups)delete g.recommendationSettings;this.correlationOnly.checked=false;this.rankScoring.checked=false;this.manualWeights=Object.fromEntries(SQR_SCORE_COMPONENTS.map(c=>[c.weight,defaults[c.weight]]));for(let k of Object.keys(this.weights))this.weights[k].setValue(defaults[k]);
+   resetSettings(){let defaults=sqrDefaults(),folders=this.options();this.measurementOptions=sqrMeasurementOptions(defaults);this.recommendationOptions=sqrRecommendationOptions(defaults);this.masterROIs={};if(this.session)for(let g of this.session.groups)delete g.recommendationSettings;this.correlationOnly.checked=false;this.rankScoring.checked=false;this.manualWeights=Object.fromEntries(SQR_SCORE_COMPONENTS.map(c=>[c.weight,defaults[c.weight]]));for(let k of Object.keys(this.weights))this.weights[k].setValue(defaults[k]);
       this.skyScoreKPI.currentItem=0;
       this.fwhmOptions=sqrFWHMOptions(defaults);
       this.observingSite=null;this.siteHeadersOnly=false;this.sitePromptSession=null;
@@ -6788,7 +7192,7 @@ class SQRDialog extends Dialog {
       this.setBlinkInterval(defaults.blinkInterval);
       this.mosaicSize.setValue(defaults.mosaicCornerPercent);
       this.preferredTrailWidth=defaults.trailWidth;
-      this.displaySTF.checked=defaults.displaySTF;this.alignBrightness.checked=defaults.alignBrightness;this.histogramOrder.currentItem=0;this.order.currentItem=sqrReviewOrderIndex(defaults.reviewOrder);this.reviewReverse=defaults.reviewReverse;this.setInputsCollapsed(defaults.inputsCollapsed);this.setQualityCollapsed(defaults.qualityCollapsed);this.setReviewInfoCollapsed(defaults.reviewInfoCollapsed);this.setMessagesCollapsed(defaults.messagesCollapsed);this.invalidateMeasurements();if(!this.session)this.updateHistogram();this.status.text='Evaluation defaults restored. Folder paths retained.';}
+      this.displaySTF.checked=defaults.displaySTF;this.alignBrightness.checked=defaults.alignBrightness;this.removeGradient.checked=!!defaults.removeGradient;this.histogramOrder.currentItem=0;this.order.currentItem=sqrReviewOrderIndex(defaults.reviewOrder);this.reviewReverse=defaults.reviewReverse;this.setInputsCollapsed(defaults.inputsCollapsed);this.setQualityCollapsed(defaults.qualityCollapsed);this.setReviewInfoCollapsed(defaults.reviewInfoCollapsed);this.setMessagesCollapsed(defaults.messagesCollapsed);this.invalidateMeasurements();if(!this.session)this.updateHistogram();this.status.text='Evaluation defaults restored. Folder paths retained.';}
    canEditRegisteredTrail(){
       const row=this.current,count=row?.metrics?.[0]?.trails;
       return !!this.session&&!this.running&&!this.scanRequired&&sqrRetainedRegistered(row)&&

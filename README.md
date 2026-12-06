@@ -61,7 +61,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | --- | --- | --- | --- | --- |
 | Inspect image quality | [TG Field Mosaic](#tg-field-mosaic) | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
 | Compare corners | [TG Corner Mosaic](#tg-corner-mosaic) | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
-| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.49.3 | Organizes Stellarium lists and imaging records, displays finder charts and DSS previews, and plans observing windows with site, horizon, and Moon constraints. | 2026&#8209;12&#8209;06 |
+| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.49.3 | Manages Stellarium targets and imaging records, displays finder charts and DSS previews, and schedules observing windows and filter sequences. | 2026&#8209;12&#8209;06 |
 | Reduce stars | [BBStarReduction](#bbstarreduction) | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | Select colors | [TG Hue Range Mask](#tg-hue-range-mask) | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | 2026&#8209;11&#8209;10 |
 | Isolate emission | [CSTG](#cstg) | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
@@ -70,10 +70,10 @@ Recreate saved process icons that reference an old script filename from the corr
 | Combine narrowband and RGB | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
 | Blend linear masters | [Linear Master Blend](#linear-master-blend) | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | 2026&#8209;10&#8209;19 |
 | Support deconvolution | [LocalSupportMask](#localsupportmask) | 2.2.0 | Generates a local support mask for deconvolution deringing. | 2026&#8209;10&#8209;30 |
-| Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.14.3 | Uses BlurXTerminator to match stellar halo profiles with estimated sharpening, independent FWHM checks, and blink previews. | 2026&#8209;11&#8209;05 |
+| Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
-| Protect diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.7.2 | Builds a soft mask protecting bright stellar cores and their spikes. | 2026&#8209;10&#8209;10 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.78.3 | Ranks WBPP lights, flags run-log exclusions, tests SNR-limited rejection, and integrates retained lights. | 2026&#8209;11&#8209;28 |
+| Protect or remove diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
+| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.81.2 | Ranks WBPP lights, tests SNR-limited rejection, repairs trails, and compares reviewed masters by blink and object SNR. | 2026&#8209;12&#8209;06 |
 | Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
 Versions follow the declarations in the repository source.
@@ -122,7 +122,8 @@ Organize imaging targets, explore the sky, and plan **when and what to image**.
 
 - **Target management:** import, merge, and export Stellarium lists; record imaging dates, filters, and notes; look up objects in local catalogs or SIMBAD; find targets with filters, multi-level sorting, and saved views.
 - **Sky exploration:** interactive finder charts with local catalogs, Gaia stars, close-ups, navigation history, chart presets, nebula outlines, and Milky Way shading. Chart individual or filtered targets, preview DSS images, and export charts as SVG/PDF.
-- **Night planning** ranks targets by usable time, schedules filter rounds with custom ratios and twilight priority, and exports nightly target lists as CSV/PDF.
+- **Night planning:** rank observing windows using saved sites, custom horizons, altitude, darkness and Moon limits; export target plans as CSV/PDF.
+- **Imaging sequences:** schedule broadband or narrowband filter rounds with custom ratios, time limits, time reserved for imaging operations and twilight priority. View the schedule as a table or an **Altitude + filters** timeline.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/AstroBucketList.js) · [Guide](TGScripts_repository/doc/scripts/AstroBucketList/AstroBucketList.html) · [PiDoc source](TGScripts_docu/pidoc/AstroBucketList.pidoc)
 
@@ -295,9 +296,9 @@ Generates **stellar support masks for deconvolution deringing** from linear gray
 
 ### LRGB Deconvolution Match
 
-**Version:** 1.14.3 · **Last update:** 2026-11-05
+**Version:** 1.15.1 · **Last update:** 2026-11-29
 
-Matches **stellar sharpness and halos in registered linear L and RGB images** using BlurXTerminator. Provides automatic sharpening estimates, halo optimization, blink comparisons, FWHM plots, and a match-quality report in a resizable dialog with collapsible settings.
+Matches **stellar sharpness and halos in registered linear L and RGB images**, including data from different telescope setups, using BlurXTerminator. Offers automatic sharpening estimates, halo optimization, blink comparisons, FWHM plots and a match-quality report. Create new result images or apply the reviewed results to both inputs with Undo.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/LRGBDeconvolutionMatch.js) · [Guide](TGScripts_repository/doc/scripts/LRGBDeconvolutionMatch/LRGBDeconvolutionMatch.html)
 
@@ -337,14 +338,16 @@ Matches a target’s **intensity scale to a reference** using a selected region 
 
 ### Star Spike Protection Mask
 
-**Version:** 1.7.2 · **Last update:** 2026-10-10
+**Version:** 1.13.1 · **Last update:** 2026-11-30
 
-Creates **soft protection masks for bright stars and diffraction spikes** from stretched stars-only images. Includes star and spike detection controls, adjustable mask growth and blur, previews, and XISF export.
+Creates **soft protection masks for bright stars and diffraction spikes** from linear or stretched RGB, grayscale or stars-only images. Adaptive thresholds and measured spike directions help follow faint and clipped arms. Includes mask growth, blur, blink previews and XISF export. Optional removal fills masked cores and spikes toward the image median, in a new image or on the source with Undo.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/StarSpikeProtectionMask.js) · [Guide](TGScripts_repository/doc/scripts/StarSpikeProtectionMask/StarSpikeProtectionMask.html)
 
 <details>
 <summary>View Star Spike Protection Mask interface</summary>
+
+Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls were added.
 
 ![Star Spike Protection Mask 1.7.2 settings with star selection, spike detection, growth, and blur controls](TGScripts_repository/doc/scripts/StarSpikeProtectionMask/images/StarSpikeProtectionMask_main_screen.jpg)
 
@@ -352,14 +355,15 @@ Creates **soft protection masks for bright stars and diffraction spikes** from s
 
 ### Subframe Quality Review
 
-**Version:** 0.78.3 · **Last update:** 2026-11-28
+**Version:** 0.81.2 · **Last update:** 2026-12-06
 
-Choose which light frames to keep after a WeightedBatchPreprocessing (WBPP) run. WBPP import reports automatically rejected exposures and their reasons, including lights excluded before registration. Reopen the findings with **WBPP report**.
+Choose which light frames to keep after a WeightedBatchPreprocessing (WBPP) run. The **WBPP report** lists automatic exclusions and their reasons, including lights dropped before registration.
 
 - **Rank subframes** by sharpness, star shape, sky quality and guiding. Compare four rankings (R1–R4) and explore correlations between measurements.
-- **Inspect field and corners** with adaptive corner measurements and blink comparisons against the filter master or best-scoring subframe, including a 2 × 2 mosaic with adjustable corner size. Groups retaining fewer than 40 subframes flag detected trails for visual review.
+- **Inspect field and corners** with adaptive measurements, blink comparisons and adjustable 2 × 2 corner mosaics. Optional preview gradient removal and trail flags help reveal defects.
 - **Assess sky conditions** with sky brightness, transparency and cloud-extinction indicators. Use recorded site coordinates or saved observing-site profiles.
-- **Test how many frames to keep** with trial stacks, an SNR target and a minimum frame count. Draw an object ROI on the master to measure its SNR. Move or restore rejected originals, or, after WBPP import, integrate retained registered lights directly into a new master. Blink each reviewed version against the original WBPP master at the same zoom.
+- **Test how many frames to keep** with trial stacks, an SNR target, a minimum count and a drawn object ROI. Apply rejection recommendations and move or restore rejected originals.
+- **Repair trails and compare masters:** mask detected or manually traced trails in separate copies. After WBPP import, integrate retained lights with PixInsight's ImageIntegration using the saved WBPP settings. Blink reviewed masters against the original and compare their object SNR in a sortable version table.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/SubframeQualityReview.js) · [User guide](TGScripts_repository/doc/scripts/SubframeQualityReview/SubframeQualityReview.html)
 
@@ -428,7 +432,7 @@ Score and PSF signal weight show a strong positive correlation in this group (Pe
 </details>
 
 <details>
-<summary>WBPP setup, rejection recommendation and export</summary>
+<summary>WBPP setup, rejection recommendations and reviewed masters</summary>
 
 Import checks the output folder and enabled-light count for the selected WBPP setup.
 
@@ -442,7 +446,7 @@ The green line marks 29 retained frames. This trial keeps 95.5% of the best test
 
 ![Rejection recommendation with object ROI, SNR and Score curves, and a table of tested counts](TGScripts_repository/doc/scripts/SubframeQualityReview/images/SubframeQualityReview_rejection_recommendation.jpg)
 
-Select a retained light with at least one detection in the Trails column to enable the brush. Preview automatic trail removal with an estimated width for each band, or draw a band manually, then confirm to save a separate repaired XISF. Blink compares it with the original. The other retained exposures supply those pixels during integration. After WBPP import, **Integrate retained lights** (∑) writes a new master in the WBPP master folder using the saved ImageIntegration settings. Enabled recipe inputs are selected by default. Retained lights absent from the recipe can be added explicitly. To compare rejection decisions or trail repairs, open **Blink masters** and choose a version by its frame counts and creation time.
+Select a retained light with at least one detection in the Trails column to enable the brush. Preview automatic trail removal with an estimated width for each band, or draw a band manually, then confirm to save a separate repaired XISF. Blink compares it with the original. The other retained exposures supply those pixels during integration. After WBPP import, **Integrate retained lights** (∑) writes a new master in the WBPP master folder using the saved ImageIntegration settings. Enabled recipe inputs are selected by default. Retained lights absent from the recipe can be added explicitly. To compare rejection decisions or trail repairs, open **Blink masters** and choose a version by its frame counts and creation time. Draw an object ROI to see the change in SNR. Open **Compare SNR** to sort reviewed versions and double-click one to blink it. Each original WBPP master shares its ROI with **Recommend rejection**.
 
 
 </details>
