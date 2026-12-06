@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
 #endif
 
-/* Astro Bucket List 0.49.2 — PixInsight 1.9.6 build 1719+, PJSR V8.
+/* Astro Bucket List 0.49.3 — PixInsight 1.9.6 build 1719+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.49.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.49.3. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.49.2 — portable data model and astronomy functions.
+/* Astro Bucket List 0.49.3 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.49.2', EXT = '_astroBucketList';
+   const VERSION = '0.49.3', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1857,7 +1857,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.49.2 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.49.3 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1865,7 +1865,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.49.2"
+#define VERSION "0.49.3"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2441,7 +2441,7 @@ function ablExportChart(chart,path){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.49.2';
+const ABL_VERSION='0.49.3';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3754,10 +3754,7 @@ function ablSessionSchedule(session,night,filters,overhead,optimize,cut){
    const finish=windows.length?windows[windows.length-1][1]:origin;
    let plan=ablImagingSequence(windows,filters);
    if(cut)plan=ablCutSequence(plan,filters,windows);
-   if(optimize&&windows.length){
-      const sky={times:night.times.map(scaled),sunAltitudes:night.sunAltitudes};
-      plan=ablOptimizeSequence(sky,{windows},filters,plan);
-   }
+   if(optimize&&windows.length)plan=ablOptimizeSequence(night,{windows},filters,plan,scaled);
    return {plan,finish,localClock,efficiency:rate/1000};
 }
 
@@ -3801,18 +3798,22 @@ function ablImagingSequence(windows,filters){
 
 // Reserve R/G or S/H for twilight, including dawn. In narrowband mode
 // every O/L exposure must also finish before astronomical darkness ends.
-function ablOptimizeSequence(night,result,filters,base){
+function ablOptimizeSequence(night,result,filters,base,scaled=t=>t){
    const narrow=filters.some(f=>f.name==='H');
    if(!base.rounds&&!narrow)return base;
    const priority=Array.from(narrow?'SH':'RG',name=>filters.findIndex(f=>f.name===name)).filter(i=>i>=0);
-   const twilight=ablPlanningIntervals(night.times,[night.sunAltitudes.map(a=>a+18)],v=>v[0]>0);
+   // Interpolate on the same clock as the usable windows, then transform
+   // their boundaries alike. Interpolating scaled epoch times can invent
+   // a sliver of twilight large enough to trigger a whole S or R frame.
+   const twilight=ablPlanningIntervals(night.times,[night.sunAltitudes.map(a=>a+18)],v=>v[0]>0)
+      .map(([a,b])=>[scaled(a),scaled(b)]);
    const windows=result.windows.filter(([a,b])=>b>a);
    if(!windows.length)return base;
    const last=windows.length-1,finish=windows[last][1];
    // Full rounds may extend past the last window, but never assume
    // darkness outside the sampled night or beyond astronomical dawn.
    const requested=finish+base.overrun*1000;
-   if(narrow&&base.overrun)windows[last]=[windows[last][0],Math.min(requested,night.times[night.times.length-1])];
+   if(narrow&&base.overrun)windows[last]=[windows[last][0],Math.min(requested,scaled(night.times[night.times.length-1]))];
    const exposure=filters.map(f=>1000*f.seconds),left=base.totals.slice(),blocks=[];
    const spare=[];
    let brightTime=0;
@@ -3821,16 +3822,49 @@ function ablOptimizeSequence(night,result,filters,base){
       let t=start;
       for(const [a,b] of twilight){
          if(a>=end||b<=t)continue;
-         if(a>t)spans.push({end:a,bright:false});
+         if(a>t)spans.push({start:t,end:a,bright:false});
          brightTime+=Math.min(end,b)-Math.max(t,a);
          t=Math.min(end,b);spans.push({end:t,bright:true});
       }
-      if(t<end)spans.push({end,bright:false});
+      if(t<end)spans.push({start:t,end,bright:false});
       return spans;
    });
    if(!brightTime&&(!narrow||windows[last][1]>=requested))return base;
    const darkTime=ablPlanningDuration(windows)-brightTime;
+   // A long O/L frame cannot be deferred to several shorter dark windows.
+   // Record both the total later darkness and the number of whole frames
+   // of each length it could hold. Never add time across a visibility gap
+   // when counting slots.
+   const darkOnly=filters.map((f,i)=>i).filter(i=>!priority.includes(i));
+   if(narrow){
+      let later=0;
+      const slots=filters.map(()=>0);
+      for(let w=last;w>=0;--w)for(let j=parts[w].length-1;j>=0;--j){
+         const span=parts[w][j];
+         if(span.bright)continue;
+         span.later=later;span.slots=slots.slice();
+         const duration=span.end-span.start;
+         later+=duration;
+         for(const i of darkOnly)slots[i]+=Math.floor(duration/exposure[i]);
+      }
+   }
    let time,unused=0,next=0,partial=0;
+   // Limit S/H before and during a dark interval. Allow them to cross
+   // dusk only when the remaining darkness can absorb the overlap.
+   function redLimit(dark,limit){
+      if(!dark)return limit;
+      let required=0,due=0,canFit=false;
+      const available=dark.end-Math.max(time,dark.start);
+      for(const i of darkOnly){
+         required+=left[i]*exposure[i];
+         if(left[i]&&exposure[i]<=available){
+            canFit=true;
+            due+=Math.max(0,left[i]-dark.slots[i])*exposure[i];
+         }
+      }
+      const reserve=Math.max(due,required-dark.later);
+      return canFit&&reserve>0?Math.max(dark.start,dark.end-reserve):limit;
+   }
    const cycle=()=>filters.map((f,k)=>(next+k)%filters.length);
    function take(i,n){
       const end=time+n*exposure[i],prev=blocks[blocks.length-1];
@@ -3840,7 +3874,7 @@ function ablOptimizeSequence(night,result,filters,base){
    }
    // No exposure is split at a solar crossing. Recheck the light at
    // the next frame boundary. Before a visibility gap, require a full fit.
-   function fill(end,limit,bright){
+   function fill(end,limit,bright,dark){
       const budget=left.slice();
       if(!bright){
          let reserve=brightTime;
@@ -3853,7 +3887,21 @@ function ablOptimizeSequence(night,result,filters,base){
          }
       }
       while(time<end){
-         const boundary=i=>narrow&&!priority.includes(i)?Math.min(limit,end):limit;
+         const redEnd=redLimit(dark,limit);
+         const boundary=i=>{
+            if(!narrow)return limit;
+            if(priority.includes(i))return redEnd;
+            if(bright)return time;
+            // If O and L have different lengths, leave space for the
+            // other channel's frames that cannot fit in later windows.
+            const other=darkOnly.find(j=>j!==i);
+            if(other!==undefined){
+               const needed=Math.max(0,left[other]-dark.slots[other])*exposure[other];
+               const own=Math.max(0,left[i]-dark.slots[i])*exposure[i];
+               if(own+needed<=end-time)return end-needed;
+            }
+            return end;
+         };
          const fits=i=>left[i]&&time+exposure[i]<=boundary(i);
          const preferred=bright?priority.find(fits):undefined;
          if(narrow&&bright&&preferred===undefined)break;
@@ -3865,7 +3913,8 @@ function ablOptimizeSequence(night,result,filters,base){
          // Compress long runs of identical rotations for short exposures.
          if(preferred===undefined&&!partial&&rotation.length>1){
             const length=rotation.reduce((s,j)=>s+filters[j].frames*exposure[j],0);
-            const repeat=Math.floor(Math.min((Math.min(limit,end)-time)/length,
+            const stopAt=Math.min(end,...rotation.map(boundary));
+            const repeat=Math.floor(Math.min((stopAt-time)/length,
                ...rotation.map(j=>budget[j]/filters[j].frames)));
             if(repeat>12){
                const stop=time+repeat*length;
@@ -3889,9 +3938,10 @@ function ablOptimizeSequence(night,result,filters,base){
    windows.forEach(([start,end],w)=>{
       time=start;
       let boundary=start;
-      for(const span of parts[w]){
+      for(let j=0;j<parts[w].length;++j){
+         const span=parts[w][j],dark=narrow?(span.bright?parts[w][j+1]:span):null;
          if(span.bright)brightTime=Math.max(0,brightTime-(span.end-boundary));
-         fill(span.end,!narrow&&w===last?Infinity:end,span.bright);
+         fill(span.end,!narrow&&w===last?Infinity:end,span.bright,dark);
          if(narrow&&time<span.end){
             if(span.bright&&time<finish)spare.push([time,Math.min(finish,span.end)]);
             time=span.end;
