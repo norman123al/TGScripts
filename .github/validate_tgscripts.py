@@ -1,6 +1,5 @@
 """Validate TGScripts PRs without running PixInsight or extracting an update."""
 
-import argparse
 import hashlib
 import posixpath
 import re
@@ -280,30 +279,19 @@ def archive_matches(stream, member, object_id):
 
 
 def main():
-    arguments = argparse.ArgumentParser(description=__doc__)
-    arguments.add_argument("--base", required=True, help="pull request base commit")
-    arguments.add_argument("--check-package", action="store_true", help="also check an unchanged package")
-    args = arguments.parse_args()
-    if not re.fullmatch(r"[a-fA-F0-9]{40}", args.base):
-        arguments.error("--base must be a full Git commit SHA")
-
     errors = []
     entries = tree("HEAD")
     for path in sorted(entries):
         check_layout(path, errors)
     check_references(entries, errors)
-    changed = set(git("diff", "--name-only", "--no-renames", "-z", args.base, "HEAD").decode("utf-8").split("\0"))
-    package_files = {f"{UPDATE}/{ARCHIVE}", f"{UPDATE}/{MANIFEST}"}
-    if args.check_package or changed & package_files:
-        missing = [path for path in sorted(package_files) if not is_file(entries, path)]
-        if missing:
-            errors.extend(f"{path}: expected a tracked regular file" for path in missing)
-        else:
-            archive = REPOSITORY / UPDATE / ARCHIVE
-            check_manifest(archive, errors)
-            check_archive(entries, archive, errors)
+    package_files = (f"{UPDATE}/{ARCHIVE}", f"{UPDATE}/{MANIFEST}")
+    missing = [path for path in package_files if not is_file(entries, path)]
+    if missing:
+        errors.extend(f"{path}: expected a tracked regular file" for path in missing)
     else:
-        print("Update package and manifest are unchanged.")
+        archive = REPOSITORY / UPDATE / ARCHIVE
+        check_manifest(archive, errors)
+        check_archive(entries, archive, errors)
 
     for error in errors:
         print(f"ERROR: {error}")
