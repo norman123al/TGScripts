@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.78.3.}
+\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.81.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -13,6 +13,8 @@ The script supports monochrome images and registered, debayered OSC images from 
 
 \section{Start and complete a review}{
 With TGScripts installed through the standard PixInsight script installation, choose Script > TG Scripts > Subframe Quality Review. The script requires PixInsight 1.9.6 or later with the ImageAnalysis process installed. Use the documentation button at the lower right to reopen this guide.
+
+In contained windowing mode, click the + button in the title bar to fill the PixInsight workspace. Click it again to restore the previous window size and position.
 
 \list[ordered,spaced]{
    {Complete a WBPP run. Keep its calibrated and registered lights and its linear, per-filter integrations. Use masters with the same image dimensions as the registered lights; do not crop or drizzle the masters for this review.}
@@ -76,7 +78,17 @@ To compare the effect of a trail repair, create one master with \e{Apply saved t
 \section{Blink masters}{
 Select a filter and exposure group, then open \e{Blink masters}. Choose a reviewed master by its creation time and the counts of retained, excluded and trail-masked lights. The newest version is selected initially. Older masters can be listed when their group is identifiable; only counts recorded in the file are shown.
 
-Click Play to alternate between the reviewed and original masters at the selected interval. Click Stop to hold the current image or Step to switch once. The caption identifies the displayed file. Hover over the reviewed master selector for the full version description and path. Both images share the same zoom and pan position. Display STF applies the original master's stretch to both images so brightness differences remain visible.
+Below the preview, select a reviewed master, set the interval, and click Play to alternate between the two masters. Click Stop to hold the current image or Step to switch once. The caption identifies the displayed file. Hover over the reviewed master selector for the full version description and path. Both images share the same zoom and pan position. Display STF applies the original master's stretch to both images so brightness differences remain visible.
+
+Click \e{Draw ROI} below the preview, drag a rectangle around the object on the original master, and choose \e{Use ROI}. The yellow outline marks the same pixels on both images. At the far right of the preview toolbar, the highlighted Object SNR box shows both estimates and the percentage change relative to the original. Hover for the aperture coordinates or an explanation if SNR is unavailable.
+
+Click \e{Compare SNR} beside \e{Clear ROI} to compare all reviewed versions of this master. The original stays at the top as the baseline. Use \e{Sort by} and the direction button to order versions by creation time, frames kept, excluded or masked, Object SNR or percentage change. A dash means the file lacks that value. Hover over an unavailable measurement for its cause. Double-click a reviewed row or choose \e{Blink selected} to load it. Close keeps the current selection.
+
+The comparison measures additional versions on demand and reuses results while the same master, aperture, usable field and files are current. You can close the table between measurements and reopen it to continue.
+
+Each original WBPP master has its own ROI, shared with all its reviewed versions and \e{Recommend rejection}. Saved script instances keep these selections. In Recommend rejection, enable \e{Use object ROI} to use that rectangle for the analysis. Redrawing an active ROI requires a new analysis. \e{Clear ROI} removes this master's rectangle and turns off object SNR for its recommendation. Rejection marks are preserved.
+
+Use at least 32 × 32 pixels and leave clean sky around the target. The comparison uses the linear masters (green for RGB) and the same background-limited aperture estimate as Recommend rejection. It accounts for local sky variation and short-range noise correlation. Bright stars inside the aperture contribute to the signal, and the estimate omits source shot noise. Display STF and zoom have no effect on the values.
 
 The version list is read from the WBPP \c{master} folder and remains available when you reopen the run. The two masters must have matching image dimensions and channels. If the original master is missing, restore it and refresh the file list.
 }
@@ -466,7 +478,11 @@ Region rotation and subframe rotation are alternatives. Enabling region rotation
 
 Interval (s) sets how long each displayed view remains visible, for reference blinking, subframe rotation, and region rotation. Choose 0.10 to 10 seconds; smaller values give faster playback. The default is 0.75 seconds. Regional blinking displays the image for one interval and the reference for another before advancing. You can change the interval while playing without losing your zoom or pan position. In subframe rotation mode, loading the next image adds time depending on image size and storage speed. The interval is saved with New Instance settings.
 
-Display STF and Align preview brightness are above the image, immediately to the right of the zoom controls. Below the image, Blink mode, Rotate regions, the region selector, playback and navigation share one row. Interval and Play/Step are centered between the region selector and the navigation arrows, with Keep/Reject immediately to the right of Next. The arrows select the previous or next image in the visible review list, preserving zoom, pan and playback. Changing the reference also preserves those settings. Switching between Usable field, Center and the four corners retains the zoom and blink status. The pan position stays within the region's bounds. Use Zoom to Fit to fit the current region to the preview.
+Display STF, Align preview brightness and Remove linear gradient sit beside the zoom controls. Enable Remove linear gradient to compare frames with different sky gradients, for example across a meridian flip. It estimates the background slope across each full image, separately for each color channel, and removes it before brightness alignment and STF. Center views, corners and mosaics share the same full-frame correction. The background level at the image center is preserved.
+
+This option is off by default and affects only the Blink frame / reference display. It leaves quality measurements, rejection decisions, integration and image files untouched. Large nebulae or galaxies can influence the fit. Switch it off to check extended structure. Channels with too few usable background samples are left as they are.
+
+Below the image, Blink mode, Rotate regions, the region selector, playback and navigation share one row. Interval and Play/Step are centered between the region selector and the navigation arrows, with Keep/Reject immediately to the right of Next. The arrows select the previous or next image in the visible review list, preserving zoom, pan and playback. Changing the reference also preserves those settings. Switching between Usable field, Center and the four corners retains the zoom and blink status. The pan position stays within the region's bounds. Use Zoom to Fit to fit the current region to the preview.
 
 Switching tabs preserves zoom, pan and the playback setting. Active blinking or rotation pauses while you use another tab and resumes automatically when you return to Blink frame / reference. If you pressed Stop or Step, playback stays paused. Switching filter groups or selecting another image in Review or through either plot keeps the current zoom and pan. If a group has no preview, the next available preview uses that zoom. The pan position is limited to the new image or region's bounds. The first preview is fitted automatically. Use Zoom to Fit whenever you want to refit it.
 

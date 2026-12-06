@@ -73,7 +73,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.14.3 | Uses BlurXTerminator to match stellar halo profiles with estimated sharpening, independent FWHM checks, and blink previews. | 2026&#8209;11&#8209;05 |
 | Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | Protect diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.7.2 | Builds a soft mask protecting bright stellar cores and their spikes. | 2026&#8209;10&#8209;10 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.78.3 | Ranks WBPP lights, flags run-log exclusions, tests SNR-limited rejection, and integrates retained lights. | 2026&#8209;11&#8209;28 |
+| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.81.0 | Ranks WBPP lights, flags run-log exclusions, tests SNR-limited rejection, and integrates retained lights. | 2026&#8209;12&#8209;06 |
 | Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
 Versions follow the declarations in the repository source.
@@ -352,12 +352,12 @@ Creates **soft protection masks for bright stars and diffraction spikes** from s
 
 ### Subframe Quality Review
 
-**Version:** 0.78.3 · **Last update:** 2026-11-28
+**Version:** 0.81.0 · **Last update:** 2026-12-06
 
 Choose which light frames to keep after a WeightedBatchPreprocessing (WBPP) run. WBPP import reports automatically rejected exposures and their reasons, including lights excluded before registration. Reopen the findings with **WBPP report**.
 
 - **Rank subframes** by sharpness, star shape, sky quality and guiding. Compare four rankings (R1–R4) and explore correlations between measurements.
-- **Inspect field and corners** with adaptive corner measurements and blink comparisons against the filter master or best-scoring subframe, including a 2 × 2 mosaic with adjustable corner size. Groups retaining fewer than 40 subframes flag detected trails for visual review.
+- **Inspect field and corners** with adaptive corner measurements and blink comparisons against the filter master or best-scoring subframe, including a 2 × 2 mosaic with adjustable corner size. Optionally remove full-frame sky gradients from the Blink preview. Groups retaining fewer than 40 subframes flag detected trails for visual review.
 - **Assess sky conditions** with sky brightness, transparency and cloud-extinction indicators. Use recorded site coordinates or saved observing-site profiles.
 - **Test how many frames to keep** with trial stacks, an SNR target and a minimum frame count. Draw an object ROI on the master to measure its SNR. Move or restore rejected originals, or, after WBPP import, integrate retained registered lights directly into a new master. Blink each reviewed version against the original WBPP master at the same zoom.
 
@@ -442,7 +442,7 @@ The green line marks 29 retained frames. This trial keeps 95.5% of the best test
 
 ![Rejection recommendation with object ROI, SNR and Score curves, and a table of tested counts](TGScripts_repository/doc/scripts/SubframeQualityReview/images/SubframeQualityReview_rejection_recommendation.jpg)
 
-Select a retained light with at least one detection in the Trails column to enable the brush. Preview automatic trail removal with an estimated width for each band, or draw a band manually, then confirm to save a separate repaired XISF. Blink compares it with the original. The other retained exposures supply those pixels during integration. After WBPP import, **Integrate retained lights** (∑) writes a new master in the WBPP master folder using the saved ImageIntegration settings. Enabled recipe inputs are selected by default. Retained lights absent from the recipe can be added explicitly. To compare rejection decisions or trail repairs, open **Blink masters** and choose a version by its frame counts and creation time.
+Select a retained light with at least one detection in the Trails column to enable the brush. Preview automatic trail removal with an estimated width for each band, or draw a band manually, then confirm to save a separate repaired XISF. Blink compares it with the original. The other retained exposures supply those pixels during integration. After WBPP import, **Integrate retained lights** (∑) writes a new master in the WBPP master folder using the saved ImageIntegration settings. Enabled recipe inputs are selected by default. Retained lights absent from the recipe can be added explicitly. To compare rejection decisions or trail repairs, open **Blink masters** and choose a version by its frame counts and creation time. Draw an object ROI to see the change in SNR. Open **Compare SNR** to sort reviewed versions and double-click one to blink it. Each original WBPP master shares its ROI with **Recommend rejection**.
 
 
 </details>
