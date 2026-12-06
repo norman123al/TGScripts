@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="ab6e4d75f03a815333520b68fda470e9cb9ecf59" type="script" releaseDate="20261206150101">
+      <package fileName="TGScripts_repository.tar.gz" sha1="6e89947a121b2d9b849306b22022c9899a71fce5" type="script" releaseDate="20261206174624">
          <title>
-            TGScripts - Astro Bucket List 0.49.3
+            TGScripts - SubframeQualityReview 0.81.2
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               Astro Bucket List 0.49.3 adds an imaging planner to Observing night. Schedule broadband or narrowband filter rounds with optional luminance, custom exposure ratios and time for imaging operations. The planner can shorten the final round proportionally. Altitude + filters shows the schedule as colored bands behind the altitude curves. Hover over a band for frame counts and local times. Twilight scheduling now reserves uninterrupted darkness for O III and luminance, using H-alpha before S II when needed. Fully dark sessions keep the selected starting filter.
+               SubframeQualityReview 0.81.2 adds window maximization and matching Blink layouts. Optional full-frame gradient removal affects only the preview and runs before brightness alignment. Compare object SNR across reviewed masters in a highlighted readout and sortable table. Each original master shares its ROI with rejection recommendations. Measurement refreshes SNR, and Reset clears the ROI and readout. Monochrome and RGB groups without a matching master keep separate ROIs.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-06T15:02:46.648Z" encoding="Base64">g1AZU7M2NUAwAyCsvwu1pNyvKsOuHxu+XrhPOqqeyUxOykfVndWoT+cF90vzSRy9QLZdkJU+9Rw9ruhpO0AvAQ==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-06T17:48:07.778Z" encoding="Base64">I7H2vrq4O5KzIeduzmARzdp18lWB57QqVC7L29cd7XMfPY9sNseMgVPCWzDnuDxeTRyFo46igYRy7dAE2ddBCw==</Signature>
