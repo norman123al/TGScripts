@@ -1,9 +1,11 @@
-Astro Bucket List 0.47.2
+Astro Bucket List 0.49.3
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
 PixInsight 1.9.6 build 1719 or later with V8 and its standard SkyChartGenerator and
 AnnotateImage libraries. Use the documentation button for the full guide.
+In PixInsight's contained window mode, use the + in the title bar to
+maximize and restore the dialog.
 
 OBSERVING NIGHT
 Open Observing night to plan all targets currently shown in Table. Open the
@@ -55,6 +57,30 @@ Rows appear in batches and update in the chosen ranking as targets are calculate
 Export plan and Add to list become available when the whole plan is ready.
 Date/site changes discard stale results; inactive tabs pause.
 Stop cancels an unfinished calculation; Recalculate retries it.
+Select an observing row and choose Imaging sequence in View. The target
+band selects R–G–B–L or H–S–O by default. Other sets include R–G–B, H–O,
+H–O–L and H–S–O–L. Narrowband L can be a dual- or tri-band filter. Its
+default integration matches the sum of the other channels.
+Choose Altitude + filters to overlay the schedule on the altitude plot.
+Hover over a coloured band for the frame count, exposure and local times.
+Configuration > Imaging plan saves a starting filter and integration ratios
+for each set in the per-user PixInsight setting AstroBucketList/previewPreferences.
+Linked counts follow those ratios. Edit L directly or use Balance round to
+restore its automatic count. Exposure settings last for the current session.
+Configuration also saves the exposure menu, scheduling switches and operation time.
+Cut final round reduces colour counts together and rounds L to a whole
+frame. If no balanced group fits, the remaining time stays unused.
+Twilight priority defaults to R then G for broadband and S II then Hα for
+narrowband (Hα alone without S II). Narrowband O III and L require Sun
+altitude −18° or lower throughout. If darkness is short, extra twilight
+goes to S II and Hα and the report flags changed ratios.
+Start and End default to Auto. Select a local time or type HH:MM or HH:MM:SS
+to restrict usable windows and enforce the cutoff. Operation time (default 3%)
+is shown in minutes and included in round times. Channel totals count only
+exposures. Imaging efficiency estimates photon yield relative to L and is
+shown for broadband and for narrowband sessions with L exposures.
+Number of rounds shows complete and fractional rounds per filter. The
+session summary shows the actual filter order and local time ranges by round.
 The planner uses PixInsight's local fundamental ephemerides and documented
 position APIs. Two-minute samples and interpolated threshold crossings provide
 approximate windows, with times rounded to minutes. It treats saved J2000 object
@@ -627,7 +653,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.47.2.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.49.3.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

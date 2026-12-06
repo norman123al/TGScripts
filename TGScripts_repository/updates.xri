@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="0d0bcc284d540fb1c7d6c23cb287a5407117026f" type="script" releaseDate="20261129231608">
+      <package fileName="TGScripts_repository.tar.gz" sha1="ab6e4d75f03a815333520b68fda470e9cb9ecf59" type="script" releaseDate="20261206150101">
          <title>
-            TGScripts - Star Spike Protection Mask 1.13.1
+            TGScripts - Astro Bucket List 0.49.3
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               Star Spike Protection Mask 1.13.1 detects fainter diffraction spikes in fields with very bright stars. When a nearby star obscures part of a long spike, the detector follows its straight axis and resumes protection where the ridge becomes visible again. Local measurements keep the mask narrow around neighboring stars and determine where each arm ends.
+               Astro Bucket List 0.49.3 adds an imaging planner to Observing night. Schedule broadband or narrowband filter rounds with optional luminance, custom exposure ratios and time for imaging operations. The planner can shorten the final round proportionally. Altitude + filters shows the schedule as colored bands behind the altitude curves. Hover over a band for frame counts and local times. Twilight scheduling now reserves uninterrupted darkness for O III and luminance, using H-alpha before S II when needed. Fully dark sessions keep the selected starting filter.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-11-29T23:17:40.045Z" encoding="Base64">5ZZZBKlckBiR3hg2FEMHm8CpRspfVPCmNtLy0E9dNNUn/VNmUf1rpm+89XTLDnM7e7CDJs0v3KL/zZMAOLq3DA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-06T15:02:46.648Z" encoding="Base64">g1AZU7M2NUAwAyCsvwu1pNyvKsOuHxu+XrhPOqqeyUxOykfVndWoT+cF90vzSRy9QLZdkJU+9Rw9ruhpO0AvAQ==</Signature>
