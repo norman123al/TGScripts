@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
 #endif
 
-/* Astro Bucket List 0.47.2 — PixInsight 1.9.6 build 1719+, PJSR V8.
+/* Astro Bucket List 0.48.0 — PixInsight 1.9.6 build 1719+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.47.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.48.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.47.2 — portable data model and astronomy functions.
+/* Astro Bucket List 0.48.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.47.2', EXT = '_astroBucketList';
+   const VERSION = '0.48.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1857,7 +1857,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.47.2 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.48.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1865,7 +1865,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.47.2"
+#define VERSION "0.48.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2441,7 +2441,7 @@ function ablExportChart(chart,path){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.47.2';
+const ABL_VERSION='0.48.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3104,7 +3104,9 @@ class ABLMonthsDialog extends Dialog { constructor(parent){
 const ABL_DEFAULT_USABLE_MINUTES=60;
 function ablLoadPreviewPreferences(text,style='modern-editorial'){
    let defaults={sky:Object.assign({coverage:45,fitObjectSize:false,style:ablChartStyle(style).key,labelDensity:'normal',inset:false,insetDegrees:2},ABL.chartAppearance()),dss:{coverage:30,fitObjectSize:true},details:ablChartDetailSettings(),planningUsableOnly:true,minimumUsableMinutes:ABL_DEFAULT_USABLE_MINUTES},saved;
+   defaults.imaging=ablImagingPreferences();
    try{saved=JSON.parse(text);}catch(e){return defaults;}
+   defaults.imaging=ablImagingPreferences(saved?.imaging);
    for(let key of ['sky','dss']){let value=saved?.[key],target=defaults[key];if(!value||typeof value!=='object')continue;
       if(Number.isFinite(value.coverage)&&value.coverage>=(key==='sky'?.1:5)&&value.coverage<=120)target.coverage=value.coverage;
       if(typeof value.fitObjectSize==='boolean')target.fitObjectSize=value.fitObjectSize;
@@ -3574,6 +3576,753 @@ function ablPlanningTarget(night,record){
    result.curve={altitudes,separations,azimuths,horizonTimes:profile.times,horizonLimits:profile.limits};return result;
 }
 
+const ABL_SEQUENCE_MODES=['RGBL','RGB','HSO','HO','HSOL','HOL'];
+const ABL_EXPOSURES=[60,120,180,300,600];
+function ablExposureChoices(text){
+   const tokens=text.trim().split(/[,;\s]+/).filter(Boolean);
+   if(!tokens.length||tokens.some(s=>!/^\d+$/.test(s)||Number(s)<1||Number(s)>86400))
+      throw Error('Enter exposure times from 1 to 86400 whole seconds, separated by commas or spaces.');
+   const values=Array.from(new Set(tokens.map(Number)));
+   if(values.length>100)throw Error('Use at most 100 different exposure times.');
+   return values;
+}
+function ablImagingPreferences(saved){
+   const percent=saved?.overhead;
+   const prefs={cut:saved?.cut!==false,twilight:saved?.twilight!==false,narrowTwilight:saved?.narrowTwilight!==false,
+      overhead:Number.isFinite(percent)&&percent>=0&&percent<=99?Math.round(10*percent)/10:3,
+      exposures:ABL_EXPOSURES.slice()};
+   if(Array.isArray(saved?.exposures)&&saved.exposures.length&&saved.exposures.length<=100&&
+      saved.exposures.every(n=>Number.isInteger(n)&&n>=1&&n<=86400))
+      prefs.exposures=Array.from(new Set(saved.exposures));
+   for(const mode of ABL_SEQUENCE_MODES){
+      const row=saved?.[mode],weights=Array.from(mode,(f,i)=>{
+         const n=row?.weights?.[i];
+         return Number.isInteger(n)&&n>=1&&n<=999?n:(f==='L'?mode.length-1:1);
+      });
+      prefs[mode]={weights,start:Array.from(mode).includes(row?.start)?row.start:mode[0]};
+   }
+   return prefs;
+}
+function ablSequenceGCD(a,b){while(b)[a,b]=[b,a%b];return a;}
+// The weights describe integration, independent of exposure length.
+// Balance chooses a nearby exact colour ratio when practical. Linked
+// editing always preserves the reference count and rounds other counts.
+function ablBalancedFrames(filters,weights,balance){
+   let count=filters[0].frames;
+   if(balance){
+      let step=1;
+      for(let i=1;i<filters.length;++i){
+         if(filters[i].name==='L')continue;
+         const a=weights[i]*filters[0].seconds,b=weights[0]*filters[i].seconds;
+         const multiple=b/ablSequenceGCD(a,b);
+         step=step/ablSequenceGCD(step,multiple)*multiple;
+         if(step>86400)break;
+      }
+      if(step<=86400)count=step*Math.max(1,Math.round(count/step));
+   }
+   return filters.map((f,i)=>Math.max(1,Math.ceil(count*filters[0].seconds*weights[i]/(weights[0]*f.seconds)-0.5)));
+}
+function ablSequenceDuration(seconds){
+   const t=Math.round(seconds),two=n=>String(n).padStart(2,'0');
+   return Math.floor(t/3600)+':'+two(Math.floor(t/60)%60)+':'+two(t%60);
+}
+function ablSequenceLocal(time,period){
+   return new Date(Math.round((time+period.offset*3600000)/1000)*1000).toISOString().slice(0,19).split('T');
+}
+
+// Offer quarter hours and the nearest whole second inside each usable
+// boundary. List starts from dusk forward and ends from dawn backward.
+function ablSessionTimeChoices(windows,period,end){
+   const choices=new Set,step=15*60000;
+   const add=t=>choices.add(ablSequenceLocal(t,period)[1].replace(/:00$/,''));
+   for(const [a,b] of windows){
+      const first=Math.ceil(a/1000)*1000,last=Math.floor(b/1000)*1000;
+      if(!end&&first<b)add(first);
+      for(let t=period.start+Math.ceil((a-period.start)/step)*step;t<=b;t+=step)
+         if(end?t>a:t<b)add(t);
+      if(end&&last>a)add(last);
+   }
+   const list=Array.from(choices);
+   if(end)list.reverse();
+   const bound=end?windows[windows.length-1]?.[1]:windows[0]?.[0];
+   return [bound===undefined?'Auto':'Auto · '+ablSequenceLocal(bound,period)[1],...list];
+}
+function ablSessionTimeValue(combo){
+   const text=combo.editText.trim();
+   return text===combo.itemText(0)||/^auto$/i.test(text)?'':text;
+}
+
+// The evening's local noon is the origin, independent of the computer's
+// time zone. Intersect each interval separately to preserve visibility gaps.
+function ablSessionWindows(result,period,from,to){
+   from=from.trim();to=to.trim();
+   if(!from&&!to)return result;
+   function clock(text,end){
+      if(!text)return end?period.end:period.start;
+      const m=/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/.exec(text);
+      if(!m||Number(m[1])>23)throw Error('Enter the local '+(end?'end':'start')+' time as HH:MM or HH:MM:SS.');
+      const seconds=((Number(m[1])+12)%24)*3600+Number(m[2])*60+Number(m[3]||0);
+      return end&&!seconds?period.end:period.start+seconds*1000;
+   }
+   const start=clock(from,false),end=clock(to,true);
+   if(end<=start)throw Error('End must follow start within the observing night (noon to noon).');
+   const windows=result.windows.map(([a,b])=>[Math.max(a,start),Math.min(b,end)]).filter(([a,b])=>a<b);
+   if(!windows.length)throw Error('No usable time in this range. Adjust the times or choose Reset times.');
+   const clipped=!!(from&&windows[0][0]>start||to&&windows[windows.length-1][1]<end);
+   return {windows,usable:ablPlanningDuration(windows),custom:true,clipped};
+}
+
+function ablOverheadMinutes(usable,percent){
+   return (usable*percent/6000000).toFixed(2)+' min';
+}
+
+// Relative photon yield compared with L for the same integration.
+// Use scheduled seconds in filter-set order, after any cutoff.
+function ablPhotonYield(mode,integration){
+   const total=integration.reduce((a,b)=>a+b,0);
+   const lum=mode.includes('L')?integration[mode.indexOf('L')]:0;
+   if(!total||mode.startsWith('H')&&!lum)return null;
+   const weight=mode==='HOL'?0.5:0.3;
+   return (lum+weight*(total-lum))/total;
+}
+
+// Compress the time axis by the exposure fraction. This keeps whole-frame
+// calculations in exposure seconds while reserving a uniform share of each
+// usable interval for overhead. Solar crossings use the same axis.
+function ablSessionSchedule(session,night,filters,overhead,optimize,cut){
+   const rate=1000-Math.round(overhead*10),origin=night.period.start;
+   const scaled=t=>origin+(t-origin)*rate/1000;
+   const localClock=t=>origin+(t-origin)*1000/rate;
+   const windows=session.windows.map(([a,b])=>[scaled(a),scaled(b)]).filter(([a,b])=>a<b);
+   const finish=windows.length?windows[windows.length-1][1]:origin;
+   let plan=ablImagingSequence(windows,filters);
+   if(cut)plan=ablCutSequence(plan,filters,windows);
+   if(optimize&&windows.length){
+      const sky={times:night.times.map(scaled),sunAltitudes:night.sunAltitudes};
+      plan=ablOptimizeSequence(sky,{windows},filters,plan);
+   }
+   return {plan,finish,localClock,efficiency:rate/1000};
+}
+
+// Start rounds while usable time remains. Only the final window may be
+// overrun; at earlier gaps, defer any exposure that cannot finish in time.
+function ablImagingSequence(windows,filters){
+   windows=windows.filter(([start,end])=>end>start);
+   const roundSeconds=filters.reduce((sum,f)=>sum+f.frames*f.seconds,0);
+   const blocks=[],last=windows.length-1;
+   let index=0,time=windows[0]?.[0],rounds=0,unused=0;
+   while(index<=last&&time<windows[last][1]){
+      // Group long uninterrupted runs, even for one-second exposures.
+      const repeat=Math.floor((windows[index][1]-time)/(roundSeconds*1000));
+      if(repeat>12){
+         const end=time+repeat*roundSeconds*1000;
+         blocks.push({round:rounds+1,repeat,start:time,end});
+         rounds+=repeat;time=end;continue;
+      }
+      ++rounds;
+      for(let i=0;i<filters.length;++i){
+         const exposure=filters[i].seconds*1000;
+         let left=filters[i].frames;
+         while(left){
+            const remaining=windows[index][1]-time;
+            const frames=index===last?left:Math.min(left,Math.floor(remaining/exposure));
+            if(!frames){
+               unused+=remaining/1000;
+               time=windows[++index][0];
+               continue;
+            }
+            const end=time+frames*exposure;
+            blocks.push({round:rounds,filter:i,frames,start:time,end});
+            time=end;left-=frames;
+         }
+      }
+   }
+   const totals=filters.map(f=>rounds*f.frames);
+   const overrun=rounds?(time-windows[last][1])/1000:0;
+   return {roundSeconds,rounds,totals,blocks,seconds:rounds*roundSeconds,unused,overrun};
+}
+
+// Reserve R/G or S/H for twilight, including dawn. In narrowband mode
+// every O/L exposure must also finish before astronomical darkness ends.
+function ablOptimizeSequence(night,result,filters,base){
+   const narrow=filters.some(f=>f.name==='H');
+   if(!base.rounds&&!narrow)return base;
+   const priority=Array.from(narrow?'SH':'RG',name=>filters.findIndex(f=>f.name===name)).filter(i=>i>=0);
+   const twilight=ablPlanningIntervals(night.times,[night.sunAltitudes.map(a=>a+18)],v=>v[0]>0);
+   const windows=result.windows.filter(([a,b])=>b>a);
+   if(!windows.length)return base;
+   const last=windows.length-1,finish=windows[last][1];
+   // Full rounds may extend past the last window, but never assume
+   // darkness outside the sampled night or beyond astronomical dawn.
+   const requested=finish+base.overrun*1000;
+   if(narrow&&base.overrun)windows[last]=[windows[last][0],Math.min(requested,night.times[night.times.length-1])];
+   const exposure=filters.map(f=>1000*f.seconds),left=base.totals.slice(),blocks=[];
+   const spare=[];
+   let brightTime=0;
+   const parts=windows.map(([start,end])=>{
+      const spans=[];
+      let t=start;
+      for(const [a,b] of twilight){
+         if(a>=end||b<=t)continue;
+         if(a>t)spans.push({end:a,bright:false});
+         brightTime+=Math.min(end,b)-Math.max(t,a);
+         t=Math.min(end,b);spans.push({end:t,bright:true});
+      }
+      if(t<end)spans.push({end,bright:false});
+      return spans;
+   });
+   if(!brightTime&&(!narrow||windows[last][1]>=requested))return base;
+   const darkTime=ablPlanningDuration(windows)-brightTime;
+   let time,unused=0,next=0,partial=0;
+   const cycle=()=>filters.map((f,k)=>(next+k)%filters.length);
+   function take(i,n){
+      const end=time+n*exposure[i],prev=blocks[blocks.length-1];
+      if(prev&&prev.filter===i&&prev.end===time){prev.frames+=n;prev.end=end;}
+      else blocks.push({filter:i,frames:n,start:time,end});
+      left[i]-=n;time=end;
+   }
+   // No exposure is split at a solar crossing. Recheck the light at
+   // the next frame boundary. Before a visibility gap, require a full fit.
+   function fill(end,limit,bright){
+      const budget=left.slice();
+      if(!bright){
+         let reserve=brightTime;
+         for(const i of priority){
+            // A night starting in darkness should still begin with the
+            // configured filter, even if all its frames could fit at dawn.
+            const first=!narrow&&!blocks.length&&i===0?Math.min(budget[i],filters[i].frames):0;
+            const n=Math.min(budget[i]-first,Math.ceil(reserve/exposure[i]));
+            budget[i]-=n;reserve=Math.max(0,reserve-n*exposure[i]);
+         }
+      }
+      while(time<end){
+         const boundary=i=>narrow&&!priority.includes(i)?Math.min(limit,end):limit;
+         const fits=i=>left[i]&&time+exposure[i]<=boundary(i);
+         const preferred=bright?priority.find(fits):undefined;
+         if(narrow&&bright&&preferred===undefined)break;
+         const order=cycle().filter(fits);
+         if(!order.length)break;
+         let rotation=order.filter(i=>budget[i]>0);
+         if(!rotation.length){for(const i of order)budget[i]=left[i];rotation=order;}
+         const i=preferred??rotation[0];
+         // Compress long runs of identical rotations for short exposures.
+         if(preferred===undefined&&!partial&&rotation.length>1){
+            const length=rotation.reduce((s,j)=>s+filters[j].frames*exposure[j],0);
+            const repeat=Math.floor(Math.min((Math.min(limit,end)-time)/length,
+               ...rotation.map(j=>budget[j]/filters[j].frames)));
+            if(repeat>12){
+               const stop=time+repeat*length;
+               blocks.push({repeat,order:rotation,start:time,end:stop});
+               for(const j of rotation){const n=repeat*filters[j].frames;left[j]-=n;budget[j]-=n;}
+               next=(rotation[rotation.length-1]+1)%filters.length;time=stop;continue;
+            }
+         }
+         const batch=preferred!==undefined||rotation.length===1?left[i]:
+            filters[i].frames-(next===i?partial:0);
+         const n=Math.min(batch,budget[i],Math.ceil((end-time)/exposure[i]),Math.floor((boundary(i)-time)/exposure[i]));
+         take(i,n);budget[i]-=n;
+         if(preferred!==undefined){
+            // Twilight overrides the starting filter only while needed.
+            if(i===next){next=(i+1)%filters.length;partial=0;}
+         }else if(n<batch&&budget[i]&&rotation.length>1){
+            partial=(i===next?partial:0)+n;next=i;
+         }else{next=(i+1)%filters.length;partial=0;}
+      }
+   }
+   windows.forEach(([start,end],w)=>{
+      time=start;
+      let boundary=start;
+      for(const span of parts[w]){
+         if(span.bright)brightTime=Math.max(0,brightTime-(span.end-boundary));
+         fill(span.end,!narrow&&w===last?Infinity:end,span.bright);
+         if(narrow&&time<span.end){
+            if(span.bright&&time<finish)spare.push([time,Math.min(finish,span.end)]);
+            time=span.end;
+         }
+         boundary=span.end;
+      }
+      if(w<windows.length-1)unused+=(end-time)/1000;
+   });
+   if(narrow){
+      const shortage=left.some((n,i)=>n&&!priority.includes(i))||
+         (!base.rounds&&darkTime<filters.reduce((s,f,i)=>s+(priority.includes(i)?0:exposure[i]),0));
+      // Only replace lost dark exposures. Split spare twilight between
+      // S and H using their entered time ratio, with S first on ties.
+      if(shortage){
+         const share=priority.map(i=>filters[i].frames*exposure[i]);
+         const fraction=share[0]/share.reduce((a,b)=>a+b,0);
+         for(const [a,b] of spare){
+            const i=priority[0],j=priority[1],duration=b-a;
+            let n=Math.min(Math.floor(duration/exposure[i]),Math.round(duration*fraction/exposure[i]));
+            const m=j===undefined?0:Math.floor((duration-n*exposure[i])/exposure[j]);
+            n=Math.floor((duration-(m?m*exposure[j]:0))/exposure[i]);
+            time=a;if(n)take(i,n);if(m)take(j,m);
+         }
+      }
+      // Extra twilight blocks were appended after the first pass.
+      // Restore chronological order and coalesce touching equal filters.
+      const merged=[];
+      for(const b of blocks.sort((a,b)=>a.start-b.start)){
+         const prev=merged[merged.length-1];
+         if(!b.repeat&&prev?.filter===b.filter&&prev.end===b.start){prev.frames+=b.frames;prev.end=b.end;}
+         else merged.push(b);
+      }
+      const totals=base.totals.map((n,i)=>n-left[i]),seconds=totals.reduce((s,n,i)=>s+n*filters[i].seconds,0);
+      const end=merged.length?merged[merged.length-1].end:windows[0][0];
+      const used=windows.reduce((s,[a,b])=>s+Math.max(0,Math.min(end,b)-a),0);
+      return {...base,totals,seconds,blocks:merged,reordered:true,rounds:Math.ceil(seconds/base.roundSeconds),
+         adjusted:left.some(n=>n!==0),unused:Math.max(0,used/1000-seconds),overrun:Math.max(0,(end-finish)/1000)};
+   }
+   brightTime=0;
+   fill(Infinity,Infinity,false);
+   const overrun=Math.max(0,(time-finish)/1000);
+   if(overrun>base.overrun)return {...base,packingFallback:true};
+   return {...base,blocks,unused,overrun,reordered:true};
+}
+
+// Replace only the last, overflowing round of the regular sequence.
+// Dividing the non-L counts by their GCD gives the smallest whole-frame
+// group preserving the entered integration ratios even at unequal exposures.
+function ablCutSequence(plan,filters,windows){
+   if(!plan.overrun)return plan;
+   const full=plan.rounds-1,lum=filters.findIndex(f=>f.name==='L');
+   const groups=filters.filter(f=>f.name!=='L').map(f=>f.frames).reduce(ablSequenceGCD);
+   const blocks=plan.blocks.filter(b=>b.round<=full);
+   const after=blocks.length?blocks[blocks.length-1].end:windows[0][0];
+   const tail=windows.filter(([a,b])=>b>after&&b>a);
+   // Pack in the chosen order, retaining the exact window boundaries.
+   // For a given group count try the nearest L count first, then the
+   // lower neighbouring integer. Never omit a requested channel.
+   function pack(counts){
+      const parts=[];
+      let w=0,time=Math.max(after,tail[0][0]);
+      for(let i=0;i<filters.length;++i){
+         const ms=filters[i].seconds*1000;
+         let left=counts[i];
+         while(left){
+            const frames=Math.min(left,Math.floor((tail[w][1]-time)/ms));
+            if(frames){
+               const end=time+frames*ms;
+               parts.push({round:full+1,filter:i,frames,start:time,end});
+               time=end;left-=frames;
+            }else{
+               if(++w===tail.length)return null;
+               time=tail[w][0];
+            }
+         }
+      }
+      return {counts,parts};
+   }
+   // Smaller groups are subsequences of larger ones, so a binary search
+   // bounds the work even with tens of thousands of frames per filter.
+   let lo=1,hi=groups-1,best=null;
+   while(lo<=hi){
+      const k=Math.floor((lo+hi)/2),counts=filters.map(f=>k*f.frames/groups);
+      const lower=lum<0?0:Math.max(1,Math.floor(counts[lum]));
+      if(lum>=0)counts[lum]=Math.max(1,Math.round(counts[lum]));
+      let fit=pack(counts);
+      if(!fit&&lum>=0&&lower<counts[lum]){counts[lum]=lower;fit=pack(counts);}
+      if(fit){best=fit;lo=k+1;}else hi=k-1;
+   }
+   if(best)for(const part of best.parts)blocks.push(part);
+   const totals=filters.map((f,i)=>full*f.frames+(best?best.counts[i]:0));
+   const seconds=totals.reduce((sum,n,i)=>sum+n*filters[i].seconds,0);
+   const end=blocks.length?blocks[blocks.length-1].end:after;
+   const usedSpan=windows.reduce((sum,[a,b])=>sum+Math.max(0,Math.min(end,b)-a),0);
+   return {...plan,blocks,totals,seconds,rounds:full+(best?1:0),unused:Math.max(0,usedSpan/1000-seconds),
+      overrun:0,cut:true,skippedPartial:!best};
+}
+
+// Keep the denominator in frames per round so the partial count is visible.
+function ablFilterRounds(count,perRound){
+   const full=Math.floor(count/perRound),rest=count%perRound;
+   return rest?(full?full+' + ':'')+rest+'/'+perRound:String(full);
+}
+
+// Use the finished schedule, including twilight reordering and any cutoff.
+// Keep compressed rotations compact even for thousands of short exposures.
+function ablSessionOrder(blocks,filters){
+   let order='',previous;
+   for(const b of blocks){
+      if(previous)order+=b.start>previous.end?' | ':'-';
+      if(b.repeat){
+         const cycle=b.order?b.order.map(i=>filters[i]):filters;
+         order+='('+cycle.map(f=>f.name).join('-')+') × '+b.repeat;
+      }else order+=filters[b.filter].name;
+      previous=b;
+   }
+   return order;
+}
+
+// Advance by integrated seconds, excluding gaps. In a regular rotation the
+// boundaries coincide with complete rounds. After twilight reordering use
+// the first whole-frame boundary at or past each cumulative round duration.
+function ablRoundTimeline(plan,filters){
+   const rounds=Math.ceil(plan.seconds/plan.roundSeconds),rows=[];
+   // Bound the preview for exceptionally short rounds (up to 28800/night).
+   const stride=Math.max(1,Math.ceil(rounds/500));
+   let integrated=0,current;
+   function add(i,frames,time){
+      const seconds=filters[i].seconds;
+      while(frames){
+         if(!current){
+            const first=rows.length*stride+1;
+            current={first,last:Math.min(rounds,first+stride-1),start:time,end:time,gap:false,sequence:[]};
+            rows.push(current);
+         }
+         const target=current.last*plan.roundSeconds;
+         const n=Math.min(frames,Math.ceil((target-integrated)/seconds));
+         const gap=time>current.end,prev=current.sequence[current.sequence.length-1];
+         if(gap)current.gap=true;
+         if(!gap&&prev?.filter===i)prev.frames+=n;
+         else current.sequence.push({filter:i,frames:n,gap});
+         time+=n*seconds*1000;current.end=time;
+         frames-=n;integrated+=n*seconds;
+         if(integrated>=target)current=null;
+      }
+      return time;
+   }
+   for(const b of plan.blocks){
+      if(!b.repeat){add(b.filter,b.frames,b.start);continue;}
+      const order=b.order??filters.map((f,i)=>i);
+      let time=b.start;
+      for(let k=0;k<b.repeat;++k)for(const i of order)time=add(i,filters[i].frames,time);
+   }
+   if(current)current.partial=true;
+   return rows;
+}
+
+// Static, in-memory report. Restrict the embedded view to inline styles;
+// collection text is escaped and no network resources or scripts are used.
+const ABL_SESSION_HTML=`<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#213448;font:13px/1.35 "Segoe UI",sans-serif;
+ font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+header{background:#20364b;color:white;padding:7px 12px;display:flex;align-items:baseline;
+ justify-content:space-between;gap:2px 12px;flex-wrap:wrap}
+header b{font-size:15px}header span{color:#dceafa;font-size:12px}
+main{padding:8px 12px}section{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+section div{padding:4px 8px;background:#edf3f8;border-radius:4px}
+small{font-size:11px}section small,section strong{display:block}section strong{font-size:15px}
+.ok{background:#e4f3ee;color:#195d50}.warn{background:#fff0d8;color:#804200}
+p{margin:4px 0}.muted,footer{color:#516579;font-size:12px}
+.order{padding:5px 0;border-top:1px solid #dce5ed;margin-top:6px;line-height:1.7}
+summary{cursor:pointer}summary::marker{color:#526c85}
+.chip{display:inline-block;min-width:21px;text-align:center;border-radius:4px;
+ background:#e7ebf1;color:#334358;font-weight:600;line-height:1.5}
+.R,.H{color:#9e2e3b;background:#ffe4e6}.G{color:#196443;background:#dcf4e6}
+.B{color:#254d98;background:#dfeaff}.S{color:#805000;background:#ffebce}
+.O{color:#126675;background:#d7f3f6}
+table{width:100%;border-spacing:0;text-align:left;font-size:13px}
+th{position:sticky;top:0;background:#dfe9f2;color:#273f55;font-size:12px}
+td,th{padding:3px 7px;vertical-align:top}td:first-child{font-weight:600}
+tbody:nth-of-type(even){background:#f2f6fa}
+tbody.warn{background:#fff0d8}tbody.day tr:first-child td{border-top:1px solid #9fbbcf}
+td small{display:block}th,td:not(.note){white-space:nowrap}td.note{font-size:12px}
+footer{margin-top:6px}
+@media(max-width:395px){main{padding:6px}header{padding:6px}td,th{padding:3px 4px}}
+@media(max-height:450px){
+ body,table{font-size:12px;line-height:1.25}header{padding:4px 8px}header b{font-size:14px}
+ main{padding:4px 7px}section div{padding:3px 6px}section strong{font-size:14px}
+ p{margin:3px 0}.order{margin-top:3px;padding:3px 0}td,th{padding:2px 5px}
+}
+</style>`;
+
+// Shorten only exact, uninterrupted rotations. A native disclosure keeps
+// the unabridged block order available without an extra dialog.
+function ablSessionSequenceHTML(blocks,filters){
+   const raw=ablSessionOrder(blocks,filters),cycle=filters.map(f=>f.name).join('-');
+   const compact=raw.replace(new RegExp(cycle+'(?:-'+cycle+')+','g'),
+      run=>'('+cycle+') × '+((run.length+1)/(cycle.length+1)));
+   // Thousands of irregular blocks should neither bury the timeline nor
+   // inflate the embedded document with one styled element per filter.
+   if(compact.length>160)return '<details class="order"><summary><b>Filter sequence</b> · Show all blocks'+
+      (raw.includes('|')?' · | = gap':'')+'</summary>'+ABL.html(raw)+'</details>';
+   const chips=ABL.html(compact).replace(/[RGBLHSO]/g,f=>'<span class="chip '+f+'">'+f+'</span>');
+   const title='<b>Filter sequence</b> &nbsp;'+chips+(raw.includes('|')?' <small>| = gap</small>':'');
+   return '<div class="order">'+(raw===compact?title:
+      '<details><summary>'+title+'</summary>'+ABL.html(raw)+'</details>')+'</div>';
+}
+
+// Preserve the order of distinct visits to a filter, even in a reordered
+// round. Fold identical cycles in long rows without hiding interruptions.
+function ablRoundSequence(row,filters){
+   const parts=row.sequence,labels=parts.map(p=>filters[p.filter].name+' × '+p.frames);
+   let text='';
+   for(let i=0;i<parts.length;){
+      if(i)text+=parts[i].gap?' | ':' · ';
+      let size=1,repeats=1;
+      for(let k=2;k<=filters.length&&i+2*k<=parts.length;++k){
+         let j=i+1;
+         while(j<parts.length&&!parts[j].gap&&labels[j]===labels[i+(j-i)%k])++j;
+         if(j-i>=2*k){size=k;repeats=Math.floor((j-i)/k);break;}
+      }
+      text+=repeats===1?labels[i]:'('+labels.slice(i,i+size).join(' · ')+') × '+repeats;
+      i+=size*repeats;
+   }
+   return text;
+}
+
+function ablRoundTableHTML(plan,filters,period,finish,localClock){
+   const rows=ablRoundTimeline(plan,filters);
+   let html='<table aria-label="Round times"><thead><tr><th>Round</th><th>Date</th><th>Start</th><th>End</th><th>Notes</th></tr></thead>';
+   let day='';
+   for(const r of rows){
+      const [date,start]=ablSequenceLocal(localClock(r.start),period),[endDate,end]=ablSequenceLocal(localClock(r.end),period);
+      const late=r.end>finish,notes=[];
+      if(r.partial)notes.push('Partial round');
+      if(r.gap)notes.push('Includes gap');
+      if(late)notes.push(r.start<finish?'Crosses window end':'After window');
+      notes.push(ablRoundSequence(r,filters).replace(/ × /g,'\u00a0×\u00a0'));
+      html+='<tbody class="'+(late?'warn ':'')+(day&&day!==date?'day':'')+'"><tr><td>'+
+         r.first+(r.first!==r.last?'–'+r.last:'')+'</td><td>'+(day===date?'':date)+
+         '</td><td>'+start+'</td><td>'+end+(endDate!==date?'<small>'+endDate+'</small>':'')+'</td>';
+      html+='<td class="note">'+notes.join(' · ')+'</td></tr></tbody>';day=date;
+   }
+   return html+'</table>';
+}
+
+// Share the plot's space and the focused planning row. Exposure settings are
+// session-local and independent of the object's descriptive Filters field.
+class ABLSequencePanel extends Control { constructor(page){
+   super(page);
+   this.setMinHeight(page.graph.minHeight);
+   const controls=new VerticalSizer;controls.spacing=4;
+   const row=()=>{const s=new HorizontalSizer;s.spacing=6;controls.add(s);return s;};
+   const headings=['Filter','Exposure (s)','Frames/round','Total frames','Integration','Number of rounds'];
+   const widths=headings.map((title,i)=>this.font.width(i===4?'00:00:00':title)+this.logicalPixelsToPhysical(14));
+   widths[4]=Math.max(widths[4],this.font.width(headings[4])+8);
+   const cell=(s,widget,i)=>{widget.setFixedWidth(widths[i]);s.add(widget);return widget;};
+   const label=(s,title,i)=>{const l=new Label(this);l.text=title;l.textAlignment=TextAlignment.Center;return cell(s,l,i);};
+   // Share one button column so the native style can size both labels
+   // together, including at different display scales.
+   const toolbar=row(),fields=new VerticalSizer,actions=new VerticalSizer;
+   fields.spacing=actions.spacing=4;
+   const options=new HorizontalSizer,timing=new HorizontalSizer;
+   options.spacing=timing.spacing=6;
+   fields.add(options);fields.add(timing);toolbar.add(fields,100);toolbar.add(actions);
+   controls.addSpacing(3);
+   const header=row();
+   headings.forEach((title,i)=>label(header,title,i));
+   this.inputs=['R','G','B','L'].map(name=>{
+      const s=row(),tag=label(s,name,0),exposure=cell(s,new ComboBox(this),1);
+      exposure.editEnabled=true;exposure.autoCompletion=false;
+      exposure.toolTip='Choose or enter whole seconds per subframe.';
+      const count=cell(s,new SpinBox(this),2);
+      count.setRange(1,86400);
+      const frames=label(s,'—',3),time=label(s,'—',4),rounds=label(s,'—',5);
+      rounds.toolTip='Total frames divided by frames per round. A fraction shows the remaining frames.';
+      return {name,tag,exposure,count,frames,time,rounds};
+   });
+   const modes=ABL_SEQUENCE_MODES;
+   this.mode=new ComboBox(this);
+   for(const set of modes)this.mode.addItem((set[0]==='R'?'Broadband':'Narrowband')+' · '+Array.from(set).join('–'));
+   this.mode.toolTip='H = Hα, S = S II, O = O III. Narrowband L can represent a dual- or tri-band luminance filter.';
+   this.linked=new CheckBox(this);this.linked.text='Link filters';
+   this.linked.toolTip='Set R or H once. Other colours follow the configured ratios. L exposure and count are always editable.';
+   this.balance=ablButton(this,'Balance round',()=>this.refresh(true),'Adjust counts to the integration ratios in Configuration → Imaging plan. Restore automatic L counts.');
+   options.add(this.mode);options.add(this.linked);options.addStretch();actions.add(this.balance);
+   const timeField=title=>{
+      const label=new Label(this);label.text=title;timing.add(label);
+      const edit=new ComboBox(this);edit.editEnabled=true;edit.autoCompletion=false;
+      edit.setFixedWidth(this.font.width('Auto · 00:00:00')+this.logicalPixelsToPhysical(38));
+      edit.addItem('Auto');edit.currentItem=0;
+      edit.toolTip='Choose a usable time or enter local HH:MM or HH:MM:SS. Auto follows the target. Morning hours are on the following date.';
+      timing.add(edit);return edit;
+   };
+   this.startTime=timeField('Start (local)');this.endTime=timeField('End');
+   timing.addStretch();
+   this.resetTimes=ablButton(this,'Reset times',()=>{
+      for(const edit of [this.startTime,this.endTime]){
+         edit.currentItem=0;edit.editText=edit.itemText(0);
+      }
+      this.refresh();
+   },'Use the full observable windows.');
+   actions.add(this.resetTimes);controls.addStretch();
+   this.output=new Control(this);this.output.sizer=new VerticalSizer;
+   // Avoid starting the embedded renderer when only the collection or
+   // altitude plot is used. Do not reload an unchanged report on refresh.
+   const display=body=>{
+      if(!this.report){
+         if(!page.view||page.view.currentItem!==1)return;
+         this.report=new WebView(this.output);this.output.sizer.add(this.report,100);
+      }
+      if(this.reportBody!==body){this.reportBody=body;this.report.setHTML(ABL_SESSION_HTML+body);}
+   };
+   this.sizer=new HorizontalSizer;this.sizer.spacing=12;this.sizer.add(controls);this.sizer.add(this.output,100);
+   // Keep RGB exposures shared across both broadband choices. Narrowband
+   // counts and overrides belong to the target, so a custom H:O ratio cannot
+   // leak into another target or its H–S–O round.
+   const targets=new Map,broadband={};
+   let changing=false,target={},active=[],settings,choices,timeWindows;
+   const loadMode=mode=>{
+      changing=true;
+      try{
+         this.mode.currentItem=modes.indexOf(mode);
+         settings=mode.startsWith('R')?broadband:(target[mode]??={});
+         this.linked.checked=settings.linked!==false;
+         active=this.inputs.slice(0,mode.length);
+         this.inputs.forEach((f,i)=>{
+            const name=mode[i];
+            for(const c of [f.tag,f.exposure,f.count,f.frames,f.time,f.rounds])c.visible=!!name;
+            if(!name)return;
+            f.name=f.tag.text=name;
+            f.count.toolTip=name==='L'?'Edit to override the L ratio. Balance round restores automatic counts.':'';
+            f.exposure.editText=settings[name]?.seconds??('RGB'.includes(name)?'180':'300');
+            f.count.value=settings[name]?.frames??(name==='L'?9:5);
+         });
+      }finally{changing=false;}
+      this.refresh();
+   };
+   this.showTarget=()=>{
+      const result=page.plotResult;
+      if(!result){this.refresh();return;}
+      const id=result.record.id;
+      if(!targets.has(id))targets.set(id,{});
+      target=targets.get(id);
+      loadMode(target.mode??(result.band==='narrowband'?'HSO':'RGBL'));
+   };
+   this.refresh=(balance=false)=>{
+      if(changing)return;
+      for(const f of this.inputs)f.frames.text=f.time.text=f.rounds.text='—';
+      const show=lines=>display('<main>'+lines.map(s=>ABL.html(s)).join('<br>')+'</main>');
+      const result=page.plotResult;
+      const linked=this.linked.checked;
+      this.mode.enabled=this.linked.enabled=this.balance.enabled=!!result;
+      const mode=modes[this.mode.currentItem],imaging=page.manager.previewPreferences.imaging,prefs=imaging[mode];
+      if(choices!==imaging.exposures.join()){
+         changing=true;
+         try{
+            for(const {exposure} of this.inputs){
+               const value=exposure.editText;
+               exposure.clear();
+               for(const seconds of imaging.exposures)exposure.addItem(String(seconds));
+               exposure.editText=value;
+            }
+            choices=imaging.exposures.join();
+         }finally{changing=false;}
+      }
+      if(timeWindows!==result?.windows){
+         changing=true;
+         try{
+            timeWindows=result?.windows;
+            for(const edit of [this.startTime,this.endTime]){
+               const value=ablSessionTimeValue(edit);
+               const times=ablSessionTimeChoices(timeWindows||[],page.night?.period,edit===this.endTime);
+               edit.clear();for(const t of times)edit.addItem(t);
+               edit.currentItem=Math.max(0,times.indexOf(value));
+               edit.editText=value||times[0];
+            }
+         }finally{changing=false;}
+      }
+      const from=ablSessionTimeValue(this.startTime),to=ablSessionTimeValue(this.endTime);
+      this.startTime.enabled=this.endTime.enabled=!!result;
+      this.resetTimes.enabled=!!(from||to);
+      for(const f of active){
+         f.exposure.enabled=f.count.enabled=!!result&&(!linked||f===active[0]||f.name==='L');
+      }
+      if(!page.night||!result){show(['Select a target with coordinates in the observing table.']);return;}
+      if(linked){
+         changing=true;
+         try{
+            for(const f of active.slice(1)){
+               if(f.name==='L')continue;
+               f.exposure.editText=active[0].exposure.editText;
+            }
+         }finally{changing=false;}
+      }
+      const filters=active.map(f=>({name:f.name,seconds:Number(f.exposure.editText.trim()),frames:f.count.value}));
+      const lum=mode.indexOf('L');
+      const invalid=filters.find(f=>!Number.isInteger(f.seconds)||f.seconds<1||f.seconds>86400);
+      if(invalid){show(['Enter a whole exposure from 1 to 86400 seconds for '+invalid.name+'.']);return;}
+      if(balance||linked){
+         const counts=ablBalancedFrames(filters,prefs.weights,balance);
+         if(lum>=0&&settings.manualL&&!balance)counts[lum]=filters[lum].frames;
+         if(counts.some(n=>n>86400)){show(['Balancing exceeds 86400 frames per filter. Reduce the reference count or change the exposures.']);return;}
+         if(balance&&lum>=0)settings.manualL=false;
+         changing=true;
+         try{counts.forEach((n,i)=>{
+            if(n!==filters[i].frames)active[i].count.value=filters[i].frames=n;
+         });}finally{changing=false;}
+      }
+      for(const f of active)settings[f.name]={seconds:f.exposure.editText,frames:f.count.value};
+      const heading=ABL.objectHeading(result.record.designation,result.record.name);
+      const header='<header><b>'+ABL.html(heading)+'</b><span>'+ablPlanningTimeContext(page.night.period)+'</span></header>';
+      if(!result.windows.length){display(header+'<main>No usable imaging window for this target.</main>');return;}
+      let session;
+      try{session=ablSessionWindows(result,page.night.period,from,to);}
+      catch(e){display(header+'<main>'+ABL.html(e.message)+'</main>');return;}
+      const offset=mode.indexOf(prefs.start),ordered=filters.slice(offset).concat(filters.slice(0,offset));
+      const duration=ablSequenceDuration;
+      const narrow=mode.startsWith('H'),optimize=narrow?imaging.narrowTwilight:imaging.twilight;
+      const cut=imaging.cut||!!session.custom;
+      const {plan,finish,efficiency,localClock}=ablSessionSchedule(session,page.night,ordered,imaging.overhead,optimize,cut);
+      const integration=filters.map((f,i)=>{
+         const count=plan.totals[ordered.indexOf(f)],seconds=count*f.seconds;
+         active[i].frames.text=String(count);active[i].time.text=duration(seconds);
+         active[i].rounds.text=ablFilterRounds(count,f.frames);
+         return seconds;
+      });
+      const full=Math.min(...ordered.map((f,i)=>Math.floor(plan.totals[i]/f.frames)));
+      const elapsed=t=>t>0&&t<1?'&lt;1 s':duration(t);
+      const metric=(title,value,kind='')=>'<div class="'+kind+'"><small>'+title+'</small><strong>'+elapsed(value)+'</strong></div>';
+      let body=header+'<main><section>'+metric(session.custom?'Usable in range':'Usable',session.usable/1000)+metric('Integration',plan.seconds)+
+         (cut?metric('Unused budget',Math.max(0,session.usable/1000*efficiency-plan.seconds),'ok'):
+            metric('Overrun',plan.overrun/efficiency,plan.overrun?'warn':'ok'))+'</section>';
+      body+='<p title="Time reserved for focusing, dithering and meridian flips.">Operation time <b>'+imaging.overhead+'% · '+ablOverheadMinutes(session.usable,imaging.overhead)+
+         '</b> · Exposure budget '+duration(session.usable/1000*efficiency)+'</p>';
+      if(session.clipped)body+='<p>Range trimmed to usable windows.</p>';
+      if(!plan.seconds){display(body+'<p>No balanced group of whole exposures fits in the usable time.</p></main>');return;}
+      const summary=plan.adjusted?'Grouped by round duration':
+         (plan.reordered?'Equivalent to ':'')+full+' full round'+(full===1?'':'s')+
+         (plan.seconds>full*plan.roundSeconds?' + partial':'');
+      body+='<p><b>'+summary+'</b> · '+duration(plan.roundSeconds/efficiency)+' per round</p>';
+      const channels=mode.replace('L',''),times=integration.slice(0,channels.length),divisor=times.reduce(ablSequenceGCD)||1;
+      const notes=[lum>=0?channels+' total '+duration(times.reduce((a,b)=>a+b,0))+' · L total '+duration(integration[lum]):
+         mode+' '+times.map(t=>t/divisor).join(':')];
+      const photonYield=ablPhotonYield(mode,integration);
+      if(photonYield!==null){
+         // Overhead consumes a share of the run, not a surcharge on
+         // each exposure. Gaps and unscheduled time are outside the run.
+         const basis='Imaging efficiency relative to L at 100%. '+channels.split('').join(', ')+' = '+
+            (mode==='HOL'?'50':'30')+'% each. Run time includes imaging operations and excludes gaps.';
+         notes.push('<span title="'+basis+'">Efficiency <b>'+(100*photonYield).toFixed(2)+
+            '%</b> exposures only · <b>'+(100*photonYield*efficiency).toFixed(2)+'%</b> with operations</span>');
+      }
+      if(!cut&&plan.unused)notes.push('Unused before gaps '+elapsed(plan.unused/efficiency));
+      if(plan.skippedPartial&&!plan.adjusted)notes.push('Remaining time is too short for a balanced group.');
+      if(narrow&&plan.reordered){
+         notes.push('Twilight · '+(mode.includes('S')?'S II → Hα':'Hα only')+' · '+(lum>=0?'O III and L':'O III')+' in darkness');
+         if(plan.adjusted)notes.push('<b>Ratios adjusted for available darkness.</b>');
+      }
+      if(optimize&&!narrow)notes.push(plan.reordered?'Twilight R → G · rounds grouped by integration':
+         plan.packingFallback?'Regular rotation avoids a longer overrun at gaps.':'No usable twilight · regular rotation');
+      const balanced=ablBalancedFrames(filters,prefs.weights,false);
+      if(filters.some((f,i)=>f.frames!==balanced[i]))
+         notes.push('Custom round · Balance round restores '+mode+' '+prefs.weights.join(':')+'.');
+      body+='<div class="muted">'+notes.join('<br>')+'</div>'+ablSessionSequenceHTML(plan.blocks,ordered);
+      display(body+ablRoundTableHTML(plan,ordered,page.night.period,finish,localClock)+
+         '<footer>Round times include imaging operations · Durations in h:mm:ss</footer></main>');
+   };
+   this.mode.onItemSelected=index=>{if(!changing){target.mode=modes[index];loadMode(target.mode);}};
+   this.linked.onCheck=()=>{if(!changing){settings.linked=this.linked.checked;this.refresh();}};
+   for(const edit of [this.startTime,this.endTime]){
+      edit.onItemSelected=i=>{if(!changing){edit.editText=edit.itemText(i);this.refresh();}};
+      edit.onEditTextUpdated=()=>this.refresh();
+   }
+   for(const f of this.inputs){
+      f.exposure.onItemSelected=index=>{f.exposure.editText=f.exposure.itemText(index);this.refresh();};
+      f.exposure.onEditTextUpdated=()=>this.refresh();
+      f.count.onValueUpdated=()=>{
+         if(!changing&&f.name==='L')settings.manualL=true;
+         this.refresh();
+      };
+   }
+   loadMode('RGBL');
+}}
+
 // The planner processes short timer slices. Leaving the tab or opening a
 // modal dialog pauses it; a new date, site or filtered set discards stale work.
 class ABLPlanningPage extends Control { constructor(parent,manager){
@@ -3676,6 +4425,8 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    addRow(this.rankGroup,'Then by:',rankWidth,this.thenBy);
    addRow(this.rankGroup,'Results:',rankWidth,this.exportScope);
    addRow(this.actionsGroup,'',0,this.exportButton,this.planListButton);
+   this.view=new ComboBox(this.actionsGroup);this.view.addItem('Altitude plot');this.view.addItem('Imaging sequence');
+   addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view);
    addRow(this.actionsGroup,'',0,this.stopButton,this.retryButton);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
    this.controlsSection.sizer=new HorizontalSizer;this.controlsSection.sizer.spacing=8;
@@ -3687,11 +4438,18 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    columns.forEach((label,i)=>this.tree.setHeaderText(i,label));
    this.tree.toolTip='Double-click a row to open its Finder chart.';
    this.graph=new Control(this);this.graph.setMinSize(this.logicalPixelsToPhysical(620),this.logicalPixelsToPhysical(210));this.graph.mouseTracking=true;
+   this.sequence=new ABLSequencePanel(this);this.sequence.hide();
+   this.view.onItemSelected=()=>{
+      const sequence=this.view.currentItem===1;
+      this.graph.visible=!sequence;this.sequence.visible=sequence;
+      if(sequence)this.sequence.showTarget();
+   };
    this.tree.onCurrentNodeUpdated=node=>{if(!this.building){this.selectedId=node?.result?.record.id||'';this.updatePlot();}};
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
    this.refreshInput=()=>{this.refreshSites();this.setRecords((manager.nodes||[]).map(n=>n.record),manager.selected?.()?.id||'');this.updateExport();};
    this.clearResults=()=>{
       this.night=null;this.results=[];this.plotResult=null;this.completedKey='';
+      if(this.view.currentItem===1)this.sequence.refresh();
       this.building=true;try{this.tree.clear();this.nodes=[];this.tree.enabled=true;}finally{this.building=false;}
       this.graph.update();this.updateExport();
    };
@@ -3841,8 +4599,10 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       this.queueRedraw();
    };
    this.updatePlot=(row=this.results.find(r=>r.record.id===this.selectedId))=>{
+      const previous=this.plotResult;
       if(!row||row.missing||!this.night)this.plotResult=null;
       else if(this.plotResult?.record!==row.record)this.plotResult=ablPlanningTarget(this.night,row.record);
+      if(this.view.currentItem===1&&this.plotResult!==previous)this.sequence.showTarget();
       targetText=row?row.missing?'Enter coordinates in Edit object to plan this target.':row.windows.length?'Usable (local): '+row.windows.map(w=>ablPlanningRange(w,this.night.period,true)).join(' · '):row.status+'. Try another night or adjust the observing limits.':'Select a planning row to inspect its altitude curve.';
       if(row)targetText=ablTargetMoonLimitText(row)+' · '+targetText;
       else if(!this.pendingRedraw&&this.night&&manager.previewPreferences.planningUsableOnly&&!this.nodes.length){
@@ -3925,7 +4685,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          }
       }finally{g.end();}
    };
-   this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.controlsBar);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.message);
+   this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.controlsBar);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
    this.dispose=()=>{this.disposed=true;this.pendingRedraw=false;this.redrawTimer.stop();this.job=null;this.night=null;this.results=[];this.plotResult=null;};
 }}
 
@@ -3941,6 +4701,76 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.tabs=new TabBox(this);this.finderTab=new Control(this.tabs);this.dssTab=new Control(this.tabs);this.generalTab=new Control(this.tabs);
    this.tabs.addPage(this.finderTab,'Finder chart');this.tabs.addPage(this.dssTab,'DSS survey image');this.tabs.addPage(this.generalTab,'General');
    this.observingTab=new Control(this.tabs);this.tabs.addPage(this.observingTab,'Observing');
+   this.imagingTab=new Control(this.tabs);this.tabs.addPage(this.imagingTab,'Imaging plan');
+   this.imagingTab.sizer=new VerticalSizer;this.imagingTab.sizer.margin=10;this.imagingTab.sizer.spacing=8;
+   this.imagingRows={};
+   const presetsGroup=ablGroup(this.imagingTab,'Exposure times (seconds)');
+   const presetsRow=new HorizontalSizer;presetsRow.spacing=8;
+   this.exposureChoices=new Edit(presetsGroup);
+   this.exposureChoices.text=manager.previewPreferences.imaging.exposures.join(', ');
+   this.exposureChoices.toolTip='Whole seconds separated by commas or spaces, in menu order. You can still enter any exposure in the planner.';
+   this.resetChoices=ablButton(presetsGroup,'Reset list',()=>{this.exposureChoices.text=ABL_EXPOSURES.join(', ');});
+   presetsRow.add(this.exposureChoices,100);presetsRow.add(this.resetChoices);
+   presetsGroup.sizer.add(presetsRow);this.imagingTab.sizer.add(presetsGroup);
+   for(const [title,modes] of [['Broadband',['RGBL','RGB']],['Narrowband',['HSO','HSOL','HO','HOL']]]){
+      const group=ablGroup(this.imagingTab,title+' · integration ratios');
+      for(const mode of modes){
+         const pref=manager.previewPreferences.imaging[mode],row=new HorizontalSizer;row.spacing=6;
+         const label=(text,width)=>{const l=new Label(group);l.text=text;l.setFixedWidth(this.font.width(width)+8);row.add(l);};
+         label(Array.from(mode).join('–'),'H–S–O–L');
+         label('Start with','Start with');
+         const first=new ComboBox(group);
+         for(const name of mode)first.addItem(name);
+         first.currentItem=mode.indexOf(pref.start);row.add(first);row.addSpacing(16);
+         const weights=Array.from(mode,(name,i)=>{
+            label(name,'W');
+            const value=new SpinBox(group);value.setRange(1,999);value.value=pref.weights[i];
+            value.toolTip='Relative integrated time for '+name+'.';
+            row.add(value);return value;
+         });
+         row.addStretch();group.sizer.add(row);this.imagingRows[mode]={first,weights};
+      }
+      this.imagingTab.sizer.add(group);
+   }
+   const schedule=ablGroup(this.imagingTab,'Scheduling');
+   this.cut=new CheckBox(schedule);this.cut.text='Cut final round';
+   this.cut.checked=manager.previewPreferences.imaging.cut;
+   this.cut.toolTip='Reduce the last round proportionally. Round L to a whole frame. Skip the round if no balanced group fits. Clear to finish full rounds with automatic times.';
+   this.optimize=new CheckBox(schedule);this.optimize.text='R, then G in twilight';
+   this.optimize.checked=manager.previewPreferences.imaging.twilight;
+   this.optimize.toolTip='For broadband, prefer R, then G above −18° Sun altitude. Rotate available filters in darkness.';
+   this.narrowTwilight=new CheckBox(schedule);this.narrowTwilight.text='S II, then Hα in twilight';
+   this.narrowTwilight.checked=manager.previewPreferences.imaging.narrowTwilight;
+   this.narrowTwilight.toolTip='Keep O III and L entirely at Sun altitude ≤ −18°. Use Hα alone without S II. Short dark windows can change the ratios.';
+   schedule.sizer.add(this.cut);schedule.sizer.add(this.optimize);schedule.sizer.add(this.narrowTwilight);
+   this.imagingTab.sizer.add(schedule);
+   const reserve=new HorizontalSizer;reserve.spacing=10;
+   this.overhead=new NumericEdit(schedule);this.overhead.label.text='Imaging operations (%)';
+   this.overhead.setRange(0,99);this.overhead.setPrecision(1);this.overhead.fixed=true;
+   this.overhead.edit.setFixedWidth(this.logicalPixelsToPhysical(60));
+   this.overhead.setValue(manager.previewPreferences.imaging.overhead);
+   this.overhead.toolTip='Share of usable session time reserved for focusing, dithering and meridian flips. Set 0 for exposure time only.';
+   this.reserveTime=new Label(schedule);
+   const page=manager.planningPage;
+   let usable;
+   if(page.night&&page.plotResult){
+      try{usable=ablSessionWindows(page.plotResult,page.night.period,ablSessionTimeValue(page.sequence.startTime),ablSessionTimeValue(page.sequence.endTime)).usable;}
+      catch(e){usable=0;}
+   }
+   const updateReserve=()=>{this.reserveTime.text=usable?
+      ablOverheadMinutes(usable,this.overhead.value)+' reserved for the selected session':
+      'Select a usable session to see the equivalent in minutes.';};
+   this.overhead.onValueUpdated=updateReserve;updateReserve();
+   reserve.add(this.overhead);reserve.add(this.reserveTime);reserve.addStretch();schedule.sizer.add(reserve);
+   const imagingHint=new Label(this.imagingTab);imagingHint.wordWrapping=true;
+   imagingHint.setFixedWidth(this.logicalPixelsToPhysical(620));
+   imagingHint.text='Ratios specify integrated time. By default L matches the other channels combined. Narrowband L can be a dual- or tri-band filter. Balance round resets manual counts. Twilight options can override the starting filter.';
+   this.imagingTab.sizer.add(imagingHint);this.imagingTab.sizer.addStretch();
+   this.imagingValues=()=>({cut:this.cut.checked,twilight:this.optimize.checked,narrowTwilight:this.narrowTwilight.checked,overhead:this.overhead.value,
+      exposures:ablExposureChoices(this.exposureChoices.text),...Object.fromEntries(ABL_SEQUENCE_MODES.map(mode=>{
+      const row=this.imagingRows[mode];
+      return [mode,{weights:row.weights.map(box=>box.value),start:mode[row.first.currentItem]}];
+   }))});
    this.startupGroup=ablGroup(this.generalTab,'Startup');
    this.rememberCollection=new CheckBox(this.startupGroup);this.rememberCollection.text='Remember last opened or saved collection';this.rememberCollection.checked=manager.rememberCollection;
    this.rememberCollection.toolTip='Off by default. When enabled, successful Open, Save and Save as operations remember the collection path for normal startup. This independent preference is stored in PixInsight settings alongside the filename. It does not save unsaved object edits. Explicit process-instance paths still open their specified collection.';
@@ -4242,7 +5072,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.loadSite(this.activeSite);
 
    this.values=()=>{this.commitSiteDraft();return Object.assign(this.previewValues(),{planningUsableOnly:this.usableOnly.checked,minimumUsableMinutes:this.minimumUsableTime.value,observingSites:ABL.copy(this.observingSites),planning:this.planningValues(),details:this.detailsEditor.values(),chartPresets:ABL.copy(this.chartPresets),activeChartPreset:this.activeChartPreset,
-      rememberCollection:this.rememberCollection.checked,contourPath:this.outlinePath,outlineLevel:this.outlineLevel.currentItem,constellationMonths:ABL.copy(ABL.config(this.doc).constellationMonths)});};
+      imaging:this.imagingValues(),rememberCollection:this.rememberCollection.checked,contourPath:this.outlinePath,outlineLevel:this.outlineLevel.currentItem,constellationMonths:ABL.copy(ABL.config(this.doc).constellationMonths)});};
    this.applyButton=ablButton(this,'Apply',()=>{try{manager.validateConfiguration(this.values());this.ok();}catch(e){manager.error(e);}});this.applyButton.defaultButton=true;
    this.cancelButton=ablButton(this,'Cancel',()=>this.cancel());
    let buttons=new HorizontalSizer;buttons.spacing=8;buttons.addStretch();buttons.add(this.applyButton);buttons.add(this.cancelButton);
@@ -4251,7 +5081,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.dssTab.sizer.add(this.dssGroup);this.dssTab.sizer.add(this.coverageHint);this.dssTab.sizer.addStretch();
    let months=new HorizontalSizer;months.add(this.monthsButton);months.addStretch();this.monthsGroup.sizer.add(months);this.generalTab.sizer.add(this.startupGroup);this.generalTab.sizer.add(this.monthsGroup);this.generalTab.sizer.addStretch();
    this.observingTab.sizer.add(usableSettings);this.observingTab.sizer.add(sites);this.observingTab.sizer.add(siteSettings);this.observingTab.sizer.add(this.plotRangeGroup);this.observingTab.sizer.add(this.horizonGroup);this.observingTab.sizer.add(this.observingHint);this.observingTab.sizer.addStretch();
-   this.tabs.currentPageIndex=manager.tabs.currentPageIndex===3?3:manager.tabs.currentPageIndex===2?1:0;
+   this.tabs.currentPageIndex=manager.tabs.currentPageIndex===3?(manager.planningPage.view.currentItem===1?4:3):manager.tabs.currentPageIndex===2?1:0;
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=10;this.sizer.add(this.tabs);this.sizer.add(buttons);this.adjustToContents();
 }}
 
@@ -5018,6 +5848,8 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       // Store preferred widths rather than the current target's fitted field.
       // Normalize property order so an unchanged Apply retains the preview.
       let next=ablLoadPreviewPreferences(JSON.stringify({sky:value.sky,dss:value.dss,details:value.details||p.details,planningUsableOnly:value.planningUsableOnly??this.previewPreferences.planningUsableOnly,minimumUsableMinutes:value.minimumUsableMinutes??this.previewPreferences.minimumUsableMinutes}));
+      next.imaging=ablImagingPreferences(value.imaging??this.previewPreferences.imaging);
+      const imagingChanged=JSON.stringify(next.imaging)!==JSON.stringify(this.previewPreferences.imaging);
       let sky=p.effectiveSettings(next.sky),dss=q.effectiveSettings(next.dss),details=ABL.copy(next.details);
       for(let entry of p.catalogEntries)details.catalogs[entry.key].enabled=entry.available&&details.catalogs[entry.key].enabled;
       details.contours=details.contours&&ablContoursAvailable(state);
@@ -5054,12 +5886,13 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
          ABL.config(this.doc).constellationMonths=ABL.copy(value.constellationMonths);this.changed();this.refreshTree();
       }
       p.syncChartPreset();this.updateFinderActions();this.planningPage.refreshInput();
+      if(imagingChanged&&this.planningPage.view.currentItem===1)this.planningPage.sequence.refresh();
    };
    this.openConfiguration=tab=>{
       this.finderPage.updateFields();this.dssPage.updateFields();let d=new ABLConfigurationDialog(this);if(tab!==undefined)d.tabs.currentPageIndex=tab;
       if(this.executeDialog(d))this.applyConfiguration(d.values());
    };
-   this.configurationButton=ablTool(this,':/icons/gear.png','Configuration: Finder settings and presets; DSS settings; observing site and limits; startup preference and constellation months.',()=>this.safe(()=>this.openConfiguration()));
+   this.configurationButton=ablTool(this,':/icons/gear.png','Configure charts, observing sites and limits, imaging plans, startup and constellation months.',()=>this.safe(()=>this.openConfiguration()));
    this.activePreview=()=>this.tabs.currentPageIndex===1?this.finderPage:this.tabs.currentPageIndex===2?this.dssPage:null;
    this.updateImageAction=()=>{let p=this.activePreview();this.openImageButton.enabled=!!p&&!!p.bitmap&&!!p.loadedPath&&!p.disposed;this.openImageButton.toolTip='Open as image: '+(p?(p.sky?'Finder chart':'DSS survey image')+' in a native PixInsight image window.':'select the Finder chart or DSS survey image tab first.');if(this.exportChartButton)this.exportChartButton.enabled=!!p&&p.sky&&!!p.vectorChart&&p.previewState==='ready'&&!p.rendering&&!p.disposed;};
    this.openImageButton=ablTool(this,':/icons/window-export.png','Open as image: select a preview tab.',()=>this.safe(()=>{
