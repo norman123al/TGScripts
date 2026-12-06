@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{AstroBucketList}
 \keywords{astronomy, imaging, bucket list, Stellarium, observing lists, constellation, SIMBAD, finder chart, DSS}
-\brief{Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.48.0.}
+\brief{Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.49.2.}
 
 \description{
 Astro Bucket List maintains Stellarium observing lists inside PixInsight 1.9.6 build 1719 or later using the V8 JavaScript runtime. It displays objects in a flat table with their IAU constellation, uses configurable planning months, and records which objects you have imaged. You create your own lists or open and import Stellarium collections.
@@ -9,6 +9,8 @@ Astro Bucket List maintains Stellarium observing lists inside PixInsight 1.9.6 b
 
 \section{Start and use the script}{
 Choose Script > TG Scripts > Astro Bucket List. The script requires PixInsight 1.9.6 build 1719 or later with the V8 runtime and its standard SkyChartGenerator and AnnotateImage libraries. The documentation button in the lower-right corner opens this guide.
+
+In PixInsight's contained window mode, click the + in the title bar to maximize the dialog. Click the same control again to restore the previous size.
 
 By default, a normal launch opens an empty list. No predefined bucket list is loaded. Use Add object to enter targets, New list to create additional lists, Open to load a collection, Import list to bring one saved list into a chosen destination, or Merge lists to retain the list structure of imported files. Open offers to save any unsaved changes before replacing the current collection.
 
@@ -288,6 +290,10 @@ Add to list uses the same Results scope to group the chosen targets in a new or 
 \subsection{Imaging sequence}{
 Select a row in Observing night and choose Imaging sequence from View in the Actions group. The planner uses every usable window of the focused target for the selected site and night. Choose Altitude plot to return to the curve.
 
+Choose Altitude + filters to see the same imaging plan on the altitude plot. Vertical bands replace the green usable-time shading. Each band shows a scheduled filter block including its share of operation time. The Filter strip labels blocks where space permits. The legend identifies the colours. The Sky strip, altitude curves and time axis keep their usual meaning. Usable time without exposures is grey. Unusable dark intervals remain muted red. An amber underline marks exposures continuing beyond the last usable window.
+
+Move the pointer over a band to see its filter, frame count, exposure length and local start and end times in the message area. The displayed range follows the plot settings in Configuration > Observing. Very short blocks may be narrower than one pixel. Choose Imaging sequence to inspect the full schedule or edit exposures and time limits. The gear opens Imaging plan from either imaging view.
+
 The target band sets the initial filter sequence. Broadband and unclassified targets start with R–G–B–L. Narrowband targets start with H–S–O. You can select R–G–B, R–G–B–L, H–S–O, H–O, H–S–O–L or H–O–L for any target. This choice affects only the exposure sequence. The target's classification and its Moon limit still determine the usable windows.
 
 Open the gear button and select Imaging plan to set the starting filter and relative integration times for each filter set. R starts broadband rounds and H starts narrowband rounds by default. Selecting G for RGBL cycles through G, B, L, R. The weights refer to time through each filter, regardless of exposure length. RGBL defaults to 1:1:1:3, so L matches the sum of RGB. RGB and HSO default to 1:1:1, and HO to 1:1. Set H to 2 and O to 1 for twice as much hydrogen-alpha as O III. S means S II. Narrowband L represents an additional luminance channel, such as a dual-band filter for H–O–L or a tri-band filter for H–S–O–L. The default ratios are 1:1:2 and 1:1:1:3 respectively. L matches the combined integration of the other channels. Each set has its own starting filter and weights. Apply stores these preferences for all collections and sites in the per-user PixInsight setting AstroBucketList/previewPreferences.
@@ -481,7 +487,7 @@ On Windows, file protection runs the operating system utility mountvol.exe from 
 
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 
-Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. An explicit SIMBAD source choice, a missing local match, or unavailable local indexes triggers the SIMBAD lookup. Ambiguous local matches require a choice and do not trigger a fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send the requested object identifier. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.48.0.
+Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. An explicit SIMBAD source choice, a missing local match, or unavailable local indexes triggers the SIMBAD lookup. Ambiguous local matches require a choice and do not trigger a fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send the requested object identifier. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.49.2.
 
 Downloads require TLS with certificate-chain and hostname verification. Failed transfers, non-200 HTTP responses, unexpected content types and empty responses are rejected. SIMBAD responses are limited to 2 MiB and checked for the expected text format, a complete single-object record and valid coordinate components before updating an object. DSS GIF responses are limited to 128 MiB, checked for complete framing and bounded dimensions, then decoded with PixInsight before being accepted into the session cache. A SHA-256 digest held in memory checks the temporary DSS file after writing and before its subsequent cache reuse; missing or altered files are downloaded again. Rejected preview files are removed when possible, otherwise their paths are reported and retained for cleanup on closing.
 

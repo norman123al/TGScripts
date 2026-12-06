@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
 #endif
 
-/* Astro Bucket List 0.48.0 — PixInsight 1.9.6 build 1719+, PJSR V8.
+/* Astro Bucket List 0.49.2 — PixInsight 1.9.6 build 1719+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.48.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.49.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.48.0 — portable data model and astronomy functions.
+/* Astro Bucket List 0.49.2 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.48.0', EXT = '_astroBucketList';
+   const VERSION = '0.49.2', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1857,7 +1857,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.48.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.49.2 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1865,7 +1865,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.48.0"
+#define VERSION "0.49.2"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2441,7 +2441,7 @@ function ablExportChart(chart,path){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.48.0';
+const ABL_VERSION='0.49.2';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3404,10 +3404,67 @@ function ablPlanningPlotRange(night,site){
    return {start:Math.max(period.start,darkIntervals[0][0]-site.beforeDuskHours*3600000),
            end:Math.min(period.end,darkIntervals[darkIntervals.length-1][1]+site.afterDawnHours*3600000)};
 }
-const ABL_NIGHT_SHADING={darkness:0xff526f98,unusable:0xff51353f,usable:0xff214739};
+const ABL_NIGHT_SHADING={darkness:0xff526f98,unusable:0xff51353f,usable:0xff214739,idle:0xff282f38};
+// Dark fills leave the altitude curves visible. The brighter swatches
+// and letters in the filter strip identify blocks without colour alone.
+const ABL_FILTER_SHADE={
+   R:[0xff652f39,0xfffa9095],G:[0xff1c503d,0xff74dca7],B:[0xff273f70,0xff8faeff],
+   L:[0xff474f5b,0xffe1e6ef],S:[0xff614326,0xfff6b96c],
+   H:[0xff682e46,0xfffb8ea6],O:[0xff16525b,0xff69dce5]
+};
+// Resolve a scheduled block without expanding repeated rotations. The
+// search uses real clock time, including the operation allowance.
+function ablFilterBlockAt(schedule,time){
+   if(!schedule)return null;
+   const {blocks,filters,localClock}=schedule;
+   let lo=0,hi=blocks.length;
+   while(lo<hi){
+      const mid=(lo+hi)>>>1;
+      if(localClock(blocks[mid].end)<=time)lo=mid+1;else hi=mid;
+   }
+   const b=blocks[lo];
+   if(!b||time<localClock(b.start))return null;
+   if(!b.repeat)return {filter:filters[b.filter],frames:b.frames,start:localClock(b.start),end:localClock(b.end)};
+   const length=(b.end-b.start)/b.repeat;
+   let k=Math.min(b.repeat-1,Math.floor((time-localClock(b.start))*schedule.efficiency/length));
+   // Correct clock rounding at exact rotation boundaries.
+   if(localClock(b.start+k*length)>time)--k;
+   else if(localClock(b.start+(k+1)*length)<=time)++k;
+   let start=b.start+k*length;
+   for(let j=0;j<(b.order?.length??filters.length);++j){
+      const filter=filters[b.order?b.order[j]:j],frames=filter.frames,end=start+frames*filter.seconds*1000;
+      if(time<localClock(end))return {filter,frames,start:localClock(start),end:localClock(end)};
+      start=end;
+   }
+   return null;
+}
+function ablDrawFilterBands(g,plot,schedule,scale){
+   const {left,top,width,height,x,timeAt}=plot,right=left+width;
+   g.pen=new Pen(0xffcbd3dc);g.drawText(scale(4),top-scale(10),'Filter');
+   if(!schedule)return;
+   // Jump to the next block boundary, sampling at pixel centres. Work is
+   // bounded by the plot width even for thousands of short rotations.
+   for(let px=left;px<right;){
+      const block=ablFilterBlockAt(schedule,timeAt(px+0.5));
+      if(!block){++px;continue;}
+      const stop=Math.min(right,Math.max(px+1,Math.ceil(x(block.end)-0.5)));
+      const name=block.filter.name,[shade,accent]=ABL_FILTER_SHADE[name];
+      g.fillRect(px,top,stop,top+height,new Brush(shade));
+      g.fillRect(px,top-scale(19),stop,top-scale(2),new Brush(accent));
+      const labelWidth=g.font.width(name);
+      if(stop-px>=labelWidth+scale(2)){
+         g.pen=new Pen(0xff142031);g.drawText((px+stop-labelWidth)/2,top-scale(6),name);
+      }
+      if(block.end>schedule.finish){
+         const a=Math.max(px,Math.round(x(schedule.finish)));
+         if(a<stop)g.fillRect(a,top-scale(3),stop,top,new Brush(0xffffae35));
+      }
+      px=stop;
+   }
+}
 function ablDrawPlanningBands(g,plot,darkIntervals,windows,scale){
    const {left,top,width,height,range,x}=plot;
-   const stripTop=top-scale(18),stripBottom=top-scale(8);
+   const sky=top-(plot.filters?scale(19):0),stripTop=sky-scale(18),stripBottom=sky-scale(8);
    const fillIntervals=(intervals,y0,y1,color)=>{
       const brush=new Brush(color);
       for(const [start,end] of intervals){
@@ -3421,7 +3478,7 @@ function ablDrawPlanningBands(g,plot,darkIntervals,windows,scale){
    // The sky strip stays visible across every target window. The altitude
    // plot distinguishes usable windows from the rest of the site's dark time.
    fillIntervals(darkIntervals,top,top+height,ABL_NIGHT_SHADING.unusable);
-   fillIntervals(windows,top,top+height,ABL_NIGHT_SHADING.usable);
+   fillIntervals(windows,top,top+height,plot.filters?ABL_NIGHT_SHADING.idle:ABL_NIGHT_SHADING.usable);
 }
 function ablDrawPlanningTimeAxis(g,period,plot,scale,range=period){
    let left=plot.left,right=left+plot.width,bottom=plot.top+plot.height;
@@ -4145,8 +4202,8 @@ class ABLSequencePanel extends Control { constructor(page){
    // Avoid starting the embedded renderer when only the collection or
    // altitude plot is used. Do not reload an unchanged report on refresh.
    const display=body=>{
+      if(page.view.currentItem!==1)return;
       if(!this.report){
-         if(!page.view||page.view.currentItem!==1)return;
          this.report=new WebView(this.output);this.output.sizer.add(this.report,100);
       }
       if(this.reportBody!==body){this.reportBody=body;this.report.setHTML(ABL_SESSION_HTML+body);}
@@ -4178,6 +4235,8 @@ class ABLSequencePanel extends Control { constructor(page){
    };
    this.showTarget=()=>{
       const result=page.plotResult;
+      if(result===this.focusedResult){this.refresh();return;}
+      this.focusedResult=result;
       if(!result){this.refresh();return;}
       const id=result.record.id;
       if(!targets.has(id))targets.set(id,{});
@@ -4186,8 +4245,13 @@ class ABLSequencePanel extends Control { constructor(page){
    };
    this.refresh=(balance=false)=>{
       if(changing)return;
+      this.plotSchedule=null;this.plotNotice='';
+      const combined=page.view.currentItem===2;
+      const updateChart=message=>{
+         if(combined){this.plotNotice=message;page.graph.update();page.graph.onLeave();}
+      };
       for(const f of this.inputs)f.frames.text=f.time.text=f.rounds.text='—';
-      const show=lines=>display('<main>'+lines.map(s=>ABL.html(s)).join('<br>')+'</main>');
+      const show=lines=>{updateChart(lines.join(' '));display('<main>'+lines.map(s=>ABL.html(s)).join('<br>')+'</main>');};
       const result=page.plotResult;
       const linked=this.linked.checked;
       this.mode.enabled=this.linked.enabled=this.balance.enabled=!!result;
@@ -4250,15 +4314,26 @@ class ABLSequencePanel extends Control { constructor(page){
       for(const f of active)settings[f.name]={seconds:f.exposure.editText,frames:f.count.value};
       const heading=ABL.objectHeading(result.record.designation,result.record.name);
       const header='<header><b>'+ABL.html(heading)+'</b><span>'+ablPlanningTimeContext(page.night.period)+'</span></header>';
-      if(!result.windows.length){display(header+'<main>No usable imaging window for this target.</main>');return;}
+      if(!result.windows.length){updateChart('No usable imaging window.');display(header+'<main>No usable imaging window for this target.</main>');return;}
       let session;
       try{session=ablSessionWindows(result,page.night.period,from,to);}
-      catch(e){display(header+'<main>'+ABL.html(e.message)+'</main>');return;}
+      catch(e){updateChart(e.message);display(header+'<main>'+ABL.html(e.message)+'</main>');return;}
       const offset=mode.indexOf(prefs.start),ordered=filters.slice(offset).concat(filters.slice(0,offset));
       const duration=ablSequenceDuration;
       const narrow=mode.startsWith('H'),optimize=narrow?imaging.narrowTwilight:imaging.twilight;
       const cut=imaging.cut||!!session.custom;
       const {plan,finish,efficiency,localClock}=ablSessionSchedule(session,page.night,ordered,imaging.overhead,optimize,cut);
+      // Both views share these exact blocks. Avoid building a hidden HTML
+      // report, and never recompute the plan while painting or hovering.
+      if(combined){
+         if(!plan.seconds){updateChart('No balanced group fits. Check Imaging sequence.');return;}
+         this.plotSchedule={blocks:plan.blocks,filters:ordered,localClock,efficiency,finish:localClock(finish)};
+         const notices=[mode+' · Integration '+duration(plan.seconds)];
+         if(plan.adjusted)notices.push('Ratios adjusted for darkness');
+         if(plan.overrun)notices.push('Overrun '+duration(plan.overrun/efficiency)+' (amber underline)');
+         if(session.clipped)notices.push('Range trimmed to usable windows');
+         updateChart(notices.join(' · '));return;
+      }
       const integration=filters.map((f,i)=>{
          const count=plan.totals[ordered.indexOf(f)],seconds=count*f.seconds;
          active[i].frames.text=String(count);active[i].time.text=duration(seconds);
@@ -4333,6 +4408,8 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    const note='Times are local to the selected site · Fixed UTC offset: check daylight saving time · Custom horizon applies when enabled · Weather/refraction are not modeled.';
    let planText='',targetText='',lastMessage='';
    const showMessage=(detail=targetText)=>{
+      if(detail===targetText&&this.view?.currentItem===2&&this.plotResult&&this.sequence?.plotNotice)
+         detail=this.sequence.plotNotice+' · '+detail;
       const text=[detail,planText,note].filter(Boolean).join('\n');
       if(text!==lastMessage){this.message.text=ABL.html(text);this.message.home();lastMessage=text;}
    };
@@ -4425,7 +4502,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    addRow(this.rankGroup,'Then by:',rankWidth,this.thenBy);
    addRow(this.rankGroup,'Results:',rankWidth,this.exportScope);
    addRow(this.actionsGroup,'',0,this.exportButton,this.planListButton);
-   this.view=new ComboBox(this.actionsGroup);this.view.addItem('Altitude plot');this.view.addItem('Imaging sequence');
+   this.view=new ComboBox(this.actionsGroup);this.view.addItem('Altitude plot');this.view.addItem('Imaging sequence');this.view.addItem('Altitude + filters');
    addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view);
    addRow(this.actionsGroup,'',0,this.stopButton,this.retryButton);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
@@ -4442,14 +4519,15 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.view.onItemSelected=()=>{
       const sequence=this.view.currentItem===1;
       this.graph.visible=!sequence;this.sequence.visible=sequence;
-      if(sequence)this.sequence.showTarget();
+      if(this.view.currentItem!==0)this.sequence.showTarget();
+      showMessage();this.graph.update();
    };
    this.tree.onCurrentNodeUpdated=node=>{if(!this.building){this.selectedId=node?.result?.record.id||'';this.updatePlot();}};
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
    this.refreshInput=()=>{this.refreshSites();this.setRecords((manager.nodes||[]).map(n=>n.record),manager.selected?.()?.id||'');this.updateExport();};
    this.clearResults=()=>{
       this.night=null;this.results=[];this.plotResult=null;this.completedKey='';
-      if(this.view.currentItem===1)this.sequence.refresh();
+      if(this.view.currentItem!==0)this.sequence.showTarget();
       this.building=true;try{this.tree.clear();this.nodes=[];this.tree.enabled=true;}finally{this.building=false;}
       this.graph.update();this.updateExport();
    };
@@ -4602,7 +4680,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const previous=this.plotResult;
       if(!row||row.missing||!this.night)this.plotResult=null;
       else if(this.plotResult?.record!==row.record)this.plotResult=ablPlanningTarget(this.night,row.record);
-      if(this.view.currentItem===1&&this.plotResult!==previous)this.sequence.showTarget();
+      if(this.view.currentItem!==0&&this.plotResult!==previous)this.sequence.showTarget();
       targetText=row?row.missing?'Enter coordinates in Edit object to plan this target.':row.windows.length?'Usable (local): '+row.windows.map(w=>ablPlanningRange(w,this.night.period,true)).join(' · '):row.status+'. Try another night or adjust the observing limits.':'Select a planning row to inspect its altitude curve.';
       if(row)targetText=ablTargetMoonLimitText(row)+' · '+targetText;
       else if(!this.pendingRedraw&&this.night&&manager.previewPreferences.planningUsableOnly&&!this.nodes.length){
@@ -4613,10 +4691,11 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    };
    const minAltitudeShown=-30,maxAltitudeShown=90;
    this.plotFrame=()=>{
-      const scale=v=>this.logicalPixelsToPhysical(v),left=scale(48),top=scale(44);
+      const filters=this.view.currentItem===2;
+      const scale=v=>this.logicalPixelsToPhysical(v),left=scale(48),top=scale(filters?63:44);
       const width=Math.max(1,this.graph.width-left-scale(16)),height=this.graph.height-top-scale(50);
       const range=ablPlanningPlotRange(this.night,manager.planningPreferences),duration=range.end-range.start;
-      return {left,top,width,height,range,x:t=>left+(t-range.start)/duration*width,
+      return {left,top,width,height,range,filters,x:t=>left+(t-range.start)/duration*width,
          y:alt=>top+(maxAltitudeShown-alt)/(maxAltitudeShown-minAltitudeShown)*height,
          timeAt:px=>range.start+Math.max(0,Math.min(1,(px-left)/width))*duration};
    };
@@ -4628,6 +4707,14 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       let status='Outside darkness';
       if(night.darkIntervals.some(containsTime))
          status=this.plotResult.windows.some(containsTime)?'Dark · target usable':'Dark · target unusable';
+      if(this.view.currentItem===2){
+         const schedule=this.sequence.plotSchedule,b=ablFilterBlockAt(schedule,time);
+         if(b){
+            const clock=t=>ablSequenceLocal(t,night.period)[1];
+            status=b.filter.name+' · '+b.frames+' × '+b.filter.seconds+' s · '+clock(b.start)+'–'+clock(b.end)+
+               (time>=schedule.finish?' · Overrun':'');
+         }else if(this.plotResult.windows.some(containsTime))status='Usable · unscheduled';
+      }
       let detail=ablPlanningDateTime(time,night.period)+' local · '+status+' · Target '+degrees(curve.altitudes)+' · Moon '+degrees(night.moonAltitudes)+' · Sun '+degrees(night.sunAltitudes)+' · Moon separation '+degrees(curve.separations);
       if(night.preferences.horizonEnabled){
          const index=(time-night.period.start)/night.step,i=Math.floor(index),a=curve.azimuths[i],b=curve.azimuths[i+1]??a;
@@ -4644,6 +4731,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          const night=this.night,r=this.plotResult,plot=this.plotFrame();
          const {left,top,width,height,range,x,y}=plot,scale=v=>this.logicalPixelsToPhysical(v);
          ablDrawPlanningBands(g,plot,night.darkIntervals,r.windows,scale);
+         if(plot.filters)ablDrawFilterBands(g,plot,this.sequence.plotSchedule,scale);
          for(let altitude=minAltitudeShown;altitude<=maxAltitudeShown;altitude+=30){g.pen=new Pen(0xff405063);g.drawLine(left,y(altitude),left+width,y(altitude));g.pen=new Pen(0xffaebaca);g.drawText(this.logicalPixelsToPhysical(4),y(altitude)+4,altitude+'°');}
          ablDrawPlanningTimeAxis(g,night.period,plot,scale,range);
          g.pen=new Pen(0xff83b58d);for(let px=left;px<left+width;px+=12)g.drawLine(px,y(night.preferences.minAltitude),Math.min(left+width,px+6),y(night.preferences.minAltitude));
@@ -4663,15 +4751,20 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
             }
          };
          if(night.preferences.horizonEnabled)drawCurve(r.curve.horizonTimes,r.curve.horizonLimits,0xffe6a861);
-         drawCurve(night.times,night.sunAltitudes,0xffa7876b);
+         const sunColor=plot.filters?0xffe5b197:0xffa7876b;
+         drawCurve(night.times,night.sunAltitudes,sunColor);
          drawCurve(night.times,night.moonAltitudes,0xffe8c465);
          drawCurve(night.times,r.curve.altitudes,0xff72c8ff);
          g.popState();
          const captions=night.preferences.horizonEnabled?[['Horizon/min',0xffe6a861]]:[];
-         captions.push(['Target',0xff72c8ff],['Moon',0xffe8c465],['Sun',0xffa7876b],
+         captions.push(['Target',0xff72c8ff],['Moon',0xffe8c465],['Sun',sunColor],
             ['Darkness (Sun ≤ '+night.preferences.sunAltitude+'°)',0xffb2c5e1,ABL_NIGHT_SHADING.darkness],
             ['Unusable',0xffe2a8b9,ABL_NIGHT_SHADING.unusable],
-            ['Usable',0xff8ed4a2,ABL_NIGHT_SHADING.usable]);
+            plot.filters?['Unscheduled',0xffcbd3dc,ABL_NIGHT_SHADING.idle]:['Usable',0xff8ed4a2,ABL_NIGHT_SHADING.usable]);
+         if(plot.filters)for(const f of this.sequence.plotSchedule?.filters||[]){
+            const [shade,accent]=ABL_FILTER_SHADE[f.name];
+            captions.push([f.name,accent,shade]);
+         }
          const baseline=scale(20);
          let px=left;
          for(const [caption,color,fill] of captions){
@@ -4681,7 +4774,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
                px+=scale(17);
             }
             g.pen=new Pen(color);g.drawText(px,baseline,caption);
-            px+=this.font.width(caption)+scale(16);
+            px+=this.font.width(caption)+scale(plot.filters?10:16);
          }
       }finally{g.end();}
    };
@@ -5081,7 +5174,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.dssTab.sizer.add(this.dssGroup);this.dssTab.sizer.add(this.coverageHint);this.dssTab.sizer.addStretch();
    let months=new HorizontalSizer;months.add(this.monthsButton);months.addStretch();this.monthsGroup.sizer.add(months);this.generalTab.sizer.add(this.startupGroup);this.generalTab.sizer.add(this.monthsGroup);this.generalTab.sizer.addStretch();
    this.observingTab.sizer.add(usableSettings);this.observingTab.sizer.add(sites);this.observingTab.sizer.add(siteSettings);this.observingTab.sizer.add(this.plotRangeGroup);this.observingTab.sizer.add(this.horizonGroup);this.observingTab.sizer.add(this.observingHint);this.observingTab.sizer.addStretch();
-   this.tabs.currentPageIndex=manager.tabs.currentPageIndex===3?(manager.planningPage.view.currentItem===1?4:3):manager.tabs.currentPageIndex===2?1:0;
+   this.tabs.currentPageIndex=manager.tabs.currentPageIndex===3?(manager.planningPage.view.currentItem!==0?4:3):manager.tabs.currentPageIndex===2?1:0;
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=10;this.sizer.add(this.tabs);this.sizer.add(buttons);this.adjustToContents();
 }}
 
@@ -5564,6 +5657,8 @@ class ABLListImportDialog extends Dialog { constructor(parent,source,path){
 
 class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    super();
+   // Let PixInsight handle the native title-bar + in contained mode.
+   this.userMaximizable=true;
    // The manager has no implicit action for Return. Otherwise PixInsight
    // promotes the first button (New list) when an edit control has focus.
    this.autoDefaultButton=false;
@@ -5886,13 +5981,14 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
          ABL.config(this.doc).constellationMonths=ABL.copy(value.constellationMonths);this.changed();this.refreshTree();
       }
       p.syncChartPreset();this.updateFinderActions();this.planningPage.refreshInput();
-      if(imagingChanged&&this.planningPage.view.currentItem===1)this.planningPage.sequence.refresh();
+      if(imagingChanged&&this.planningPage.view.currentItem!==0)this.planningPage.sequence.refresh();
    };
    this.openConfiguration=tab=>{
       this.finderPage.updateFields();this.dssPage.updateFields();let d=new ABLConfigurationDialog(this);if(tab!==undefined)d.tabs.currentPageIndex=tab;
       if(this.executeDialog(d))this.applyConfiguration(d.values());
    };
    this.configurationButton=ablTool(this,':/icons/gear.png','Configure charts, observing sites and limits, imaging plans, startup and constellation months.',()=>this.safe(()=>this.openConfiguration()));
+
    this.activePreview=()=>this.tabs.currentPageIndex===1?this.finderPage:this.tabs.currentPageIndex===2?this.dssPage:null;
    this.updateImageAction=()=>{let p=this.activePreview();this.openImageButton.enabled=!!p&&!!p.bitmap&&!!p.loadedPath&&!p.disposed;this.openImageButton.toolTip='Open as image: '+(p?(p.sky?'Finder chart':'DSS survey image')+' in a native PixInsight image window.':'select the Finder chart or DSS survey image tab first.');if(this.exportChartButton)this.exportChartButton.enabled=!!p&&p.sky&&!!p.vectorChart&&p.previewState==='ready'&&!p.rendering&&!p.disposed;};
    this.openImageButton=ablTool(this,':/icons/window-export.png','Open as image: select a preview tab.',()=>this.safe(()=>{
@@ -5927,7 +6023,9 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.listsGroup=ablGroup(this.collectionSection,'Lists');this.listsGroup.sizer.add(lists);this.listsGroup.sizer.add(listActions);this.listsGroup.sizer.addStretch();
    this.collectionSection.sizer=new HorizontalSizer;this.collectionSection.sizer.spacing=8;this.collectionSection.sizer.add(this.collectionGroup);this.collectionSection.sizer.add(this.listsGroup);this.collectionSection.sizer.addStretch();
    this.objectsGroup=ablGroup(this.tablePage,'Objects');this.objectsGroup.sizer.add(this.tree,100);this.objectsGroup.sizer.add(this.searchNotice);this.objectsGroup.sizer.add(objects);this.objectsGroup.sizer.add(selectedObjects);
-   let footer=new HorizontalSizer;footer.spacing=8;footer.add(this.instanceButton);footer.add(this.summary,100);footer.add(this.allDetailsButton);footer.add(this.exportChartButton);footer.add(this.openImageButton);footer.add(this.configurationButton);footer.add(this.closeButton);footer.add(this.helpButton);
+   let footer=new HorizontalSizer;footer.spacing=8;footer.add(this.instanceButton);footer.add(this.summary,100);
+   footer.add(this.allDetailsButton);footer.add(this.exportChartButton);footer.add(this.openImageButton);
+   footer.add(this.configurationButton);footer.add(this.closeButton);footer.add(this.helpButton);
    this.tablePage.sizer=new VerticalSizer;this.tablePage.sizer.margin=8;this.tablePage.sizer.spacing=8;this.tablePage.sizer.add(this.filterBar);this.tablePage.sizer.add(this.filterSection);this.tablePage.sizer.add(this.objectsGroup,100);this.tablePage.sizer.add(this.detailsBar);this.tablePage.sizer.add(this.details);
    this.finderPage=new ABLChartPage(this.tabs,this,true);this.dssPage=new ABLChartPage(this.tabs,this,false);
    this.planningPage=new ABLPlanningPage(this.tabs,this);
