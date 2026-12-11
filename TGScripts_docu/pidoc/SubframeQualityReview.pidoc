@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.83.0.}
+\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.83.1.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -12,7 +12,7 @@ The script supports monochrome images and registered, debayered OSC images from 
 }
 
 \section{Start and complete a review}{
-With TGScripts installed through the standard PixInsight script installation, choose Script > TG Scripts > Subframe Quality Review. The script requires PixInsight 1.9.6 or later with the ImageAnalysis process installed. Use the documentation button at the lower right to reopen this guide.
+With TGScripts installed through the standard PixInsight script installation, choose Script > TG Scripts > Subframe Quality Review. The script requires PixInsight 1.9.6 build 1723 or later with ImageAnalysis and the standard PJSR astrometry libraries. Use the documentation button at the lower right to reopen this guide.
 
 In contained windowing mode, click the + button in the title bar to fill the PixInsight workspace. Click it again to restore the previous window size and position.
 
@@ -784,6 +784,8 @@ When Gaia calibration needs to recover a frame's sky coordinates, PixInsight's I
 The reviewed master light is saved in the WBPP master folder. Confirmed repaired XISF files and their JSON records are saved under SQR-trail-masks in the WBPP output folder. During saving, a private copy of the source is opened from the system temporary directory and removed afterwards. A private folder under the system temporary directory holds the integration settings, masked inputs and any adjusted weights file until integration finishes. Separate SQR-recovery- folders under the system temporary directory hold calibration settings, aligned and masked copies, measurement crops and local normalization data until the file list is replaced or the script closes. Confirmed moves place rejected original images in the selected rejection folder and write SQR-moves JSON journals there. Undo restores originals to their recorded source paths and writes SQR-undo JSON journals in the rejection folder.
 
 Analysis uses local images, acquisition logs, and configured local Gaia data. The script makes no network connections.
+
+This product is based on software from the PixInsight project, developed by Pleiades Astrophoto and its contributors (\xref{https://pixinsight.com/}{https://pixinsight.com/}).
 }
 
 \make

@@ -3,10 +3,10 @@
 #ifndef ABL_LIBRARY
 #feature-id AstroBucketList : TG Scripts > Astro Bucket List
 #feature-info Maintain astronomical imaging bucket lists with saved views; exchange Stellarium SOL files, look up local catalog and SIMBAD objects, navigate interactive finder charts, save chart presets, export SVG/PDF charts, view DSS images, plan observing windows with local ephemerides, saved sites and custom horizons, export CSV/PDF plans, and retain imaging status.
-CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
+CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.49.3 — PixInsight 1.9.6 build 1719+, PJSR V8.
+/* Astro Bucket List 0.49.4 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1718 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.49.3. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.49.4. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.49.3 — portable data model and astronomy functions.
+/* Astro Bucket List 0.49.4 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.49.3', EXT = '_astroBucketList';
+   const VERSION = '0.49.4', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1857,7 +1857,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.49.3 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.49.4 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1865,16 +1865,16 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.49.3"
+#define VERSION "0.49.4"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
 #include <pjsr/astrometry/ObjectNameIndex.js>
+#include <pjsr/utility/ScriptErrors.js>
+#include <pjsr/astrometry/Entity.js>
 // These src/scripts engines are internal components covered by this script's
 // signature. Revalidate compatibility after PixInsight updates and re-sign
 // AstroBucketList whenever any of these included components changes.
-#include <pjsr/utility/ScriptErrors.js>
-#include <../src/scripts/AnnotateImage/Entity.js>
 #include <../src/scripts/AnnotateImage/GraphicProperties.js>
 #include <../src/scripts/AnnotateImage/Layer.js>
 #include <../src/scripts/AnnotateImage/AnnotationEngine.js>
@@ -1883,6 +1883,7 @@ var ABL = (function () {
 #include <../src/scripts/SkyChartGenerator/ChartStarNames.js>
 #include <../src/scripts/SkyChartGenerator/ChartEngine.js>
 #include <../src/scripts/SkyChartGenerator/ChartLayers.js>
+#include <../src/scripts/SkyChartGenerator/ChartLabels.js>
 #undef RELEASE_YEAR
 #undef VERSION
 #undef TITLE
@@ -2441,7 +2442,7 @@ function ablExportChart(chart,path){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.49.3';
+const ABL_VERSION='0.49.4';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];

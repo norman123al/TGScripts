@@ -3,44 +3,38 @@
 // ImageView imports AstrometricMetadata, whose constructor needs this module
 // name. Define library constants before the FIRST include, including ImageView.
 // A test that includes this script can hide an incorrect standalone load order.
-// VERSION belongs to each imported library; do not inherit or leak it.
-#ifdef VERSION
-#undef VERSION
-#endif
-#ifgteq __PI_BUILD__ 1719
-#define VERSION "3.0.0"
-#define SETTINGS_VERSION 3
-#else
-#define VERSION "2.2.0"
-#define SETTINGS_VERSION 2
-#endif
 #define SETTINGS_MODULE "SQRPhotometry"
-#define SOLVER_SETTINGS_MODULE "SQRPhotometrySolver"
+#define TITLE "Subframe Quality Review"
 #include <pjsr/controls/ImageView.js>
 #include <pjsr/KeyCodes.jsh>
 #include <pjsr/ImageOp.jsh>
 #include <pjsr/controls/DateTimeEditor.js>
 #ifndef SQR_NO_PHOTOMETRY
+#include <pjsr/astrometry/ImageSolverEngine.js>
+#include <pjsr/utility/ScriptErrors.js>
+#include <pjsr/photometry/XPHOT.js>
+// ImageSolver supplies its own version. Only AperturePhotometry needs these
+// version constants, matching the engine shipped with build 1723.
+#ifdef VERSION
+#undef VERSION
+#endif
+#define VERSION "3.3.0"
+#define SETTINGS_VERSION 5
 // These src/scripts engines are internal components covered by this script's
 // signature. Revalidate compatibility after PixInsight updates and re-sign
 // SubframeQualityReview whenever any of these included components changes.
 #include <../src/scripts/AperturePhotometry/AperturePhotometryConfig.js>
 #include <../src/scripts/AperturePhotometry/AperturePhotometryEngine.js>
+#undef SETTINGS_VERSION
 #undef VERSION
-#ifgteq __PI_BUILD__ 1719
-#define VERSION "6.6.1"
-#else
-#define VERSION "6.5.0"
 #endif
-#include <../src/scripts/ImageSolver/ImageSolverEngine.js>
-#endif
-#undef VERSION
+#undef TITLE
 #ifndef SQR_LIBRARY
 #feature-id SubframeQualityReview : TG Scripts > Subframe Quality Review
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.83.0 -- PixInsight 1.9.6+, V8.
+/* Subframe Quality Review 0.83.1 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -64,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.83.0';
+const SQR_VERSION='0.83.1';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -7987,7 +7981,7 @@ function sqrLoadInstanceOptions(){
 // Run globally with optional saved settings. SQR_LIBRARY suppresses this entry
 // point so validation harnesses can exercise the engine without opening the UI.
 function sqrMain(){
-   CoreApplication.ensureMinimumVersion(1,9,6);
+   CoreApplication.ensureMinimumVersion(1,9,6,0,1723);
    if(typeof ImageAnalysis==='undefined')throw new Error('The ImageAnalysis process is required. Check your PixInsight installation.');
    if(Parameters.isViewTarget)throw new Error('Run this file-based review script globally.');
    let dialog=new SQRDialog(sqrLoadInstanceOptions());console.hide();try{dialog.execute();}finally{dialog.clearFrames();dialog.masterBlink.clearPair();dialog.recoveryPage.release();}
