@@ -73,7 +73,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | Protect or remove diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.81.2 | Ranks WBPP lights, tests SNR-limited rejection, repairs trails, and compares reviewed masters by blink and object SNR. | 2026&#8209;12&#8209;06 |
+| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.83.0 | Ranks WBPP lights, tests SNR-limited rejection, masks trails and border obstructions, and compares reviewed masters by blink and object SNR. | 2026&#8209;12&#8209;06 |
 | Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
 Versions follow the declarations in the repository source.
@@ -355,7 +355,7 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Subframe Quality Review
 
-**Version:** 0.81.2 · **Last update:** 2026-12-06
+**Version:** 0.83.0 · **Last update:** 2026-12-06
 
 Choose which light frames to keep after a WeightedBatchPreprocessing (WBPP) run. The **WBPP report** lists automatic exclusions and their reasons, including lights dropped before registration.
 
@@ -363,6 +363,7 @@ Choose which light frames to keep after a WeightedBatchPreprocessing (WBPP) run.
 - **Inspect field and corners** with adaptive measurements, blink comparisons and adjustable 2 × 2 corner mosaics. Optional preview gradient removal and trail flags help reveal defects.
 - **Assess sky conditions** with sky brightness, transparency and cloud-extinction indicators. Use recorded site coordinates or saved observing-site profiles.
 - **Test how many frames to keep** with trial stacks, an SNR target, a minimum count and a drawn object ROI. Apply rejection recommendations and move or restore rejected originals.
+- **Recover border-obstructed lights** before measurement. Browse rejected originals, blink aligned copies, and approve masks. Recovered KPIs appear in magenta and stay out of group statistics and rankings.
 - **Repair trails and compare masters:** mask detected or manually traced trails in separate copies. After WBPP import, integrate retained lights with PixInsight's ImageIntegration using the saved WBPP settings. Blink reviewed masters against the original and compare their object SNR in a sortable version table.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/SubframeQualityReview.js) · [User guide](TGScripts_repository/doc/scripts/SubframeQualityReview/SubframeQualityReview.html)
