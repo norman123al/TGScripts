@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.83.1." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.84.0." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.83.1. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.84.0. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -132,8 +132,11 @@
    <h3 class="pidoc_sectionTitle">5&emsp;Rejected originals</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Rejected_originals', this );">[hide]</p>
    <div id="Rejected_originals">
-<p>After importing WBPP, choose the <em>Rejected originals</em> folder and a filter group. Before measuring, open the <em>Rejected originals</em> tab. The list shows matching raw lights set aside before WBPP. Use the arrows to browse or choose <em>Browse originals</em> and press Play. Set the interval in seconds. Step pauses playback and advances once.</p>
-<p>Click <em>Prepare recovery</em> on a promising light. The script calibrates and aligns a copy, compares it with the WBPP master, and proposes a border mask. Red marks the exclusion, including padding and missing border coverage. Toggle <em>Show mask</em> to inspect the boundary. Choose <em>Blink WBPP master</em> or, once ordinary lights have scores, <em>Blink best subframe</em>. Play or Step alternates the aligned light with the reference.</p>
+<p>After importing WBPP, choose the <em>Rejected originals</em> folder and a filter group. Before measuring, open the <em>Rejected originals</em> tab. The list shows matching raw lights set aside before WBPP. Use the blue arrows to browse the originals or select a file from the list.</p>
+<p>You can blink a light before or after preparing it. The raw preview has its own display stretch and may shift or rotate relative to the reference. Choose <em>Blink WBPP master</em> or <em>Blink best subframe</em>. Play alternates the images at the selected interval. Step pauses playback and switches images once. Switching between available references keeps playback running at the selected interval. Selecting another original stops playback.</p>
+<p>Blink uses the highest-ranked retained light in the selected group for the active Score mode. Changing the table sort or filter does not change the reference. If no retained light has a rank in that mode, Blink uses the highest available Score. Before scores are available, the script uses the highest WBPP integration weight or, if weights are missing, the largest PSF count. If neither is available, the first retained light is labeled <em>Unranked subframe</em>. The caption identifies the reference. This preview choice does not affect scores or recovery.</p>
+<p>Click <em>Prepare recovery</em> on a promising light. The script calibrates and aligns a copy, compares it with the WBPP master, and proposes a border mask. Red marks the exclusion, including padding and missing border coverage. Toggle <em>Show mask</em> to inspect the boundary. Blinking now uses the calibrated, aligned copy.</p>
+<p>Click <em>Undo preparation</em> to return to the raw preview. This discards the selected light's temporary copies, mask and measurements. If you had added it to Review, the script also removes it from Review and future integrations. The original, other prepared lights and existing masters stay unchanged. You can prepare the light again.</p>
 <p>Choose <em>Add to Review</em> only when the mask covers the entire obstruction. Clear the checkbox to withdraw approval. Thin wires, faint shadows and changing star halos can be hard to distinguish. The mask must reach the border, avoid the yellow rectangle spanning the middle half of both dimensions, and cover at most 30</p>
 <p>Click the field or corner measurement button. Each approved light appears as <em>Recovered</em> in Review. Sky brightness uses positive unmasked pixels in each region. Stellar measurements use the largest clear rectangle inside each region. Hover over the Review flag for the field size. Star counts may be lower, and heavily masked corners may have no usable measurement. Transparency compares the same clear rectangle with the ordinary reference. Cloud extinction is estimated only when the ordinary frames establish an atmospheric baseline and the light has a known airmass.</p>
 <p>Recovered measurements appear in magenta on both plot tabs. They have no score or ranks and do not affect the mean, Pearson correlation, reference selection, group grading or rejection recommendations. A Reject mark on a recovered row excludes the copy from integration and leaves the original in place.</p>
@@ -754,7 +757,7 @@
 
 <p>All manual Score components have columns: PSF weight, FWHM, Stars, Field eccentricity, Corner quality, Below-mean Quality, Guiding quality, and the selected Sky KPI. Sky brightness, Transparency and Sky quality all remain visible; their tooltips identify which one is selected for scoring. In correlation mode, columns for qualifying individual corner FWHM and eccentricity indicators appear at the right of the table; scroll horizontally to view them. Their tooltips report correlation and sample count. Missing measurements remain marked as unavailable. The quality-column tooltips explain their meaning and current inclusion in Score.</p>
 <p>Main issue identifies a scoring contribution, not a diagnosis. For example, elongated stars may be associated with guiding, wind, or optical effects; inspect the image to decide whether to reject it. Hover over the score, issue, or quality columns for contribution details and missing-data information.</p>
-<p>R1, R2, R3 and R4 rank subframes only. Their values remain group ranks when the table is filtered; they are not renumbered as visible row positions. Equal scores are resolved consistently by filename. The unscored master stays last when sorting by Score or any rank, in either direction.</p>
+<p>R1, R2, R3 and R4 rank subframes only. Their values remain group ranks when the table is filtered; they are not renumbered as visible row positions. For an exact Score tie, the registered file path that sorts last receives the higher rank. Sorting Score from highest to lowest puts that light first. The unscored master stays last when sorting by Score or any rank, in either direction.</p>
 <p>Use Sort by in the Sort and filter area. Score, field-width, corner-quality, sky-background, and Below-mean Quality sorts show the poorest values first; PSF signal weight and star count show the smallest values first. R1, R2, R3 and R4 show rank 1 first. The button beside the selector shows Ascending or Descending. Click it to toggle the direction. Choosing another criterion restores that criterion's default direction. The selected criterion and direction are saved in process instances. Below-mean Quality keeps complete comparisons first, with Score resolving percentage ties in the chosen direction; incomplete comparisons follow in both directions.</p>
 <p>Acquisition time starts with the earliest full date and time. Toggle to Descending for latest first. In both directions, dated subframes come first, undated subframes follow, and the master is last. Filename sequence numbers do not participate in this ordering. Sorting preserves the selected image and manual rejection choices. The quality plots retain their own order.</p>
 <p>Choose Guide minimum, Guide maximum, or Guide average to sort by the corresponding guiding column. These start with the largest error first; use the direction button to put the smallest error first. Values are sorted numerically in arcseconds, including partial measurements marked with an asterisk. Unavailable values follow measured values in both directions, and the master is last. The choice and direction are saved in process instances and also determine the sequence for Rotate subframes (Review order).</p>
@@ -770,7 +773,7 @@
    <h3 class="pidoc_sectionTitle">20&emsp;Blink frame and reference</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Blink_frame_and_reference', this );">[hide]</p>
    <div id="Blink_frame_and_reference">
-<p>Blink mode defaults to Best scoring subframe. This chooses the highest-scoring eligible measured subframe in the group that has not been rejected or moved. Filter master uses the automatically matched linear integration. The master association is retained for each filter group.</p>
+<p>Blink mode defaults to Best scoring subframe. This uses the highest-ranked retained light in the group for the active Score mode. It skips rejected, moved and recovered lights. If none of the retained lights has a rank in that mode, Blink uses the highest available Score. Filter master uses the automatically matched linear integration. The master association is retained for each filter group.</p>
 <p>The region selector offers the field, center, and four corners. The preview can display these regions even when optional numerical corner measurements have not been run. Display stretch and brightness alignment affect the preview only. A common reference-derived stretch helps comparison, and brightness alignment reduces global background and contrast differences.</p>
 <p>Choose Corner mosaic / master or Corner mosaic / best subframe to blink all four corners together against the same areas of the reference. Each tile keeps its original orientation. Top left and Top right form the upper row, and Bottom left and Bottom right form the lower row.</p>
 <p>Set <em>Mosaic corner (%)</em> on the Blink frame tab to choose how much of each corner to show. The default is 10% of both the width and the height of the common usable field after the edge guard. Choose a smaller value for a closer view of corner stars, or a larger value for more surrounding field. The range is 1 to 50%. Changing the size refits the mosaic. Both frames use the same crop and zoom. This display setting is saved in process instances and is independent of the corner size used for quality measurements. The mosaic requires field measurements only.</p>
@@ -1402,7 +1405,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-11 21:36:19 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-11 23:02:22 UTC</p>
 </div>
 <br/>
 <br/>
