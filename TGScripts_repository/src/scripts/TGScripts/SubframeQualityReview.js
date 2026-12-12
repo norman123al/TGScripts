@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.84.2 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.84.3 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.84.2';
+const SQR_VERSION='0.84.3';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2562,15 +2562,21 @@ function sqrRecoveryStart(m){
 // unavailable, use both together to guard against ambiguous copies.
 function sqrRecoveryIndex(){
    const paths=new Set,starts=new Set,datedNames=new Set,untimed=new Set;
-   const datedName=m=>String(m.date||'').slice(0,10)+'|'+sqrSourceStem(m.path);
+   // The UTC start can come from an XISF property or the paired WBPP file
+   // even when this file has no DATE-OBS keyword.
+   const datedName=(m,time)=>{
+      const day=time===null?String(m.date||'').trim().slice(0,10):new Date(time).toISOString().slice(0,10);
+      return day?day+'|'+sqrSourceStem(m.path):null;
+   };
    return {
       paths,
       add(m,time=sqrRecoveryStart(m)){
          if(!m?.path)return;
          paths.add(sqrKey(m.path));
          if(time!==null)starts.add(time);
-         if(m.date){
-            const name=datedName(m);datedNames.add(name);
+         const name=datedName(m,time);
+         if(name!==null){
+            datedNames.add(name);
             if(time===null)untimed.add(name);
          }
       },
@@ -2578,7 +2584,8 @@ function sqrRecoveryIndex(){
          if(paths.has(sqrKey(m.path)))return true;
          const time=sqrRecoveryStart(m);
          if(time!==null&&starts.has(time))return true;
-         return !!m.date&&(time===null?datedNames:untimed).has(datedName(m));
+         const name=datedName(m,time);
+         return name!==null&&(time===null?datedNames:untimed).has(name);
       }
    };
 }

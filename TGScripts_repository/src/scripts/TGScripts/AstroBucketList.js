@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.57.1 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.57.2 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.57.1. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.57.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.57.1 — portable data model and astronomy functions.
+/* Astro Bucket List 0.57.2 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.57.1', EXT = '_astroBucketList';
+   const VERSION = '0.57.2', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1864,7 +1864,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.57.1 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.57.2 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1872,7 +1872,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.57.1"
+#define VERSION "0.57.2"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2729,7 +2729,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.57.1';
+const ABL_VERSION='0.57.2';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -4275,9 +4275,12 @@ function ablSessionSchedule(session,night,filters,overhead,optimize,cut,flips=[]
    const windows=open.map(([a,b])=>[scaled(a),scaled(b)]).filter(([a,b])=>a<b);
    const sessionEnd=session.windows.length?session.windows[session.windows.length-1][1]:origin;
    const finish=scaled(sessionEnd);
-   // A complete last round can reach a flip at or beyond the usable end.
-   const later=!cut&&open.length&&flips.find(([start])=>start>=open[open.length-1][1]);
-   const tail=later?[scaled(later[0]),scaled(later[1])]:null;
+   // Both schedulers may extend only the original final window. If a flip
+   // covers that window entirely, the previous window still ends at its
+   // visibility limit, even when transit occurs later in the gap.
+   const later=!cut&&open.length&&flips.find(([,end])=>end>=sessionEnd);
+   const lastOpenEnd=open[open.length-1]?.[1];
+   const tail=later?{stop:scaled(lastOpenEnd===sessionEnd?later[0]:lastOpenEnd),resume:scaled(later[1])}:null;
    let plan=ablImagingSequence(windows,filters,tail);
    if(cut)plan=ablCutSequence(plan,filters,windows);
    if(optimize&&windows.length){
@@ -4286,12 +4289,11 @@ function ablSessionSchedule(session,night,filters,overhead,optimize,cut,flips=[]
    }
    if(tail&&plan.blocks.length){
       const end=plan.blocks[plan.blocks.length-1].end;
-      // Extend a pause spanning the window end into one continuous band.
-      // The portion past the window does not consume any in-window budget.
-      if(end>tail[1]&&later[1]>sessionEnd){
-         const last=pauses[pauses.length-1];
-         if(last&&last[1]===sessionEnd)last[1]=later[1];
-         else pauses.push([Math.max(later[0],sessionEnd),later[1]]);
+      // Show the actual flip once if imaging resumes after it. Only its
+      // in-window intersections counted toward the operations budget.
+      if(end>tail.resume){
+         while(pauses.length&&pauses[pauses.length-1][0]>=later[0])pauses.pop();
+         pauses.push([later[0],later[1]]);
       }
       plan.overrun=Math.max(0,(end-finish)/1000);
    }
@@ -4318,8 +4320,8 @@ function ablImagingSequence(windows,filters,tail=null){
    const roundSeconds=filters.reduce((sum,f)=>sum+f.frames*f.seconds,0);
    const finish=windows.length?windows[windows.length-1][1]:0;
    if(tail&&windows.length){
-      windows[windows.length-1]=[windows[windows.length-1][0],tail[0]];
-      windows.push([tail[1],Infinity]);
+      windows[windows.length-1]=[windows[windows.length-1][0],tail.stop];
+      windows.push([tail.resume,Infinity]);
    }
    const blocks=[],last=windows.length-1;
    let index=0,time=windows[0]?.[0],rounds=0,unused=0;
@@ -4371,11 +4373,11 @@ function ablOptimizeSequence(night,result,filters,base,scaled=t=>t,tail=null){
    // Full rounds may extend past the last window, but never assume
    // darkness outside the sampled night or beyond astronomical dawn.
    const requested=finish+base.overrun*1000;
-   if(base.overrun&&(narrow||tail&&requested>tail[0])){
+   if(base.overrun&&(narrow||tail&&requested>tail.stop)){
       const end=narrow?Math.min(requested,scaled(night.times[night.times.length-1])):requested;
       const last=windows.length-1;
-      windows[last]=[windows[last][0],tail?Math.min(end,tail[0]):end];
-      if(tail&&tail[1]<end)windows.push([tail[1],end]);
+      windows[last]=[windows[last][0],tail?Math.min(end,tail.stop):end];
+      if(tail&&tail.resume<end)windows.push([tail.resume,end]);
    }
    const last=windows.length-1;
    const exposure=filters.map(f=>1000*f.seconds),left=base.totals.slice(),blocks=[];

@@ -61,7 +61,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | --- | --- | --- | --- | --- |
 | Inspect image quality | [TG Field Mosaic](#tg-field-mosaic) | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
 | Compare corners | [TG Corner Mosaic](#tg-corner-mosaic) | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
-| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.57.1 | Manages Stellarium targets and imaging records, displays finder charts and DSS previews, and schedules observing windows and filter sequences. | 2026&#8209;12&#8209;12 |
+| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.57.2 | Manages Stellarium targets and imaging records, displays finder charts and DSS previews, and schedules observing windows and filter sequences. | 2026&#8209;12&#8209;12 |
 | Reduce stars | [BBStarReduction](#bbstarreduction) | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | Select colors | [TG Hue Range Mask](#tg-hue-range-mask) | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | 2026&#8209;11&#8209;10 |
 | Isolate emission | [CSTG](#cstg) | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
@@ -73,7 +73,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | Protect or remove diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.84.2 | Ranks WBPP lights, tests SNR-limited rejection, masks trails and border obstructions, and compares reviewed masters by blink and object SNR. | 2026&#8209;12&#8209;12 |
+| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.84.3 | Ranks WBPP lights, tests SNR-limited rejection, masks trails and border obstructions, and compares reviewed masters by blink and object SNR. | 2026&#8209;12&#8209;12 |
 | Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
 Versions follow the declarations in the repository source.
@@ -116,7 +116,7 @@ Combines the **four image corners and an optional center crop** into one inspect
 
 ### Astro Bucket List
 
-**Version:** 0.57.1 · **Last update:** 2026-12-12
+**Version:** 0.57.2 · **Last update:** 2026-12-12
 
 Organize imaging targets, explore the sky, and plan **when and what to image**.
 
@@ -356,7 +356,7 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Subframe Quality Review
 
-**Version:** 0.84.2 · **Last update:** 2026-12-12
+**Version:** 0.84.3 · **Last update:** 2026-12-12
 
 Choose which light frames to keep after a WeightedBatchPreprocessing (WBPP) run. The **WBPP report** lists automatic exclusions and their reasons, including lights dropped before registration.
 

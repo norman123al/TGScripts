@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.84.2.}
+\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.84.3.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -60,7 +60,7 @@ The final WBPP exclusion list takes precedence over earlier messages. Incomplete
 \section{Rejected originals}{
 After importing WBPP, choose the \e{Rejected originals} folder and a filter group. Before measuring, open the \e{Rejected originals} tab. The list shows matching raw lights set aside before WBPP. Use the blue arrows to browse the originals or select a file from the list.
 
-The script checks file paths and the full exposure start time, including separate DATE-OBS and TIME-OBS values. Lights from the same night can have different start times, and different nights can reuse a filename. A second copy of the same exposure cannot be added twice. If a start time is missing, a matching date and filename together are treated as a possible duplicate.
+The script checks file paths and compares exposure start times in UTC. It reads separate FITS DATE-OBS and TIME-OBS values as well as XISF observation times. If either light lacks a start time, the script blocks a possible duplicate when the UTC date and base filename match, even across FITS and XISF files. Lights with different known start times or dates can reuse a filename.
 
 You can blink a light before or after preparing it. The raw preview has its own display stretch and may shift or rotate relative to the reference. Choose \e{Blink WBPP master} or \e{Blink best subframe}. Play alternates the images at the selected interval. Step pauses playback and switches images once. Switching between available references keeps playback running at the selected interval. Selecting another original stops playback.
 
