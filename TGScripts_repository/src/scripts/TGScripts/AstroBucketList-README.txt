@@ -1,4 +1,4 @@
-Astro Bucket List 0.54.2
+Astro Bucket List 0.56.2
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -45,7 +45,18 @@ In the plot below, green marks usable time for the selected target. Muted red
 marks dark time lost to altitude, horizon or Moon limits. An unshaded plot
 means the Sun is above the site's darkness limit. The message box below the
 graph combines the night summary with the selected target's usable windows.
-Hover over the graph to read the status and altitudes at a given time.
+Move the pointer across either graph to read local times and altitudes.
+Click to hold the cursor at one time and click again to release it.
+Now marks the current time when it falls within the graph. Transit marks
+the target's upper meridian crossing above the horizon. Altitude plot
+marks the longest usable window. Altitude + filters marks the actual
+start and end of the planned exposures.
+In Configuration > Observing > Observing plot, Airmass curve and Estimate
+meridian flip are on by default. Saved site choices take precedence.
+Airmass uses the right axis. The flip starts at upper transit.
+Meridian flip duration defaults to 5 minutes. Clear Estimate meridian flip
+to disable the pause and keep the transit marker.
+The script does not read or control the mount.
 Double-click a result to open its Finder chart.
 In Configuration > Observing, Minimum usable time defaults to 60 minutes
 and accepts 0–1440 minutes. All usable windows for a target count toward
@@ -79,9 +90,15 @@ altitude −18° or lower throughout. If darkness is short, extra twilight
 goes to S II and Hα and the report flags changed ratios.
 Start and End default to Auto. Select a local time or type HH:MM or HH:MM:SS
 to restrict usable windows and enforce the cutoff. Operation time (default 3%)
-is shown in minutes and included in round times. Channel totals count only
-exposures. Imaging efficiency estimates photon yield relative to L and is
-shown for broadband and for narrowband sessions with L exposures.
+includes the portion of a flip that overlaps usable imaging time. A longer
+flip takes precedence even at 0%. The planner keeps each filter's specified
+exposure time. If the next frame cannot finish by transit, imaging waits
+until the flip ends. The planner never shortens a frame or switches to a
+shorter filter to fill that gap. The Meridian flip row shows the local
+start and end times and when the wait began, if applicable.
+Altitude + filters shows the same pause as an amber band.
+Channel totals count only exposures. Imaging efficiency estimates photon
+yield relative to L for broadband and for narrowband sessions with L.
 Number of rounds shows complete and fractional rounds per filter. The
 session summary shows the actual filter order and local time ranges by round.
 The planner uses PixInsight's local fundamental ephemerides and documented
@@ -730,7 +747,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.54.2.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.56.2.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

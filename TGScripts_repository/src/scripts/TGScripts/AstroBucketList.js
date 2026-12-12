@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.54.2 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.56.2 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.54.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.56.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.54.2 — portable data model and astronomy functions.
+/* Astro Bucket List 0.56.2 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.54.2', EXT = '_astroBucketList';
+   const VERSION = '0.56.2', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1864,7 +1864,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.54.2 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.56.2 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1872,7 +1872,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.54.2"
+#define VERSION "0.56.2"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2675,7 +2675,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.54.2';
+const ABL_VERSION='0.56.2';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3336,6 +3336,7 @@ class ABLMonthsDialog extends Dialog { constructor(parent){
 // Preferences describe all targets. Effective framing is derived separately
 // so fitting, missing sizes and survey limits never overwrite manual widths.
 const ABL_DEFAULT_USABLE_MINUTES=60;
+const ABL_DEFAULT_FLIP_DURATION_MINUTES=5;
 // Store stable keys in preferences. Both selectors use the same order and labels.
 const ABL_PLANNING_VIEWS=[
    {key:'altitude',label:'Altitude plot'},
@@ -3557,6 +3558,8 @@ function ablHorizonSource(value){return typeof value==='string'?value.replace(/[
 function ablPlanningPreferences(value={}){
    let p={siteName:'Observing site',latitude:null,longitude:null,height:0,utcOffset:-new Date().getTimezoneOffset()/60,minAltitude:0,sunAltitude:-18,moonSeparation:0,
       broadbandMoonSeparation:null,narrowbandMoonSeparation:null,plotRange:'night',beforeDuskHours:1,afterDawnHours:1,
+      showAirmass:true,flipEnabled:true,
+      flipDurationMinutes:ABL_DEFAULT_FLIP_DURATION_MINUTES,
       horizonEnabled:false,horizonSource:'',horizonPoints:[]};
    if(!value||typeof value!=='object')return p;
    if(typeof value.siteName==='string')p.siteName=value.siteName.trim().slice(0,80);
@@ -3564,6 +3567,13 @@ function ablPlanningPreferences(value={}){
       if(Number.isFinite(value[key])&&value[key]>=min&&value[key]<=max)p[key]=value[key];
    if([0,-6,-12,-18].includes(value.sunAltitude))p.sunAltitude=value.sunAltitude;
    if(value.plotRange==='full')p.plotRange='full';
+   if(typeof value.showAirmass==='boolean')p.showAirmass=value.showAirmass;
+   // Preserve the saved opt-out from profiles that used a nullable offset.
+   // A numeric offset no longer shifts the start away from upper transit.
+   if(typeof value.flipEnabled==='boolean')p.flipEnabled=value.flipEnabled;
+   else if(value.flipOffsetMinutes===null)p.flipEnabled=false;
+   const duration=value.flipDurationMinutes;
+   if(Number.isInteger(duration)&&duration>=1&&duration<=120)p.flipDurationMinutes=duration;
    for(const key of ['beforeDuskHours','afterDawnHours'])
       if(Number.isFinite(value[key])&&value[key]>=0&&value[key]<=12)p[key]=value[key];
    if(value.horizonPoints!==undefined)p.horizonPoints=ablHorizonPoints(value.horizonPoints);
@@ -3759,6 +3769,16 @@ function ablDrawFilterBands(g,plot,schedule,scale){
    const {left,top,width,height,x,timeAt}=plot,right=left+width;
    g.pen=new Pen(0xffcbd3dc);g.drawText(scale(4),top-scale(10),'Filter');
    if(!schedule)return;
+   for(const [a,b] of schedule.pauses||[]){
+      const start=Math.max(left,x(a)),end=Math.min(right,x(b));
+      if(end<=start)continue;
+      g.fillRect(start,top,end,top+height,new Brush(0xff604322));
+      g.fillRect(start,top-scale(19),end,top-scale(2),new Brush(0xffffb662));
+      const w=g.font.width('Flip');
+      if(end-start>w+scale(2)){
+         g.pen=new Pen(0xff142031);g.drawText((start+end-w)/2,top-scale(6),'Flip');
+      }
+   }
    // Jump to the next block boundary, sampling at pixel centres. Work is
    // bounded by the plot width even for thousands of short rotations.
    for(let px=left;px<right;){
@@ -3797,6 +3817,111 @@ function ablDrawPlanningBands(g,plot,darkIntervals,windows,scale){
    fillIntervals(darkIntervals,top,top+height,ABL_NIGHT_SHADING.unusable);
    fillIntervals(windows,top,top+height,plot.filters?ABL_NIGHT_SHADING.idle:ABL_NIGHT_SHADING.usable);
 }
+// Relative optical airmass for geometric altitude (A. T. Young, 1994,
+// Applied Optics 33, 1108–1110). Never draw through the horizon.
+function ablRelativeAirmass(altitude){
+   if(!Number.isFinite(altitude)||altitude<=0)return null;
+   const s=Math.sin(altitude*Math.PI/180);
+   return Math.max(1,((1.002432*s+.148386)*s+.0096467)/(((s+.149864)*s+.0102963)*s+.000303978));
+}
+
+// Across an upper transit the east component of the unit direction changes
+// from positive to negative. This also handles a northern transit across
+// azimuth zero and avoids treating a twilight-limited peak as a transit.
+function ablUpperTransits(night,curve){
+   const times=[],rad=Math.PI/180;
+   let previous;
+   for(let i=0;i<night.times.length;++i){
+      const east=Math.cos(curve.altitudes[i]*rad)*Math.sin(curve.azimuths[i]*rad);
+      if(i&&previous>=0&&east<0){
+         const fraction=previous/(previous-east);
+         const t=night.times[i-1]+fraction*(night.times[i]-night.times[i-1]);
+         if(ablPlanningAt(curve.altitudes,t,night)>0)times.push(t);
+      }
+      previous=east;
+   }
+   return times;
+}
+
+// Start the pause at the same upper transit shown on the altitude graph.
+function ablMeridianFlips(result,site){
+   if(!site.flipEnabled)return [];
+   return result.transits.map(t=>[t,t+site.flipDurationMinutes*60000]);
+}
+
+// Altitude follows the table's best window. Altitude + filters follows the
+// actual exposure blocks, after time limits, operation time and rounding.
+function ablGraphEvents(night,result,site,range,filters,schedule,now){
+   const events=[];
+   const add=(name,time,color,exact=false)=>{
+      if(!Number.isFinite(time)||time<range.start||time>range.end)return;
+      const clock=exact?ablSequenceLocal(time,night.period)[1]:ablPlanningTime(time,night.period);
+      events.push({name,time,color,caption:name+' '+clock});
+   };
+   const startColor=0xff77e4ba,endColor=0xffff9a99;
+   if(filters){
+      const blocks=schedule?.blocks;
+      if(blocks?.length){
+         add('Start',schedule.localClock(blocks[0].start),startColor,true);
+         add('End',schedule.localClock(blocks[blocks.length-1].end),endColor,true);
+      }
+   }else if(result.best){
+      add('Best start',result.best[0],startColor);
+      add('Best end',result.best[1],endColor);
+   }
+   for(const transit of result.transits)
+      add(site.flipEnabled?'Transit / flip est.':'Transit',transit,0xffc7adff,site.flipEnabled);
+   add('Now',now,0xff67e8f9);
+   return events.sort((a,b)=>a.time-b.time);
+}
+
+// Measure the legend at the current UI scale. Wrapping changes the plot's
+// origin, so painting and cursor hit testing use the same layout.
+function ablGraphLegend(night,filters,schedule,airmass,events,font,left,right,scale){
+   const items=[],lineHeight=Math.max(scale(18),font.height+scale(4)),gap=scale(14);
+   let x=left,y=lineHeight;
+   const newLine=()=>{x=left;y+=lineHeight;};
+   const add=(text,color,kind='curve',fill=null)=>{
+      const width=scale(18)+font.width(text);
+      if(x>left&&x+width>right)newLine();
+      items.push({x,y,text,color,kind,fill});x+=width+gap;
+   };
+   add('Target',0xff72c8ff);add('Moon',0xffe8c465);add('Sun',filters?0xffe5b197:0xffc9a58b);
+   if(night.preferences.horizonEnabled)add('Horizon/min',0xffe6a861);
+   if(airmass)add('Airmass (right)',0xffeda2e3,'airmass');
+   // Keep related swatches together when the graph is narrow.
+   const areas=[['Darkness (Sun ≤ '+night.preferences.sunAltitude+'°)',0xffb2c5e1,ABL_NIGHT_SHADING.darkness],
+                ['Unusable',0xffe2a8b9,ABL_NIGHT_SHADING.unusable]];
+   if(filters){
+      areas.push(['Unscheduled',0xffcbd3dc,ABL_NIGHT_SHADING.idle]);
+      if(schedule?.pauses?.length)areas.push(['Flip',0xffffb662,0xff604322]);
+      for(let f of schedule?.filters||[]){
+         const [shade,accent]=ABL_FILTER_SHADE[f.name];areas.push([f.name,accent,shade]);
+      }
+   }else areas.push(['Usable',0xff8ed4a2,ABL_NIGHT_SHADING.usable]);
+   if(x+areas.reduce((w,[text])=>w+scale(18)+font.width(text)+gap,-gap)>right)newLine();
+   for(const [text,accent,shade] of areas)add(text,accent,'area',shade);
+   if(events.length){
+      newLine();
+      for(let event of events)add(event.caption,event.color,'event');
+   }
+   return {items,bottom:y+scale(5)};
+}
+function ablDrawGraphLegend(g,legend,scale){
+   for(let {x,y,text,color,kind,fill} of legend.items){
+      if(kind==='area'){
+         g.fillRect(x,y-scale(10),x+scale(12),y,new Brush(color));
+         g.fillRect(x+scale(1),y-scale(9),x+scale(11),y-scale(1),new Brush(fill));
+      }else if(kind==='event'){
+         g.fillRect(x+scale(5),y-scale(11),x+scale(8),y+scale(1),new Brush(color));
+      }else{
+         g.pen=new Pen(color,scale(2),kind==='airmass'?PenStyle.Dash:PenStyle.Solid);
+         g.drawLine(x,y-scale(4),x+scale(13),y-scale(4));
+      }
+      g.pen=new Pen(color);g.drawText(x+scale(18),y,text);
+   }
+}
+
 function ablDrawPlanningTimeAxis(g,period,plot,scale,range=period){
    let left=plot.left,right=left+plot.width,bottom=plot.top+plot.height;
    const duration=range.end-range.start,x=time=>left+(time-range.start)/duration*plot.width;
@@ -4046,7 +4171,7 @@ function ablSessionWindows(result,period,from,to){
    return {windows,usable:ablPlanningDuration(windows),custom:true,clipped};
 }
 
-function ablOverheadMinutes(usable,percent){
+function ablOverheadMinutes(usable,percent=100){
    return (usable*percent/6000000).toFixed(2)+' min';
 }
 
@@ -4060,31 +4185,88 @@ function ablPhotonYield(mode,integration){
    return (lum+weight*(total-lum))/total;
 }
 
-// Compress the time axis by the exposure fraction. This keeps whole-frame
-// calculations in exposure seconds while reserving a uniform share of each
-// usable interval for overhead. Solar crossings use the same axis.
-function ablSessionSchedule(session,night,filters,overhead,optimize,cut){
-   const rate=1000-Math.round(overhead*10),origin=night.period.start;
+// Remove only the part of a flip that overlaps usable imaging time. Count
+// it against the operations allowance before spreading the remainder over
+// frames. The site visibility windows and target ranking stay unchanged.
+function ablSessionBudget(session,overhead,flips){
+   const windows=[],pauses=[];
+   for(const [a,b] of session.windows){
+      let next=a;
+      for(const [start,end] of flips){
+         const lo=Math.max(next,start),hi=Math.min(b,end);
+         if(lo>=hi)continue;
+         if(next<lo)windows.push([next,lo]);
+         pauses.push([lo,hi]);next=hi;
+      }
+      if(next<b)windows.push([next,b]);
+   }
+   const usable=ablPlanningDuration(session.windows),flipTime=ablPlanningDuration(pauses);
+   const fraction=Math.round(overhead*10);
+   const reserved=Math.max(flipTime,usable*fraction/1000);
+   let rate=1000-fraction;
+   if(flipTime>0)rate=reserved===flipTime?1000:1000*(usable-reserved)/(usable-flipTime);
+   return {windows,pauses,flipTime,reserved,budget:usable-reserved,rate};
+}
+
+// Keep time limits, solar crossings and flip boundaries on the same axis.
+// Only the remaining, unscheduled operations scale exposure durations.
+function ablSessionSchedule(session,night,filters,overhead,optimize,cut,flips=[]){
+   const {windows:open,pauses,flipTime,reserved,budget,rate}=ablSessionBudget(session,overhead,flips);
+   const origin=night.period.start;
    const scaled=t=>origin+(t-origin)*rate/1000;
    const localClock=t=>origin+(t-origin)*1000/rate;
-   const windows=session.windows.map(([a,b])=>[scaled(a),scaled(b)]).filter(([a,b])=>a<b);
-   const finish=windows.length?windows[windows.length-1][1]:origin;
-   let plan=ablImagingSequence(windows,filters);
+   const windows=open.map(([a,b])=>[scaled(a),scaled(b)]).filter(([a,b])=>a<b);
+   const sessionEnd=session.windows.length?session.windows[session.windows.length-1][1]:origin;
+   const finish=scaled(sessionEnd);
+   // A complete last round can reach a flip at or beyond the usable end.
+   const later=!cut&&open.length&&flips.find(([start])=>start>=open[open.length-1][1]);
+   const tail=later?[scaled(later[0]),scaled(later[1])]:null;
+   let plan=ablImagingSequence(windows,filters,tail);
    if(cut)plan=ablCutSequence(plan,filters,windows);
-   if(optimize&&windows.length)plan=ablOptimizeSequence(night,{windows},filters,plan,scaled);
-   return {plan,finish,localClock,efficiency:rate/1000};
+   if(optimize&&windows.length){
+      const flipStarts=new Set(flips.map(([start])=>scaled(start)));
+      plan=ablOptimizeSequence(night,{windows,flipStarts},filters,plan,scaled,tail);
+   }
+   if(tail&&plan.blocks.length){
+      const end=plan.blocks[plan.blocks.length-1].end;
+      // Extend a pause spanning the window end into one continuous band.
+      // The portion past the window does not consume any in-window budget.
+      if(end>tail[1]&&later[1]>sessionEnd){
+         const last=pauses[pauses.length-1];
+         if(last&&last[1]===sessionEnd)last[1]=later[1];
+         else pauses.push([Math.max(later[0],sessionEnd),later[1]]);
+      }
+      plan.overrun=Math.max(0,(end-finish)/1000);
+   }
+   // Report the actual idle interval before a flip separately from the
+   // mount's pause. Never charge the wait as another imaging operation.
+   const waits=[];
+   for(const [start,end] of pauses){
+      const before=open.find(([,b])=>b===start);
+      if(!before)continue;
+      const resume=scaled(end),next=plan.blocks.findIndex(b=>b.start>=resume);
+      if(next<0)continue;
+      const from=next?Math.max(before[0],localClock(plan.blocks[next-1].end)):before[0];
+      if(start-from>=1000)waits.push([from,start]);
+   }
+   return {plan,finish,localClock,efficiency:rate/1000,pauses,waits,flipTime,reserved,budget};
 }
 
 // Start rounds while usable time remains. Only the final window may be
 // overrun; at earlier gaps, defer any exposure that cannot finish in time.
-function ablImagingSequence(windows,filters){
+function ablImagingSequence(windows,filters,tail=null){
    windows=windows.filter(([start,end])=>end>start);
    const roundSeconds=filters.reduce((sum,f)=>sum+f.frames*f.seconds,0);
+   const finish=windows.length?windows[windows.length-1][1]:0;
+   if(tail&&windows.length){
+      windows[windows.length-1]=[windows[windows.length-1][0],tail[0]];
+      windows.push([tail[1],Infinity]);
+   }
    const blocks=[],last=windows.length-1;
    let index=0,time=windows[0]?.[0],rounds=0,unused=0;
-   while(index<=last&&time<windows[last][1]){
+   while(index<=last&&time<finish){
       // Group long uninterrupted runs, even for one-second exposures.
-      const repeat=Math.floor((windows[index][1]-time)/(roundSeconds*1000));
+      const repeat=Math.floor((Math.min(finish,windows[index][1])-time)/(roundSeconds*1000));
       if(repeat>12){
          const end=time+repeat*roundSeconds*1000;
          blocks.push({round:rounds+1,repeat,start:time,end});
@@ -4109,13 +4291,13 @@ function ablImagingSequence(windows,filters){
       }
    }
    const totals=filters.map(f=>rounds*f.frames);
-   const overrun=rounds?(time-windows[last][1])/1000:0;
+   const overrun=rounds?(time-finish)/1000:0;
    return {roundSeconds,rounds,totals,blocks,seconds:rounds*roundSeconds,unused,overrun};
 }
 
 // Reserve R/G or S/H for twilight, including dawn. In narrowband mode
 // every O/L exposure must also finish before astronomical darkness ends.
-function ablOptimizeSequence(night,result,filters,base,scaled=t=>t){
+function ablOptimizeSequence(night,result,filters,base,scaled=t=>t,tail=null){
    const narrow=filters.some(f=>f.name==='H');
    if(!base.rounds&&!narrow)return base;
    const priority=Array.from(narrow?'SH':'RG',name=>filters.findIndex(f=>f.name===name)).filter(i=>i>=0);
@@ -4126,11 +4308,17 @@ function ablOptimizeSequence(night,result,filters,base,scaled=t=>t){
       .map(([a,b])=>[scaled(a),scaled(b)]);
    const windows=result.windows.filter(([a,b])=>b>a);
    if(!windows.length)return base;
-   const last=windows.length-1,finish=windows[last][1];
+   const finish=windows[windows.length-1][1];
    // Full rounds may extend past the last window, but never assume
    // darkness outside the sampled night or beyond astronomical dawn.
    const requested=finish+base.overrun*1000;
-   if(narrow&&base.overrun)windows[last]=[windows[last][0],Math.min(requested,scaled(night.times[night.times.length-1]))];
+   if(base.overrun&&(narrow||tail&&requested>tail[0])){
+      const end=narrow?Math.min(requested,scaled(night.times[night.times.length-1])):requested;
+      const last=windows.length-1;
+      windows[last]=[windows[last][0],tail?Math.min(end,tail[0]):end];
+      if(tail&&tail[1]<end)windows.push([tail[1],end]);
+   }
+   const last=windows.length-1;
    const exposure=filters.map(f=>1000*f.seconds),left=base.totals.slice(),blocks=[];
    const spare=[];
    let brightTime=0;
@@ -4191,7 +4379,7 @@ function ablOptimizeSequence(night,result,filters,base,scaled=t=>t){
    }
    // No exposure is split at a solar crossing. Recheck the light at
    // the next frame boundary. Before a visibility gap, require a full fit.
-   function fill(end,limit,bright,dark){
+   function fill(end,limit,bright,dark,beforeFlip=false){
       const budget=left.slice();
       if(!bright){
          let reserve=brightTime;
@@ -4219,14 +4407,27 @@ function ablOptimizeSequence(night,result,filters,base,scaled=t=>t){
             }
             return end;
          };
-         const fits=i=>left[i]&&time+exposure[i]<=boundary(i);
-         const preferred=bright?priority.find(fits):undefined;
+         // Decide which filter is due before testing its fit at the meridian.
+         // A shorter filter must not jump the queue just to fill this gap.
+         // Keep the existing darkness constraints and other visibility gaps.
+         const eligible=i=>{
+            if(!left[i])return false;
+            const stop=boundary(i);
+            return beforeFlip&&stop===limit||time+exposure[i]<=stop;
+         };
+         const preferred=bright?priority.find(eligible):undefined;
          if(narrow&&bright&&preferred===undefined)break;
-         const order=cycle().filter(fits);
+         const order=cycle().filter(eligible);
          if(!order.length)break;
          let rotation=order.filter(i=>budget[i]>0);
          if(!rotation.length){for(const i of order)budget[i]=left[i];rotation=order;}
          const i=preferred??rotation[0];
+         if(beforeFlip&&time+exposure[i]>limit){
+            // Skip the rest of this window, including any twilight that
+            // would otherwise be filled in the narrowband second pass.
+            unused+=(limit-time)/1000;
+            time=limit;return;
+         }
          // Compress long runs of identical rotations for short exposures.
          if(preferred===undefined&&!partial&&rotation.length>1){
             const length=rotation.reduce((s,j)=>s+filters[j].frames*exposure[j],0);
@@ -4254,11 +4455,12 @@ function ablOptimizeSequence(night,result,filters,base,scaled=t=>t){
    }
    windows.forEach(([start,end],w)=>{
       time=start;
+      const beforeFlip=result.flipStarts?.has(end)===true;
       let boundary=start;
       for(let j=0;j<parts[w].length;++j){
          const span=parts[w][j],dark=narrow?(span.bright?parts[w][j+1]:span):null;
          if(span.bright)brightTime=Math.max(0,brightTime-(span.end-boundary));
-         fill(span.end,!narrow&&w===last?Infinity:end,span.bright,dark);
+         fill(span.end,!narrow&&w===last&&!beforeFlip?Infinity:end,span.bright,dark,beforeFlip);
          if(narrow&&time<span.end){
             if(span.bright&&time<finish)spare.push([time,Math.min(finish,span.end)]);
             time=span.end;
@@ -4489,22 +4691,39 @@ function ablRoundSequence(row,filters){
    return text;
 }
 
-function ablRoundTableHTML(plan,filters,period,finish,localClock){
+function ablRoundTableHTML(plan,filters,period,finish,localClock,pauses=[],waits=[]){
    const rows=ablRoundTimeline(plan,filters);
    let html='<table aria-label="Round times"><thead><tr><th>Round</th><th>Date</th><th>Start</th><th>End</th><th>Notes</th></tr></thead>';
    let day='';
+   // Flip times are already on the local clock. Insert them chronologically
+   // without splitting, renumbering or adding integration to a round.
+   const line=(number,from,to,notes,highlight)=>{
+      const [date,start]=ablSequenceLocal(from,period),[endDate,end]=ablSequenceLocal(to,period);
+      html+='<tbody class="'+(highlight?'warn ':'')+(day&&day!==date?'day':'')+'"><tr><td>'+
+         number+'</td><td>'+(day===date?'':date)+
+         '</td><td>'+start+'</td><td>'+end+(endDate!==date?'<small>'+endDate+'</small>':'')+'</td>';
+      html+='<td class="note">'+notes+'</td></tr></tbody>';day=date;
+   };
+   let next=0;
+   const flipsThrough=time=>{
+      while(next<pauses.length&&pauses[next][0]<=time){
+         const [from,to]=pauses[next++];
+         const wait=waits.find(([,end])=>end===from);
+         const note=wait?' · Waiting since '+ablSequenceLocal(wait[0],period)[1]:'';
+         line('—',from,to,'<b>Meridian flip</b> · '+ablSequenceDuration((to-from)/1000)+note,true);
+      }
+   };
    for(const r of rows){
-      const [date,start]=ablSequenceLocal(localClock(r.start),period),[endDate,end]=ablSequenceLocal(localClock(r.end),period);
+      const start=localClock(r.start),end=localClock(r.end);
+      flipsThrough(start);
       const late=r.end>finish,notes=[];
       if(r.partial)notes.push('Partial round');
-      if(r.gap)notes.push('Includes gap');
+      if(r.gap&&!pauses.some(([a,b])=>a<end&&b>start))notes.push('Includes gap');
       if(late)notes.push(r.start<finish?'Crosses window end':'After window');
       notes.push(ablRoundSequence(r,filters).replace(/ × /g,'\u00a0×\u00a0'));
-      html+='<tbody class="'+(late?'warn ':'')+(day&&day!==date?'day':'')+'"><tr><td>'+
-         r.first+(r.first!==r.last?'–'+r.last:'')+'</td><td>'+(day===date?'':date)+
-         '</td><td>'+start+'</td><td>'+end+(endDate!==date?'<small>'+endDate+'</small>':'')+'</td>';
-      html+='<td class="note">'+notes.join(' · ')+'</td></tr></tbody>';day=date;
+      line(r.first+(r.first!==r.last?'–'+r.last:''),start,end,notes.join(' · '),late);
    }
+   flipsThrough(Infinity);
    return html+'</table>';
 }
 
@@ -4615,7 +4834,7 @@ class ABLSequencePanel extends Control { constructor(page){
       this.plotSchedule=null;this.plotNotice='';
       const combined=page.view.currentItem===2;
       const updateChart=message=>{
-         if(combined){this.plotNotice=message;page.graph.update();page.graph.onLeave();}
+         if(combined){this.plotNotice=message;page.scheduleChanged();}
       };
       for(const f of this.inputs)f.frames.text=f.time.text=f.rounds.text='—';
       const show=lines=>{updateChart(lines.join(' '));display('<main>'+lines.map(s=>ABL.html(s)).join('<br>')+'</main>');};
@@ -4689,13 +4908,18 @@ class ABLSequencePanel extends Control { constructor(page){
       const duration=ablSequenceDuration;
       const narrow=mode.startsWith('H'),optimize=narrow?imaging.narrowTwilight:imaging.twilight;
       const cut=imaging.cut||!!session.custom;
-      const {plan,finish,efficiency,localClock}=ablSessionSchedule(session,page.night,ordered,imaging.overhead,optimize,cut);
+      const flips=ablMeridianFlips(result,page.manager.planningPreferences);
+      const {plan,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=
+         ablSessionSchedule(session,page.night,ordered,imaging.overhead,optimize,cut,flips);
+      const clock=t=>ablSequenceLocal(t,page.night.period)[1];
+      const pauseText=pauses.length?'Meridian flip · '+pauses.map(([a,b])=>clock(a)+'–'+clock(b)).join(', '):'';
       // Both views share these exact blocks. Avoid building a hidden HTML
       // report, and never recompute the plan while painting or hovering.
       if(combined){
-         if(!plan.seconds){updateChart('No balanced group fits. Check Imaging sequence.');return;}
-         this.plotSchedule={blocks:plan.blocks,filters:ordered,localClock,efficiency,finish:localClock(finish)};
+         if(plan.seconds||pauses.length)this.plotSchedule={blocks:plan.blocks,filters:ordered,localClock,efficiency,finish:localClock(finish),pauses,waits};
+         if(!plan.seconds){updateChart((pauseText?pauseText+' · ':'')+'No balanced group fits. Check Imaging sequence.');return;}
          const notices=[mode+' · Integration '+duration(plan.seconds)];
+         if(pauseText)notices.push(pauseText);
          if(plan.adjusted)notices.push('Ratios adjusted for darkness');
          if(plan.overrun)notices.push('Overrun '+duration(plan.overrun/efficiency)+' (amber underline)');
          if(session.clipped)notices.push('Range trimmed to usable windows');
@@ -4711,27 +4935,29 @@ class ABLSequencePanel extends Control { constructor(page){
       const elapsed=t=>t>0&&t<1?'&lt;1 s':duration(t);
       const metric=(title,value,kind='')=>'<div class="'+kind+'"><small>'+title+'</small><strong>'+elapsed(value)+'</strong></div>';
       let body=header+'<main><section>'+metric(session.custom?'Usable in range':'Usable',session.usable/1000)+metric('Integration',plan.seconds)+
-         (cut?metric('Unused budget',Math.max(0,session.usable/1000*efficiency-plan.seconds),'ok'):
+         (cut?metric('Unused budget',Math.max(0,budget/1000-plan.seconds),'ok'):
             metric('Overrun',plan.overrun/efficiency,plan.overrun?'warn':'ok'))+'</section>';
-      body+='<p title="Time reserved for focusing, dithering and meridian flips.">Operation time <b>'+imaging.overhead+'% · '+ablOverheadMinutes(session.usable,imaging.overhead)+
-         '</b> · Exposure budget '+duration(session.usable/1000*efficiency)+'</p>';
+      body+='<p title="Time reserved for focusing, dithering and meridian flips.">Operation time <b>'+
+         (reserved>session.usable*imaging.overhead/100+.001?'':imaging.overhead+'% · ')+ablOverheadMinutes(reserved)+
+         '</b>'+(flipTime?' including '+ablOverheadMinutes(flipTime)+' for the flip':'')+' · Exposure budget '+duration(budget/1000)+'</p>';
+      if(!plan.seconds&&pauseText)body+='<p class="warn"><b>'+pauseText+'</b></p>';
       if(session.clipped)body+='<p>Range trimmed to usable windows.</p>';
       if(!plan.seconds){display(body+'<p>No balanced group of whole exposures fits in the usable time.</p></main>');return;}
       const summary=plan.adjusted?'Grouped by round duration':
          (plan.reordered?'Equivalent to ':'')+full+' full round'+(full===1?'':'s')+
          (plan.seconds>full*plan.roundSeconds?' + partial':'');
-      body+='<p><b>'+summary+'</b> · '+duration(plan.roundSeconds/efficiency)+' per round</p>';
+      body+='<p><b>'+summary+'</b> · '+duration(plan.roundSeconds/efficiency)+' per round'+(pauses.length?' excluding flip':'')+'</p>';
       const channels=mode.replace('L',''),times=integration.slice(0,channels.length),divisor=times.reduce(ablSequenceGCD)||1;
       const notes=[lum>=0?channels+' total '+duration(times.reduce((a,b)=>a+b,0))+' · L total '+duration(integration[lum]):
          mode+' '+times.map(t=>t/divisor).join(':')];
       const photonYield=ablPhotonYield(mode,integration);
       if(photonYield!==null){
-         // Overhead consumes a share of the run, not a surcharge on
-         // each exposure. Gaps and unscheduled time are outside the run.
+         // The operation share includes the flip, unlike the per-frame
+         // scaling factor, which covers only the remaining operations.
          const basis='Imaging efficiency relative to L at 100%. '+channels.split('').join(', ')+' = '+
-            (mode==='HOL'?'50':'30')+'% each. Run time includes imaging operations and excludes gaps.';
+            (mode==='HOL'?'50':'30')+'% each. The operation share uses the usable session, excluding visibility gaps.';
          notes.push('<span title="'+basis+'">Efficiency <b>'+(100*photonYield).toFixed(2)+
-            '%</b> exposures only · <b>'+(100*photonYield*efficiency).toFixed(2)+'%</b> with operations</span>');
+            '%</b> exposures only · <b>'+(100*photonYield*budget/session.usable).toFixed(2)+'%</b> with operations</span>');
       }
       if(!cut&&plan.unused)notes.push('Unused before gaps '+elapsed(plan.unused/efficiency));
       if(plan.skippedPartial&&!plan.adjusted)notes.push('Remaining time is too short for a balanced group.');
@@ -4745,7 +4971,7 @@ class ABLSequencePanel extends Control { constructor(page){
       if(filters.some((f,i)=>f.frames!==balanced[i]))
          notes.push('Custom round · Balance round restores '+mode+' '+prefs.weights.join(':')+'.');
       body+='<div class="muted">'+notes.join('<br>')+'</div>'+ablSessionSequenceHTML(plan.blocks,ordered);
-      display(body+ablRoundTableHTML(plan,ordered,page.night.period,finish,localClock)+
+      display(body+ablRoundTableHTML(plan,ordered,page.night.period,finish,localClock,pauses,waits)+
          '<footer>Round times include imaging operations · Durations in h:mm:ss</footer></main>');
    };
    this.mode.onItemSelected=index=>{if(!changing){target.mode=modes[index];loadMode(target.mode);}};
@@ -4881,10 +5107,31 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.tree.numberOfColumns=columns.length;
    columns.forEach((label,i)=>this.tree.setHeaderText(i,label));
    this.tree.toolTip='Double-click a row to open its Finder chart.';
-   this.graph=new Control(this);this.graph.setMinSize(this.logicalPixelsToPhysical(620),this.logicalPixelsToPhysical(210));this.graph.mouseTracking=true;
+   this.graph=new Control(this);this.graph.setMinSize(this.logicalPixelsToPhysical(620),this.logicalPixelsToPhysical(238));this.graph.mouseTracking=true;
+   this.cursorTime=null;this.cursorHeld=false;
+   this.resetCursor=()=>{this.cursorHeld=false;this.cursorTime=null;};
+   this.scheduleChanged=()=>{
+      // Re-read the block under a held cursor after a settings change.
+      // If the new plan is empty, make the planner's explanation visible.
+      if(this.cursorHeld&&this.sequence.plotSchedule)this.describeTime(this.cursorTime);
+      else{this.resetCursor();showMessage();}
+      this.graph.update();
+   };
+   // The live marker needs a repaint only. Never invalidate the ranked plan
+   // or recalculate an imaging sequence on a clock tick.
+   this.clockTimer=new Timer(20,true,this);
+   this.clockTimer.onTimeout=()=>{
+      if(this.disposed||manager.tabs.currentPageIndex!==3||!manager.visible||this.view.currentItem===1){this.clockTimer.stop();return;}
+      if(this.night&&this.plotResult&&!manager.chartPauseDepth)this.graph.update();
+   };
+   this.syncClock=()=>{
+      this.clockTimer.stop();
+      if(!this.disposed&&manager.tabs.currentPageIndex===3&&manager.visible&&this.view.currentItem!==1)this.clockTimer.start();
+   };
    this.sequence=new ABLSequencePanel(this);this.sequence.hide();
    const showView=()=>{
       const sequence=this.view.currentItem===1;
+      this.resetCursor();this.syncClock();
       this.graph.visible=!sequence;this.sequence.visible=sequence;
       if(this.view.currentItem!==0)this.sequence.showTarget();
       showMessage();this.graph.update();
@@ -4904,6 +5151,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
    this.refreshInput=()=>{this.refreshSites();this.setRecords((manager.nodes||[]).map(n=>n.record),manager.selected?.()?.id||'');this.updateExport();};
    this.clearResults=()=>{
+      this.resetCursor();
       this.night=null;this.results=[];this.plotResult=null;this.completedKey='';
       if(this.view.currentItem!==0)this.sequence.showTarget();
       this.building=true;try{this.tree.clear();this.nodes=[];this.tree.enabled=true;}finally{this.building=false;}
@@ -4912,8 +5160,8 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.setRecords=(records,selection)=>{
       this.records=records;
       if(selection!==this.inputSelection){this.inputSelection=selection;this.selectedId=selection;}
-      // Changes to the plot range redraw the graph using the existing night.
-      const {plotRange,beforeDuskHours,afterDawnHours,...observingLimits}=manager.planningPreferences;
+      // Display and sequence options reuse the calculated night and ranked results.
+      const {plotRange,beforeDuskHours,afterDawnHours,showAirmass,flipEnabled,flipDurationMinutes,...observingLimits}=manager.planningPreferences;
       let key=JSON.stringify([this.date,observingLimits,records.map(r=>[r.id,r.designation,r.name,r.band,ABL.position(r.object)])]);
       if(key!==this.key){this.key=key;this.redrawTimer.stop();this.job=null;this.clearResults();
          this.retryButton.visible=false;this.stopButton.visible=false;
@@ -4927,7 +5175,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       }
    };
    this.queueRedraw=()=>{this.redrawTimer.stop();if(this.pendingRedraw&&!this.disposed&&manager.tabs.currentPageIndex===3&&manager.visible){this.redrawTimer.interval=.001;this.redrawTimer.start();}};
-   this.activate=()=>{this.refreshInput();this.syncDefaultView();this.queueRedraw();};
+   this.activate=()=>{this.refreshInput();this.syncDefaultView();this.syncClock();this.queueRedraw();};
    this.step=(budget=25)=>{
       if(!this.pendingRedraw||this.disposed)return;
       try{
@@ -5057,7 +5305,13 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.updatePlot=(row=this.results.find(r=>r.record.id===this.selectedId))=>{
       const previous=this.plotResult;
       if(!row||row.missing||!this.night)this.plotResult=null;
-      else if(this.plotResult?.record!==row.record)this.plotResult=ablPlanningTarget(this.night,row.record);
+      else if(this.plotResult?.record!==row.record){
+         this.plotResult=ablPlanningTarget(this.night,row.record);
+         // Derive overlays once for the selected row, never for the full list.
+         this.plotResult.transits=ablUpperTransits(this.night,this.plotResult.curve);
+         this.plotResult.airmass=this.plotResult.curve.altitudes.map(ablRelativeAirmass);
+      }
+      if(this.plotResult!==previous)this.resetCursor();
       if(this.view.currentItem!==0&&this.plotResult!==previous)this.sequence.showTarget();
       targetText=row?row.missing?'Enter coordinates in Edit object to plan this target.':row.windows.length?'Usable (local): '+row.windows.map(w=>ablPlanningRange(w,this.night.period,true)).join(' · '):row.status+'. Try another night or adjust the observing limits.':'Select a planning row to inspect its altitude curve.';
       if(row)targetText=ablTargetMoonLimitText(row)+' · '+targetText;
@@ -5065,21 +5319,29 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          const minimum=this.night.minimumUsableMinutes;
          targetText=(minimum?'No target has at least '+ablMinimumTimeText(minimum)+' of usable time.':'No target has any usable time.')+' Clear “Usable targets only” in Configuration → Observing to see each target’s status.';
       }
-      showMessage();this.graph.update();
+      if(this.cursorTime!==null){
+         const range=ablPlanningPlotRange(this.night,manager.planningPreferences);
+         if(this.cursorTime<range.start||this.cursorTime>range.end)this.resetCursor();
+      }
+      if(this.cursorTime!==null)this.describeTime(this.cursorTime);else showMessage();
+      this.graph.update();
    };
    const minAltitudeShown=-30,maxAltitudeShown=90;
-   this.plotFrame=()=>{
-      const filters=this.view.currentItem===2;
-      const scale=v=>this.logicalPixelsToPhysical(v),left=scale(48),top=scale(filters?63:44);
-      const width=Math.max(1,this.graph.width-left-scale(16)),height=this.graph.height-top-scale(50);
-      const range=ablPlanningPlotRange(this.night,manager.planningPreferences),duration=range.end-range.start;
-      return {left,top,width,height,range,filters,x:t=>left+(t-range.start)/duration*width,
+   this.plotFrame=(now=Date.now())=>{
+      const filters=this.view.currentItem===2,site=manager.planningPreferences,airmass=site.showAirmass;
+      const scale=v=>this.logicalPixelsToPhysical(v),left=scale(48);
+      const width=Math.max(1,this.graph.width-left-scale(airmass?43:16));
+      const range=ablPlanningPlotRange(this.night,site),duration=range.end-range.start;
+      const events=ablGraphEvents(this.night,this.plotResult,site,range,filters,this.sequence.plotSchedule,now);
+      const legend=ablGraphLegend(this.night,filters,this.sequence.plotSchedule,airmass,events,this.font,left,left+width,scale);
+      const top=legend.bottom+scale(filters?39:20),height=Math.max(1,this.graph.height-top-scale(50));
+      return {left,top,width,height,range,filters,airmass,events,legend,x:t=>left+(t-range.start)/duration*width,
+         airY:value=>top+(5-value)*height/4,
          y:alt=>top+(maxAltitudeShown-alt)/(maxAltitudeShown-minAltitudeShown)*height,
          timeAt:px=>range.start+Math.max(0,Math.min(1,(px-left)/width))*duration};
    };
-   this.graph.onMouseMove=px=>{
-      if(!this.plotResult||!this.night)return;
-      const night=this.night,curve=this.plotResult.curve,time=this.plotFrame().timeAt(px);
+   this.describeTime=time=>{
+      const night=this.night,curve=this.plotResult.curve;
       const degrees=values=>ablPlanningAt(values,time,night).toFixed(1)+'°';
       const containsTime=([start,end])=>start<=time&&time<=end;
       let status='Outside darkness';
@@ -5087,21 +5349,46 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          status=this.plotResult.windows.some(containsTime)?'Dark · target usable':'Dark · target unusable';
       if(this.view.currentItem===2){
          const schedule=this.sequence.plotSchedule,b=ablFilterBlockAt(schedule,time);
-         if(b){
-            const clock=t=>ablSequenceLocal(t,night.period)[1];
+         const pause=schedule?.pauses?.find(([start,end])=>time>=start&&time<end);
+         const wait=schedule?.waits?.find(([start,end])=>time>=start&&time<end);
+         const clock=t=>ablSequenceLocal(t,night.period)[1];
+         if(pause)status='Meridian flip · '+clock(pause[0])+'–'+clock(pause[1]);
+         else if(wait)status='Waiting for meridian flip · '+clock(wait[0])+'–'+clock(wait[1]);
+         else if(b){
             status=b.filter.name+' · '+b.frames+' × '+b.filter.seconds+' s · '+clock(b.start)+'–'+clock(b.end)+
                (time>=schedule.finish?' · Overrun':'');
          }else if(this.plotResult.windows.some(containsTime))status='Usable · unscheduled';
       }
-      let detail=ablPlanningDateTime(time,night.period)+' local · '+status+' · Target '+degrees(curve.altitudes)+' · Moon '+degrees(night.moonAltitudes)+' · Sun '+degrees(night.sunAltitudes)+' · Moon separation '+degrees(curve.separations);
+      let detail=ablSequenceLocal(time,night.period).join(' ')+' local · '+status+' · Target '+degrees(curve.altitudes);
+      if(manager.planningPreferences.showAirmass){
+         const mass=ablRelativeAirmass(ablPlanningAt(curve.altitudes,time,night));
+         detail+=' · Airmass '+(mass===null?'—':mass.toFixed(2));
+      }
+      detail+=' · Moon '+degrees(night.moonAltitudes)+' · Sun '+degrees(night.sunAltitudes)+' · Moon separation '+degrees(curve.separations);
       if(night.preferences.horizonEnabled){
          const index=(time-night.period.start)/night.step,i=Math.floor(index),a=curve.azimuths[i],b=curve.azimuths[i+1]??a;
          const az=(a+(index-i)*(((b-a+540)%360)-180)+360)%360;
          detail+=' · Az '+az.toFixed(1)+'° · Horizon '+ablHorizonAltitude(night.preferences.horizonPoints,az).toFixed(1)+'°';
       }
-      showMessage(detail);
+      showMessage(detail+(this.cursorHeld?' · Click to release':' · Click to hold'));
    };
-   this.graph.onLeave=()=>showMessage();
+   this.graph.onMouseMove=(px,py)=>{
+      if(this.cursorHeld||!this.plotResult||!this.night)return;
+      const plot=this.plotFrame();
+      if(px<plot.left||px>plot.left+plot.width||py<plot.legend.bottom||py>plot.top+plot.height){
+         this.graph.onLeave();return;
+      }
+      this.cursorTime=plot.timeAt(px);this.describeTime(this.cursorTime);this.graph.update();
+   };
+   this.graph.onMousePress=(px,py,button)=>{
+      if(button!==MouseButton.Left||!this.plotResult||!this.night)return;
+      if(this.cursorHeld){this.resetCursor();showMessage();this.graph.update();return;}
+      this.graph.onMouseMove(px,py);
+      if(this.cursorTime!==null){this.cursorHeld=true;this.describeTime(this.cursorTime);this.graph.update();}
+   };
+   this.graph.onLeave=()=>{
+      if(!this.cursorHeld){this.cursorTime=null;showMessage();this.graph.update();}
+   };
    this.graph.onPaint=()=>{
       let g=new Graphics(this.graph);try{
          g.fillRect(this.graph.boundsRect,new Brush(0xff171d25));g.font=this.font;g.pen=new Pen(0xffcbd3dc);
@@ -5116,6 +5403,12 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          g.pushState();
          g.clipRect=new Rect(left,top,left+width+1,top+height+1);
          g.clipping=true;g.antialiasing=true;
+         for(const event of plot.events){
+            const px=x(event.time);
+            g.pen=new Pen(event.color,scale(1),event.name==='Now'?PenStyle.Solid:PenStyle.Dash);
+            g.drawLine(px,top,px,top+height);
+            g.fillRect(px-scale(3),top,px+scale(3),top+scale(4),new Brush(event.color));
+         }
          const drawCurve=(times,values,color)=>{
             g.pen=new Pen(color,2);
             for(let i=1;i<times.length;++i){
@@ -5129,35 +5422,47 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
             }
          };
          if(night.preferences.horizonEnabled)drawCurve(r.curve.horizonTimes,r.curve.horizonLimits,0xffe6a861);
-         const sunColor=plot.filters?0xffe5b197:0xffa7876b;
+         const sunColor=plot.filters?0xffe5b197:0xffc9a58b;
          drawCurve(night.times,night.sunAltitudes,sunColor);
          drawCurve(night.times,night.moonAltitudes,0xffe8c465);
          drawCurve(night.times,r.curve.altitudes,0xff72c8ff);
-         g.popState();
-         const captions=night.preferences.horizonEnabled?[['Horizon/min',0xffe6a861]]:[];
-         captions.push(['Target',0xff72c8ff],['Moon',0xffe8c465],['Sun',sunColor],
-            ['Darkness (Sun ≤ '+night.preferences.sunAltitude+'°)',0xffb2c5e1,ABL_NIGHT_SHADING.darkness],
-            ['Unusable',0xffe2a8b9,ABL_NIGHT_SHADING.unusable],
-            plot.filters?['Unscheduled',0xffcbd3dc,ABL_NIGHT_SHADING.idle]:['Usable',0xff8ed4a2,ABL_NIGHT_SHADING.usable]);
-         if(plot.filters)for(const f of this.sequence.plotSchedule?.filters||[]){
-            const [shade,accent]=ABL_FILTER_SHADE[f.name];
-            captions.push([f.name,accent,shade]);
-         }
-         const baseline=scale(20);
-         let px=left;
-         for(const [caption,color,fill] of captions){
-            if(fill!==undefined){
-               g.fillRect(px,baseline-scale(10),px+scale(12),baseline,new Brush(color));
-               g.fillRect(px+scale(1),baseline-scale(9),px+scale(11),baseline-scale(1),new Brush(fill));
-               px+=scale(17);
+         if(plot.airmass){
+            // Clip the curve at 5 instead of drawing a flat line along the
+            // edge. The time cursor still reports the full calculated value.
+            g.pen=new Pen(0xffeda2e3,scale(2),PenStyle.Dash);
+            let points=[];
+            const flush=()=>{if(points.length>1)g.drawPolyline(points);points=[];};
+            for(let i=0;i<night.times.length;++i){
+               const mass=r.airmass[i];
+               if(mass===null){flush();continue;}
+               points.push(new Point(x(night.times[i]),plot.airY(mass)));
             }
-            g.pen=new Pen(color);g.drawText(px,baseline,caption);
-            px+=this.font.width(caption)+scale(plot.filters?10:16);
+            flush();
          }
+         if(this.cursorTime!==null){
+            const t=this.cursorTime,px=x(t),py=y(ablPlanningAt(r.curve.altitudes,t,night));
+            const color=this.cursorHeld?0xffffda82:0xfff3f6fa,radius=scale(4);
+            g.pen=new Pen(color,scale(1));g.drawLine(px,top,px,top+height);
+            g.fillEllipse(px-radius,py-radius,px+radius,py+radius,new Brush(color));
+            const label=ablSequenceLocal(t,night.period)[1],pad=scale(5),w=g.font.width(label)+pad*2;
+            const tx=px+w+pad<left+width?px+pad:px-w-pad;
+            const ty=py<top+height/2?top+height-g.font.height-pad*2:top+pad;
+            g.fillRect(tx,ty,tx+w,ty+g.font.height+pad,new Brush(0xef111820));
+            g.drawText(tx+pad,ty+g.font.ascent+pad/2,label);
+         }
+         g.popState();
+         if(plot.airmass){
+            g.pen=new Pen(0xffeda2e3);
+            for(let mass=1;mass<=5;++mass){
+               const py=plot.airY(mass),right=left+width;
+               g.drawLine(right,py,right+scale(4),py);g.drawText(right+scale(7),py+scale(4),String(mass));
+            }
+         }
+         ablDrawGraphLegend(g,plot.legend,scale);
       }finally{g.end();}
    };
    this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.controlsBar);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
-   this.dispose=()=>{this.disposed=true;this.pendingRedraw=false;this.redrawTimer.stop();this.job=null;this.night=null;this.results=[];this.plotResult=null;};
+   this.dispose=()=>{this.disposed=true;this.pendingRedraw=false;this.redrawTimer.stop();this.clockTimer.stop();this.job=null;this.night=null;this.results=[];this.plotResult=null;};
 }}
 
 
@@ -5220,18 +5525,24 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.overhead.setRange(0,99);this.overhead.setPrecision(1);this.overhead.fixed=true;
    this.overhead.edit.setFixedWidth(this.logicalPixelsToPhysical(60));
    this.overhead.setValue(manager.previewPreferences.imaging.overhead);
-   this.overhead.toolTip='Share of usable session time reserved for focusing, dithering and meridian flips. Set 0 for exposure time only.';
+   this.overhead.toolTip='Reserve this percentage of usable time for operations. An enabled meridian flip uses this allowance first. At 0% only the flip pause remains.';
    this.reserveTime=new Label(schedule);
    const page=manager.planningPage;
-   let usable;
+   let session;
    if(page.night&&page.plotResult){
-      try{usable=ablSessionWindows(page.plotResult,page.night.period,ablSessionTimeValue(page.sequence.startTime),ablSessionTimeValue(page.sequence.endTime)).usable;}
-      catch(e){usable=0;}
+      try{session=ablSessionWindows(page.plotResult,page.night.period,ablSessionTimeValue(page.sequence.startTime),ablSessionTimeValue(page.sequence.endTime));}
+      catch(e){session=null;}
    }
-   const updateReserve=()=>{this.reserveTime.text=usable?
-      ablOverheadMinutes(usable,this.overhead.value)+' reserved for the selected session':
-      'Select a usable session to see the equivalent in minutes.';};
-   this.overhead.onValueUpdated=updateReserve;updateReserve();
+   const updateReserve=()=>{
+      if(!session?.usable||!this.flipMarker||this.activeSite!==manager.observingSites.active){
+         this.reserveTime.text='Select a usable session to see the equivalent in minutes.';return;
+      }
+      const flips=ablMeridianFlips(page.plotResult,this.flipValues());
+      const {reserved,flipTime}=ablSessionBudget(session,this.overhead.value,flips);
+      this.reserveTime.text=ablOverheadMinutes(reserved)+' reserved'+
+         (flipTime?' including '+ablOverheadMinutes(flipTime)+' for the flip':' for the selected session');
+   };
+   this.overhead.onValueUpdated=updateReserve;
    reserve.add(this.overhead);reserve.add(this.reserveTime);reserve.addStretch();schedule.sizer.add(reserve);
    const imagingHint=new Label(this.imagingTab);imagingHint.wordWrapping=true;
    imagingHint.setFixedWidth(this.logicalPixelsToPhysical(620));
@@ -5488,6 +5799,21 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
       edit.edit.setFixedWidth(this.logicalPixelsToPhysical(55));plotControls.add(edit);
    }
    plotControls.addStretch();this.plotRangeGroup.sizer.add(plotControls);
+   this.airmass=new CheckBox(this.plotRangeGroup);this.airmass.text='Airmass curve';
+   this.airmass.toolTip='Show relative airmass on the right axis, from 1 to 5. The cursor reports larger values near the horizon.';
+   this.flipMarker=new CheckBox(this.plotRangeGroup);this.flipMarker.text='Estimate meridian flip';
+   this.flipDuration=number(this.plotRangeGroup,'Meridian flip duration (min):',1,120,ABL_DEFAULT_FLIP_DURATION_MINUTES);
+   this.flipDuration.setReal(false);
+   this.flipDuration.label.setFixedWidth(this.flipDuration.label.font.width(this.flipDuration.label.text)+this.logicalPixelsToPhysical(8));
+   this.flipDuration.edit.setFixedWidth(this.logicalPixelsToPhysical(55));
+   this.flipMarker.toolTip='Pause the imaging sequence at upper transit. The planner does not control the mount.';
+   this.flipDuration.label.toolTip=this.flipDuration.edit.toolTip=this.flipDuration.toolTip='Reserve 1–120 minutes for the flip and recovery starting at transit. The default is 5 minutes. No exposure crosses this pause.';
+   this.flipValues=()=>({flipEnabled:this.flipMarker.checked,flipDurationMinutes:this.flipDuration.value});
+   this.flipMarker.onCheck=checked=>{this.flipDuration.enabled=checked;updateReserve();};
+   this.flipDuration.onValueUpdated=updateReserve;
+   const graphOptions=new HorizontalSizer;graphOptions.spacing=8;
+   graphOptions.add(this.airmass);graphOptions.addSpacing(12);graphOptions.add(this.flipMarker);graphOptions.add(this.flipDuration);
+   graphOptions.addStretch();this.plotRangeGroup.sizer.add(graphOptions);
    this.horizonGroup=ablGroup(this.observingTab,'Custom horizon');this.horizonEnabled=new CheckBox(this.horizonGroup);this.horizonEnabled.text='Use this site’s horizon';
    this.horizonEnabled.toolTip='The target must clear both this profile and Minimum altitude. The profile wraps through north; it does not alter twilight or Moon-up calculations.';
    this.horizonText=new TextBox(this.horizonGroup);this.horizonText.readOnly=false;this.horizonText.setFixedSize(this.logicalPixelsToPhysical(330),this.logicalPixelsToPhysical(130));
@@ -5529,6 +5855,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.planningValues=()=>ablValidatePlanningPreferences({siteName:this.siteName.text.trim(),latitude:this.latitude.text.trim()?Number(this.latitude.text):null,longitude:this.longitude.text.trim()?Number(this.longitude.text):null,height:this.siteHeight.value,utcOffset:this.utcOffset.value,minAltitude:this.minimumAltitude.value,sunAltitude:this.darkness.values[this.darkness.currentItem],moonSeparation:this.minimumMoon.value,
       broadbandMoonSeparation:bandValue('broadband'),narrowbandMoonSeparation:bandValue('narrowband'),
       plotRange:this.plotRange.currentItem===1?'full':'night',beforeDuskHours:this.beforeDusk.value,afterDawnHours:this.afterDawn.value,
+      showAirmass:this.airmass.checked,...this.flipValues(),
       horizonEnabled:this.horizonEnabled.checked,horizonSource:this.horizonSource,horizonPoints:ablParseHorizon(this.horizonText.text)});
    this.commitSiteDraft=()=>{let draft=ABL.copy(this.observingSites);draft.sites[this.activeSite]=this.planningValues();draft.active=this.activeSite;this.observingSites=ablValidateObservingSites(draft);};
    this.refreshSites=()=>{this.siteSelect.clear();for(let site of this.observingSites.sites)this.siteSelect.addItem(site.siteName);this.siteSelect.currentItem=this.activeSite;this.deleteSiteButton.enabled=this.observingSites.sites.length>1;};
@@ -5541,8 +5868,10 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
       }
       this.plotRange.currentItem=p.plotRange==='full'?1:0;
       this.beforeDusk.setValue(p.beforeDuskHours);this.afterDawn.setValue(p.afterDawnHours);this.updatePlotMargins();
+      this.airmass.checked=p.showAirmass===true;this.flipMarker.checked=p.flipEnabled;
+      this.flipDuration.setValue(p.flipDurationMinutes);this.flipDuration.enabled=this.flipMarker.checked;
       this.horizonText.text=ablHorizonText(p.horizonPoints);this.horizonEnabled.checked=p.horizonEnabled;this.horizonSource=p.horizonSource;
-   }finally{this.loadingSite=false;}this.refreshSites();this.updateHorizon();};
+   }finally{this.loadingSite=false;}this.refreshSites();this.updateHorizon();updateReserve();};
    this.siteSelect.onItemSelected=index=>{if(this.loadingSite||index===this.activeSite)return;try{this.commitSiteDraft();this.loadSite(index);}catch(e){this.siteSelect.currentItem=this.activeSite;manager.error(e);}};
    this.addSite=duplicate=>{this.commitSiteDraft();if(this.observingSites.sites.length>=30)throw Error('At most 30 observing sites can be saved.');
       let p=duplicate?ABL.copy(this.observingSites.sites[this.activeSite]):ablPlanningPreferences(),base=duplicate?p.siteName.slice(0,65)+' copy':'Observing site',name=base,index=2;
@@ -7275,7 +7604,9 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
          planningDefaultView:value.planningDefaultView??this.previewPreferences.planningDefaultView,
          planningUsableOnly:value.planningUsableOnly??this.previewPreferences.planningUsableOnly,minimumUsableMinutes:value.minimumUsableMinutes??this.previewPreferences.minimumUsableMinutes}));
       next.imaging=ablImagingPreferences(value.imaging??this.previewPreferences.imaging);
-      const imagingChanged=JSON.stringify(next.imaging)!==JSON.stringify(this.previewPreferences.imaging);
+      const imagingChanged=JSON.stringify(next.imaging)!==JSON.stringify(this.previewPreferences.imaging)||
+         planning.flipEnabled!==this.planningPreferences.flipEnabled||
+         planning.flipDurationMinutes!==this.planningPreferences.flipDurationMinutes;
       let sky=p.effectiveSettings(next.sky),dss=q.effectiveSettings(next.dss),details=ABL.copy(next.details);
       for(let entry of p.catalogEntries)details.catalogs[entry.key].enabled=entry.available&&details.catalogs[entry.key].enabled;
       details.contours=details.contours&&ablContoursAvailable(state);
@@ -7676,11 +8007,12 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.onResize=()=>this.updateMinimumSize();
    this.tabs.onPageSelected=()=>{
       this.updateMinimumSize();
+      this.planningPage.clockTimer.stop();
       for(let page of [this.finderPage,this.dssPage,this.planningPage])page.redrawTimer.stop();
       const page=[null,this.finderPage,this.dssPage,this.planningPage,this.imagePage][this.tabs.currentPageIndex];
       if(page)page.activate();this.updateImageAction();this.updateFinderActions();
    };
-   this.onHide=()=>{this.finderPage.redrawTimer.stop();this.dssPage.redrawTimer.stop();this.planningPage.redrawTimer.stop();};
+   this.onHide=()=>{this.finderPage.redrawTimer.stop();this.dssPage.redrawTimer.stop();this.planningPage.redrawTimer.stop();this.planningPage.clockTimer.stop();};
    this.onShow=()=>this.tabs.onPageSelected();
    // Preserve the window dimensions for both sections. Recompute minimums
    // after the visibility change so the active tab receives the freed space.
