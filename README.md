@@ -61,7 +61,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | --- | --- | --- | --- | --- |
 | Inspect image quality | [TG Field Mosaic](#tg-field-mosaic) | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
 | Compare corners | [TG Corner Mosaic](#tg-corner-mosaic) | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
-| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.52.0 | Manages Stellarium targets and imaging records, displays finder charts and DSS previews, and schedules observing windows and filter sequences. | 2026&#8209;12&#8209;12 |
+| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.54.2 | Manages Stellarium targets and imaging records, displays finder charts and DSS previews, and schedules observing windows and filter sequences. | 2026&#8209;12&#8209;12 |
 | Reduce stars | [BBStarReduction](#bbstarreduction) | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | Select colors | [TG Hue Range Mask](#tg-hue-range-mask) | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | 2026&#8209;11&#8209;10 |
 | Isolate emission | [CSTG](#cstg) | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
@@ -116,12 +116,13 @@ Combines the **four image corners and an optional center crop** into one inspect
 
 ### Astro Bucket List
 
-**Version:** 0.52.0 · **Last update:** 2026-12-12
+**Version:** 0.54.2 · **Last update:** 2026-12-12
 
 Organize imaging targets, explore the sky, and plan **when and what to image**.
 
 - **Target management:** import, merge, and export Stellarium lists; record imaging dates, filters, and notes; look up objects in local catalogs or SIMBAD; find targets with filters, multi-level sorting, and saved views.
 - **Sky exploration** — Explore local Gaia DR4 stars, nebula outlines and DSS images. Mark sky positions with custom labels and export finder charts to SVG or PDF.
+- **Image review** — Plate-solve with local Gaia data, see targets on linear or stretched images, display the footprint and record imaging dates.
 - **Night planning:** rank observing windows using saved sites, custom horizons, altitude, darkness and Moon limits; export target plans as CSV/PDF.
 - **Imaging sequences:** schedule broadband or narrowband filter rounds with custom ratios, time limits, time reserved for imaging operations and twilight priority. View the schedule as a table or an **Altitude + filters** timeline.
 

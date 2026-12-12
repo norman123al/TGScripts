@@ -1,4 +1,4 @@
-Astro Bucket List 0.52.0
+Astro Bucket List 0.54.2
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -248,7 +248,8 @@ both files untouched. Failed replacements attempt to restore both previous
 files and report recovery paths if restoration fails. Backups with other names
 are untouched. To recover, copy the .bak file to a new .sol filename and Open it.
 No timestamped backup copies are created.
-Use the Table, Finder chart and DSS survey image tabs in the main window.
+The main tabs are Table, Finder chart, DSS survey image, Observing night
+and Image review.
 With a Constellation filter active, choose Chart > All filtered objects on the
 Finder chart tab to show all current table rows together. The selected list and
 all other filters apply; export checks and highlighted rows do not limit it.
@@ -284,7 +285,7 @@ Constellation, Target band, Imaging status and Object type. Collection holds
 file actions, while Lists holds the selector, New list, List details and Delete
 list. The smaller list selector has no redundant label and sits above its actions. Collection and Lists
 are side by side. One collapsible Collection and lists section contains both groups above
-all three tabs. It starts expanded; click the header to hide or restore both.
+all tabs. It starts expanded. Click the header to hide or restore both.
 Collapsing keeps the window size unchanged and gives the freed height to the
 table or preview, retaining the active list, filters, sort order, checks and edits.
 Collection, Lists and the filter/sort groups stay compact at the left; extra
@@ -514,6 +515,41 @@ Find and automatic target-band classification. Manual types survive catalog
 updates and saving/reopening. Use catalog type or clear the field to restore
 the latest catalog classification. Cancel keeps the stored type unchanged.
 
+IMAGE REVIEW
+Open an image in PixInsight. In Image review, choose its main view.
+Refresh reads the current solution and metadata. The default search
+checks the whole collection and the local Messier and NGC/IC catalogs.
+Sources also offers collection only or all installed deep-sky catalogs.
+The preview shows the image with rings at the matching object centers.
+Click a ring to select its row. Inspect the image to confirm visibility.
+On wide screens the preview takes the space beyond the table columns.
+
+Automatic uses the view's screen transfer function (STF) when set and
+otherwise stretches dark previews. Choose Auto stretch to force a fresh
+stretch, Original pixels to omit it, or Positions only to hide the image.
+Only the reduced preview changes. Plate solving works on the original
+pixels, including linear data. No permanent stretch is needed.
+
+If the image has no solution, check the approximate J2000 center and scale
+in arcseconds per pixel. Use table target copies the selected object's
+coordinates. Blind solve can find both center and scale when an astrometric
+index is configured in Gaia preferences. Choose Plate solve to run the
+installed ImageSolver engine with local Gaia data. The review refreshes
+automatically. The new astrometry is undoable. Save the image separately
+to keep it. The engine can leave stars-r-NNN.csv and stars-t-NNN.csv
+in the system temporary directory, where NNN is the PixInsight instance.
+
+Double-click a catalog match to add it through the usual object editor.
+Select one or more collection objects and choose Apply image date to mark
+them imaged on the UTC observation start date. Confirm any replacements.
+If the date is missing, use Edit object. Save the collection to keep edits.
+
+Show footprint opens the Finder chart with the image boundary in red.
+It numbers selected rows, or the visible collection objects if none are
+selected. Choose up to 100 targets. Back restores the previous chart.
+The outline is included in SVG and PDF exports. Image review stays local.
+Only Plate solve changes image metadata. The image file is never autosaved.
+
 EDIT FINDER CHART LABELS
 Enable Edit labels above the Finder chart. Drag a catalog label, or select
 it and choose Size or Hide below the chart. Each line can be edited separately.
@@ -694,7 +730,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.52.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.54.2.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
