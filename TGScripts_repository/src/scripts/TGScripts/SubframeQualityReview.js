@@ -3,44 +3,38 @@
 // ImageView imports AstrometricMetadata, whose constructor needs this module
 // name. Define library constants before the FIRST include, including ImageView.
 // A test that includes this script can hide an incorrect standalone load order.
-// VERSION belongs to each imported library; do not inherit or leak it.
-#ifdef VERSION
-#undef VERSION
-#endif
-#ifgteq __PI_BUILD__ 1719
-#define VERSION "3.0.0"
-#define SETTINGS_VERSION 3
-#else
-#define VERSION "2.2.0"
-#define SETTINGS_VERSION 2
-#endif
 #define SETTINGS_MODULE "SQRPhotometry"
-#define SOLVER_SETTINGS_MODULE "SQRPhotometrySolver"
+#define TITLE "Subframe Quality Review"
 #include <pjsr/controls/ImageView.js>
 #include <pjsr/KeyCodes.jsh>
 #include <pjsr/ImageOp.jsh>
 #include <pjsr/controls/DateTimeEditor.js>
 #ifndef SQR_NO_PHOTOMETRY
+#include <pjsr/astrometry/ImageSolverEngine.js>
+#include <pjsr/utility/ScriptErrors.js>
+#include <pjsr/photometry/XPHOT.js>
+// ImageSolver supplies its own version. Only AperturePhotometry needs these
+// version constants, matching the engine shipped with build 1723.
+#ifdef VERSION
+#undef VERSION
+#endif
+#define VERSION "3.3.0"
+#define SETTINGS_VERSION 5
 // These src/scripts engines are internal components covered by this script's
 // signature. Revalidate compatibility after PixInsight updates and re-sign
 // SubframeQualityReview whenever any of these included components changes.
 #include <../src/scripts/AperturePhotometry/AperturePhotometryConfig.js>
 #include <../src/scripts/AperturePhotometry/AperturePhotometryEngine.js>
+#undef SETTINGS_VERSION
 #undef VERSION
-#ifgteq __PI_BUILD__ 1719
-#define VERSION "6.6.1"
-#else
-#define VERSION "6.5.0"
 #endif
-#include <../src/scripts/ImageSolver/ImageSolverEngine.js>
-#endif
-#undef VERSION
+#undef TITLE
 #ifndef SQR_LIBRARY
 #feature-id SubframeQualityReview : TG Scripts > Subframe Quality Review
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.81.2 -- PixInsight 1.9.6+, V8.
+/* Subframe Quality Review 0.84.0 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -64,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.81.2';
+const SQR_VERSION='0.84.0';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -187,7 +181,7 @@ function sqrSkyReference(session,group){
       r.metrics,r.backgroundMeans,r.relativeTransparency,r.transparencyInfo,r.guiding,r.guideQuality,r.guidePenalty])]);
    let cached=SQR_SKY_REFERENCES.get(group);
    if(cached?.signature===signature)return cached.path===null?null:group.rows.find(r=>r.registered.path===cached.path)||null;
-   let options={...sqrDefaults(),minStars},copy={...group,master:null,masterRow:null,rows:group.rows.map(r=>({...r,metrics:Object.fromEntries(Object.entries(r.metrics||{}).map(([k,v])=>[k,{...v}]))}))};
+   let options={...sqrDefaults(),minStars},copy={...group,master:null,masterRow:null,recoveredRows:[],rows:group.rows.map(r=>({...r,metrics:Object.fromEntries(Object.entries(r.metrics||{}).map(([k,v])=>[k,{...v}]))}))};
    sqrRank({options,groups:[copy],guiding:session.guiding});
    let best=copy.rows.filter(r=>!r.isMaster&&!r.reject&&!r.moved&&Number.isFinite(r.scoreWithoutCorners)&&sqrSkyBackground(r,false)>0)
       .sort((a,b)=>b.scoreWithoutCorners-a.scoreWithoutCorners||a.registered.path.localeCompare(b.registered.path))[0];
@@ -392,9 +386,9 @@ function sqrPlotReadingGuide(data){
    let bands=sqrPlotBands(data),palette=sqrPlotPalette(data,bands);
    const item=(color,label,meaning,line=false)=>'<tr><td width="56" align="center" bgcolor="'+(line?palette.background:color)+'">'+(line?'<font color="'+color+'"><b>━ ━ ━</b></font>':'&nbsp;')+'</td><td width="140"><b>'+sqrHTML(label)+'</b></td><td>'+sqrHTML(meaning)+'</td></tr>';
    html+=group('Image bars')+[
-      [SQR_SELECTED_BAR,'Cyan bar','Selected image. A dark teal border marks its full column.'],['#cba6f7','Purple bar','REVIEW candidate'],['#2d6cb5','Blue bar','Other kept subframe'],['#e57373','Red bar','Rejected or moved original']
+      [SQR_RECOVERED_COLOR,'Magenta bar','Recovered original. Excluded from the mean and correlation.'],[SQR_SELECTED_BAR,'Cyan bar','Selected image. A dark teal border marks its full column.'],['#cba6f7','Purple bar','REVIEW candidate'],['#2d6cb5','Blue bar','Other kept subframe'],['#e57373','Red bar','Rejected or moved original']
    ].map(row=>item(...row)).join('')+(data.hasMaster?item('#f9a825','Gold bar','Comparison master'):'');
-   html+=group('Reference lines')+item(palette.mean,'Green dashed','Mean of measured, unrejected subframes; excludes the master.',true);
+   html+=group('Reference lines')+item(palette.mean,'Green dashed','Mean of measured, retained WBPP subframes. Excludes the master and recovered lights.',true);
    if(sky&&data.skyModel?.valid&&data.skyModel.sqmValue!==null)html+=item(palette.sqm,'Pink dashed','Session SQM: below the line is darker; above is brighter.',true);
    if(data.showAutofocus&&data.autofocus?.length)html+=item(palette.focus,'Orange / AF','Autofocus start; AF shows the final focus position when known. Hover over a tag for details. '+data.autofocus.length+' starts in range.',true);
    if(bands.length){
@@ -1099,6 +1093,13 @@ function sqrMasterRow(group){
       reasons:['Integrated master: comparison only; cannot be rejected.']};
    return group.masterRow;
 }
+// Keep the statistical population intact. Only display/diagnostic consumers
+// opt into recovered rows. In particular, ordinary measurement sets never do.
+const SQR_RECOVERY_INFO='Recovered original. Masked areas excluded. Comparison only, excluded from group statistics, scores and ranks.';
+const SQR_RECOVERED_COLOR='#bc3980';
+function sqrDisplayRows(group,master=true){
+   return [...(master?sqrGroupRows(group):group.rows),...(group.recoveredRows||[])];
+}
 function sqrGroupRows(group){let master=sqrMasterRow(group);return master?[...group.rows,master]:group.rows;}
 /** Return UTC epoch milliseconds, or null when neither metadata source is valid.
  * Prefer the verified original, then the registered header; combine DATE-OBS and
@@ -1275,7 +1276,7 @@ function sqrGuideMeasurement(row,timeline,pixelScale){
 function sqrApplyGuiding(session,parsed,clock,enabled){
    if(!session)return;let scale=sqrGuidingScale(sqrSessionPixelScale(session)),timeline=sqrGuideTimeline(parsed,clock);
    session.guiding={enabled,clock:sqrClockText(clock),samples:timeline.rows.length,duplicates:timeline.duplicates,conflicts:timeline.conflicts,unresolved:timeline.unresolved,errors:parsed.errors};
-   for(let g of session.groups)for(let r of sqrGroupRows(g)){
+   for(let g of session.groups)for(let r of sqrDisplayRows(g)){
       r.guideMin=r.guideMax=r.guideAvg=r.guideQuality=r.guidePenalty=null;r.guiding=null;r.guidingIgnored=false;
       if(!enabled||r.isMaster)continue;let m=sqrGuideMeasurement(r,timeline,scale);r.guiding=m;r.guideMin=m.min;r.guideMax=m.max;r.guideAvg=m.avg;
       if(m.scorable){r.guideQuality=m.composite;r.guidePenalty=Math.min(10,Math.max(0,(m.ratio-1)/.75));}
@@ -1376,7 +1377,8 @@ function sqrAutofocusReport(path,result,zone,offset,error='',timeDescription='')
  * Reverse measured values while retaining the default missing-data priorities.
  * Acquisition-time sorting keeps undated frames and the master at the end;
  * incomplete Below-mean Quality comparisons remain last in either direction.
- * Stable timestamp ties and filename tie-breaks are independent of direction.
+ * Score reverses the complete rank order, including ties. Other sorts keep
+ * their existing filename or stable timestamp tie-breaks.
  */
 // Display order is independent of saved mode numbers, so rearranging the menu
 // preserves the sorting criterion in existing process instances and sessions.
@@ -1400,9 +1402,10 @@ function sqrReviewRows(group,candidatesOnly,mode,reverse=false){
       if(!Number.isFinite(x)||!Number.isFinite(y))return x<y?-1:x>y?1:0;
       return direction*(x-y);
    };
-   return sqrGroupRows(group).filter(r=>!candidatesOnly||(!r.isMaster&&sqrNeedsReview(r))).sort((a,b)=>{
+   return sqrDisplayRows(group).filter(r=>!candidatesOnly||(!r.isMaster&&sqrNeedsReview(r))).sort((a,b)=>{
       // Score and rank sorts keep the unscored comparison master last in both directions.
       if([0,6,7,13,15,18].includes(mode)&&!!a.isMaster!==!!b.isMaster)return a.isMaster?1:-1;
+      if(mode===0&&Number.isFinite(a.score)&&Number.isFinite(b.score))return direction*sqrCompareScores(a,b);
       let x,y;if(mode===1){x=a.metrics[0]?.signal??Infinity;y=b.metrics[0]?.signal??Infinity;}
       else if(mode===2){x=a.metrics[0]?.stars??Infinity;y=b.metrics[0]?.stars??Infinity;}
       else if(mode===3){x=-(a.metrics[0]?.fwhm??-Infinity);y=-(b.metrics[0]?.fwhm??-Infinity);}
@@ -1506,7 +1509,7 @@ function sqrKPIValue(row,kpi){
    return Number.isFinite(value)?value:null;
 }
 function sqrAvailableKPIs(group,includeMaster=true){
-   let rows=group?(includeMaster?sqrGroupRows(group):group.rows.filter(row=>!row.isMaster)):[];
+   let rows=group?(sqrDisplayRows(group,includeMaster)):[];
    return SQR_KPIS.filter(kpi=>!kpi.corners||rows.some(row=>sqrKPIValue(row,kpi)!==null));
 }
 // Describe the current scoring configuration, independently of plot availability.
@@ -1562,7 +1565,7 @@ function sqrMetricPlot(group,kpi,measureCorners,selectedRow=null,order='value',a
    // 10% vertical padding. They do not aggregate values into frequency bins.
    // Score and Below-mean Quality describe subframe comparisons only: remove the master
    // before ordering and spacing, so it leaves neither a bar nor an empty slot.
-   data.items=(includeMaster?sqrGroupRows(group):group.rows.filter(row=>!row.isMaster)).map(row=>({row,value:sqrKPIValue(row,kpi),time:sqrAcquisitionTime(row),master:!!row.isMaster,selected:row===selectedRow,review:!row.isMaster&&sqrNeedsReview(row),rejected:!row.isMaster&&!!(row.reject||row.moved)}))
+   data.items=(sqrDisplayRows(group,includeMaster)).map(row=>({row,value:sqrKPIValue(row,kpi),time:sqrAcquisitionTime(row),master:!!row.isMaster,selected:row===selectedRow,review:!row.isMaster&&sqrNeedsReview(row),rejected:!row.isMaster&&!!(row.reject||row.moved)}))
       .sort((a,b)=>chronological?Number(b.master)-Number(a.master)||(a.time===null)-(b.time===null)||(a.time??0)-(b.time??0):
          (a.value===null)-(b.value===null)||(a.value??0)-(b.value??0)||a.row.registered.path.localeCompare(b.row.registered.path));
    if(data.showAutofocus)data.autofocus=sqrAutofocusMarkers(data.items,autofocusRuns);
@@ -1621,7 +1624,7 @@ function sqrMetricPlot(group,kpi,measureCorners,selectedRow=null,order='value',a
    if(kpi.key==='skyBackground'&&skyModel?.valid&&skyModel.bortleClass)
       data.skyBands=sqrBortleShading(skyModel);
    data.masterClipped=data.master===null?'':data.master>data.high?'above':data.master<data.low?'below':'';
-   let kept=valid.filter(item=>!item.master&&!item.rejected);
+   let kept=valid.filter(item=>!item.master&&!item.rejected&&!item.row.recovery);
    if(kept.length)data.average=kept.reduce((sum,item)=>sum+item.value,0)/kept.length;
    return data;
 }
@@ -1678,7 +1681,7 @@ function sqrCorrelationText(correlation){
  * sort order never change the sample; rejection only changes point color.
  * Masters never enter the points, axes, counts, or correlation calculation. */
 function sqrScatterPlot(group,xKPI,yKPI,selectedRow=null){
-   let rows=(group?.rows||[]).filter(row=>!row.isMaster);
+   let rows=group?sqrDisplayRows(group,false):[];
    let data={xKPI,yKPI,items:[],count:0,missing:0,total:rows.length,correlation:sqrPearson([]),message:''};
    if(!group){data.message='Measure a group to compare two quality indicators.';return data;}
    for(let row of rows){
@@ -1686,7 +1689,7 @@ function sqrScatterPlot(group,xKPI,yKPI,selectedRow=null){
       if(paired)++data.count;else ++data.missing;
       if(paired)data.items.push({row,x,y,selected:row===selectedRow,review:sqrNeedsReview(row),rejected:!!(row.reject||row.moved)});
    }
-   data.correlation=sqrPearson(data.items);
+   data.correlation=sqrPearson(data.items.filter(item=>!item.row.recovery));
    if(!data.items.length){data.message='No images have both selected measurements. Measure the images, click Measure corners for regional indicators, or load guiding logs as needed.';return data;}
    data.xAxis=sqrScatterAxis(data.items.map(item=>item.x),xKPI);data.yAxis=sqrScatterAxis(data.items.map(item=>item.y),yKPI);
    return data;
@@ -1723,8 +1726,8 @@ function sqrScatterContent(data,generation=0){
       svg.push('</g><g stroke="#9399b2" pointer-events="none"><line y2="100%"/><line y1="100%" x2="100%" y2="100%"/></g>');
       // Preserve model indices for asynchronous selection despite drawing order.
       data.items.map((item,index)=>({item,index})).sort((a,b)=>Number(a.item.selected)-Number(b.item.selected)).forEach(({item,index})=>{
-         let color=item.selected?'#89dceb':item.rejected?'#e57373':item.review?'#cba6f7':'#2d6cb5';
-         let tip=(item.selected?'SELECTED · ':'')+(item.review?'REVIEW · ':'')+(item.rejected?'REJECTED · ':'')+sqrFileName(item.row.registered.path)+'\n'+data.xKPI.label+': '+sqrScatterNumber(item.x,data.xKPI)+'\n'+data.yKPI.label+': '+sqrScatterNumber(item.y,data.yKPI);
+         let color=item.row.recovery?SQR_RECOVERED_COLOR:item.selected?'#89dceb':item.rejected?'#e57373':item.review?'#cba6f7':'#2d6cb5';
+         let tip=(item.row.recovery?'RECOVERED · ':'')+(item.selected?'SELECTED · ':'')+(item.review?'REVIEW · ':'')+(item.rejected?'REJECTED · ':'')+sqrFileName(item.row.registered.path)+'\n'+data.xKPI.label+': '+sqrScatterNumber(item.x,data.xKPI)+'\n'+data.yKPI.label+': '+sqrScatterNumber(item.y,data.yKPI);
          if((data.xKPI.guiding||data.yKPI.guiding)&&item.row.guiding&&!item.row.guiding.scorable)tip+='\nPartial guiding data: '+item.row.guiding.reason;
          tip+='\nClick to select in Review and measurements';
          svg.push('<g class="point" data-index="'+index+'" tabindex="0" role="button" aria-label="'+sqrHTML(tip)+'"><title>'+sqrHTML(tip)+'</title>');
@@ -1778,9 +1781,9 @@ function sqrHistogramContent(data,generation=0){
       let selectedIndex=data.items.findIndex(item=>item.selected);
       if(selectedIndex>=0)svg.push('<rect class="selected-bin" x="'+(55+selectedIndex*spacing)+'" y="35" width="'+spacing+'" height="140" fill="#00566e" fill-opacity=".22" stroke="#00566e" stroke-width="2" vector-effect="non-scaling-stroke" pointer-events="none"/>');
       data.items.forEach((item,i)=>{if(item.value===null)return;let x=55+i*spacing+(spacing-width)/2,py=y(Math.max(data.low,Math.min(data.high,item.value))),cx=x+width/2;
-         let color=item.selected?SQR_SELECTED_BAR:item.master?'#f9a825':item.rejected?'#e57373':item.review?'#cba6f7':'#2d6cb5';
+         let color=item.row.recovery?SQR_RECOVERED_COLOR:item.selected?SQR_SELECTED_BAR:item.master?'#f9a825':item.rejected?'#e57373':item.review?'#cba6f7':'#2d6cb5';
          let outline=item.selected&&item.rejected?'#e57373':item.review?'#cba6f7':item.selected&&item.master?'#f9a825':'';
-         let tip=(item.selected?'SELECTED · ':'')+(item.master?'MASTER: ':item.review?'REVIEW: ':'')+(item.rejected?'REJECTED · ':'')+sqrFileName(item.row.registered.path)+' — '+title+': '+number(item.value)+(data.kpi.key==='belowMeanFraction'?' ('+item.row.belowMeanCount+' worse; '+item.row.belowMeanAvailable+' assessed of '+item.row.belowMeanTotal+' enabled'+(item.row.belowMeanComplete?'':'; incomplete')+')':'')+(item.master&&data.masterClipped?' (clipped '+data.masterClipped+' axis range)':'')+(item.master?'':' — '+sqrAcquisitionLabel(item.row));
+         let tip=(item.row.recovery?'RECOVERED · ':'')+(item.selected?'SELECTED · ':'')+(item.master?'MASTER: ':item.review?'REVIEW: ':'')+(item.rejected?'REJECTED · ':'')+sqrFileName(item.row.registered.path)+' — '+title+': '+number(item.value)+(data.kpi.key==='belowMeanFraction'?' ('+item.row.belowMeanCount+' worse; '+item.row.belowMeanAvailable+' assessed of '+item.row.belowMeanTotal+' enabled'+(item.row.belowMeanComplete?'':'; incomplete')+')':'')+(item.master&&data.masterClipped?' (clipped '+data.masterClipped+' axis range)':'')+(item.master?'':' — '+sqrAcquisitionLabel(item.row));
          if(data.skyModel?.valid&&!item.master){let m=data.skyModel,mu=sqrImageToSky(item.value,m.calibration);
             if(mu!==null)tip+=' — '+(m.calibration.transfer?'Green-relative estimate ':m.calibration.method==='sqm'?'SQM-based estimate ':'Approx. V-equivalent ')+mu.toFixed(2)+' mag/arcsec²'+(m.bortleClass?' — '+sqrBortleGrade(item.value,m)+' relative to Bortle '+sqrSkyBortleLabel(m):'')+
                (m.sqmValue!==null?' — '+(item.value<m.sqmValue?'Darker than':item.value>m.sqmValue?'Brighter than':'Equal to')+' session SQM':'');}
@@ -1953,6 +1956,28 @@ function sqrWBPPCommonRoot(paths){let parts=sqrDir(paths[0]).replace(/\\/g,'/').
    let root=parts.join('/');if(!root||/^[A-Za-z]:$/.test(root)||/^\/\/[^/]+$/.test(root))
       throw new Error('The imported lights need a common original-light folder below the drive root. Import one acquisition setup at a time.');
    return root;}
+// Retain only calibration path hints. A pre-run icon often lists raw flats
+// instead of the generated master. Their folders are hints, never inputs.
+function sqrWBPPCalibrationHints(groups,modern){
+   const out={};
+   for(let [i,kind] of ['Bias','Dark','Flat'].entries()){
+      const masters=new Set,dirs=new Set;
+      function record(path,master){
+         if(typeof path!=='string'||!path)return;
+         try{path=sqrWBPPAbsolute(path);}catch(_){return;}
+         if(!sqrImageFile(path))return;
+         if(master)masters.add(path);else dirs.add(sqrDir(path));
+      }
+      for(let g of groups){
+         if(!g||g.enabled===false||Number(g.imageType)!==i+(modern?1:0))continue;
+         record(g.masterFiles?.['0_0'],true);
+         for(let item of Array.isArray(g.fileItems)?g.fileItems:[])
+            if(item&&item.enabled!==false)record(item.filePath,item.isMaster===true||g.isMaster===true);
+      }
+      out[kind]={masters:[...masters],dirs:[...dirs]};
+   }
+   return out;
+}
 /** WBPP switched image-type numbering and UTF-8 storage in 3.0.1. The
  * WBPP 3.1/3.2 schema 1 uses registration step 5 and regular master 0_0.
  * For older instances use the input list, then discover outputs normally. */
@@ -1987,7 +2012,8 @@ function sqrWBPPDecodeRecord(record){
    if(lights.size>100000)throw new Error('Too many imported light frames. Import one acquisition setup at a time.');
    let list=Array.from(lights.values()),originals=sqrWBPPCommonRoot(list.map(l=>l.path));
    if(list.some(l=>sqrUnder(l.path,output)))throw new Error('WBPP light inputs include files inside its output directory. Import a setup containing original lights.');
-   return {schema:1,source:record.id,version:p.VERSION,wbpp:output,originals,lights:list,masters:Array.from(masters),disabled:[...disabled].filter(k=>!lights.has(k)).length};
+   return {schema:1,source:record.id,version:p.VERSION,wbpp:output,originals,lights:list,masters:Array.from(masters),
+      calibration:sqrWBPPCalibrationHints(groups,modern),disabled:[...disabled].filter(k=>!lights.has(k)).length};
 }
 // Exclude a constant-width band with rounded ends on the registered pixel grid.
 function sqrMaskTrail(image,start,end,width,region,ox,oy){
@@ -2472,16 +2498,453 @@ function sqrWBPPIntegrationElement(o,group){
 }
 // Let PixInsight decode its own process parameters and enumerations. A tiny
 // temporary XISF carries the single history entry, avoiding a full master read.
-function sqrRestoreIntegration(element,path){
+function sqrRestoreIntegration(element,path,kind='ImageIntegration'){
    let history=new XMLDocument,root=new XMLElement('ProcessingHistory');root.setAttribute('version','1.0');root.addChildNode(element);history.rootElement=root;
    let f=new FileFormatInstance(new FileFormat('.xisf',false,true)),im=new Image,windows=[];
    try{TGFileProtection.assertOutsideInstallation(path,'Temporary integration settings');im.allocate(1,1,1);
       if(!f.create(path,'verbosity 0'))throw Error('Could not stage WBPP settings.');
       f.writeImageProperty('PixInsight:ProcessingHistory',history.serialize());if(!f.writeImage(im)||!f.close())throw Error('Could not write WBPP settings.');
       windows=ImageWindow.open(path);let p=windows[0]?.mainView.initialProcessing[0];
-      if(!p||p.processId()!=='ImageIntegration')throw Error('PixInsight could not restore the saved ImageIntegration settings.');
+      if(!p||p.processId()!==kind)throw Error('PixInsight could not restore the saved '+kind+' settings.');
       return p;
    }finally{if(f.isOpen)f.close();im.free();for(let w of windows)w.forceClose();}
+}
+// The executed ImageCalibration recipe owns the filename and enabled flags.
+// Prefer its exact path, then explicit WBPP masters, then that exact filename
+// in recorded input folders. Never search recursively or select a raw input.
+function sqrRecoveryMasterPath(kind,source,template,hints,runDirs,locate){
+   if(!source)throw Error('Missing WBPP '+kind+' master name.');
+   const name=sqrFileName(source);
+   function compatible(path,inferred){
+      const m=sqrMetadata(path,true),type=m.type.toLowerCase().replace(/[^a-z]/g,'');
+      if(m.width!==template.width||m.height!==template.height||m.channels!==1||
+         ['camera','gain','binX','binY'].some(k=>m[k]&&template[k]&&m[k]!==template[k])||
+         (kind==='Flat'&&m.filter&&m.filter!==template.filter))return false;
+      if(type&&/bias|dark|flat|light/.test(type)&&!type.includes(kind.toLowerCase()))return false;
+      if(['OFFSET','SET-TEMP','READMODE'].some(k=>m.keywords[k]&&template.keywords[k]&&m.keywords[k]!==template.keywords[k]))return false;
+      // A directory hint alone is weaker than an actual saved master link.
+      if(inferred&&(type!=='master'+kind.toLowerCase()||!m.camera||
+         (kind==='Flat'&&m.filter!==template.filter)||
+         (kind==='Dark'&&Math.abs(m.exposure-template.exposure)>.001)))return false;
+      return true;
+   }
+   if(File.exists(source)){
+      if(!compatible(source,false))throw Error('WBPP calibration master does not match the original lights: '+source);
+      return source;
+   }
+   const explicit=hints?.masters||[],folders=[...(hints?.dirs||[]),...runDirs];
+   for(let [paths,inferred] of [[explicit,false],[folders.map(dir=>dir+'/'+name),true]]){
+      const found=new Set;
+      for(let path of new Set(paths)){
+         if(sqrFileName(path)!==name||!File.exists(path))continue;
+         try{if(compatible(path,inferred))found.add(sqrPath(path));}
+         catch(e){console.warningln('Cannot read WBPP calibration master: '+path+' — '+e);}
+      }
+      if(found.size===1)return found.values().next().value;
+      if(found.size>1){console.warningln('Several matching WBPP masters: '+[...found].join(', '));break;}
+   }
+   let selected=locate(source);
+   if(!selected)throw Error('Calibration master selection cancelled.');
+   if(sqrFileName(selected)!==name||!compatible(selected,false))throw Error('Choose the matching WBPP master: '+name);
+   return selected;
+}
+// Recovery is opt-in and isolated from the review list. Match the actual process
+// chain by paths, never by filter alone, and never execute a ProcessContainer.
+function sqrRecoverySetup(o,g,p,scratch,files,locate){
+   if(!sqrImportedRun(o)||!o.destination||!g.master||g.channels!==1)
+      throw Error('Recovery needs an imported WBPP run, a rejected-originals folder and a matching monochrome master.');
+   if(p.weightMode===ImageIntegration.CSVWeightsFile)throw Error('The saved CSV has no weights for pre-WBPP rejects.');
+   const log=sqrWBPPLogReport(o.wbpp),path=log&&sqrDir(log.path)+'/'+sqrFileName(log.path).slice(0,14)+'_ProcessContainer.xpsm';
+   if(!path||!File.exists(path)||new FileInfo(path).size>64*1024*1024)throw Error('Restore this run’s ProcessContainer.xpsm in logs/.');
+   const xml=File.readTextFile(path);
+   if(/<!DOCTYPE|<!ENTITY/i.test(xml))throw Error('Unsupported WBPP XML.');
+   const doc=new XMLDocument;doc.parse(xml);
+   const instances=doc.rootElement.childElementsByName('instance').filter(e=>e.attributeValue('class')==='ProcessContainer')
+      .flatMap(e=>e.childElementsByName('instance')).filter(e=>e.attributeValue('enabled')!=='false');
+   const param=(e,id)=>e.childElementsByName('parameter').find(t=>t.attributeValue('id')===id)?.text||'';
+   function targets(e,table,col,enabledOnly=false){
+      let t=e.childElementsByName('table').find(t=>t.attributeValue('id')===table);
+      return (t?.childElementsByName('tr')||[]).map(tr=>{
+         const cells=tr.childElementsByName('td');
+         if(enabledOnly&&cells.some(c=>c.attributeValue('id')==='enabled'&&c.attributeValue('value')==='false'))return '';
+         return cells.find(c=>c.attributeValue('id')===col)?.text||'';
+      });
+   }
+   function select(kind,predicate){
+      let list=instances.filter(e=>e.attributeValue('class')===kind&&predicate(e));
+      if(list.length!==1)throw Error('Expected one matching WBPP '+kind+' step. Found '+list.length+'.');
+      return list[0];
+   }
+   const eligible=sqrIntegrationMembership(p.images,g.rows.filter(sqrRetainedRegistered)).enabled;
+   const originals=new Map(eligible.filter(e=>e.row.original).map(e=>[sqrKey(e.row.original.path),e.row.original]));
+   const cal=select('ImageCalibration',e=>targets(e,'targetFrames','path').some(k=>originals.has(sqrKey(k))));
+   const template=originals.get(sqrKey(targets(cal,'targetFrames','path').find(k=>originals.has(sqrKey(k)))));
+   const output=(e,input)=>param(e,'outputDirectory')+'/'+param(e,'outputPrefix')+sqrBase(input)+param(e,'outputPostfix')+param(e,'outputExtension');
+   const calibrated=output(cal,template.path);
+   const sa=select('StarAlignment',e=>sqrKey(param(e,'outputDirectory'))===sqrKey(g.directory)&&
+      targets(e,'targets','image').some(k=>sqrKey(k)===sqrKey(calibrated)));
+   const registered=output(sa,calibrated),entry=eligible.find(e=>sqrKey(e.row.registered.path)===sqrKey(registered));
+   if(!entry)throw Error('Cannot verify a direct calibration and alignment chain for this integration.');
+   const local=p.normalization===ImageIntegration.LocalNormalization||p.rejectionNormalization===ImageIntegration.LocalRejectionNormalization;
+   const ln=local?select('LocalNormalization',e=>sqrKey(param(e,'outputDirectory')||g.directory)===sqrKey(sqrDir(entry.ln||registered))&&
+      targets(e,'targetItems','image').some(k=>sqrKey(k)===sqrKey(registered))):null;
+   function restore(e){
+      const kind=e.attributeValue('class'),tmp=File.uniqueFileName(scratch,12,kind+'-','.xisf');files.push(tmp);
+      const proc=sqrRestoreIntegration(e,tmp,kind);
+      proc.noGUIMessages=true;proc.overwriteExistingFiles=false;
+      proc.outputPrefix='';proc.outputExtension='.xisf';
+      return proc;
+   }
+   let ic=restore(cal),align=restore(sa),normalize=ln?restore(ln):null;
+   // Older saved SQR instances lack calibration hints. The run still records
+   // the source folders used to integrate darks and to calibrate raw flats.
+   const runDirs=new Set;
+   for(let e of instances){
+      const kind=e.attributeValue('class');
+      if(e===cal||!['ImageCalibration','ImageIntegration'].includes(kind))continue;
+      const table=kind==='ImageIntegration'?'images':'targetFrames';
+      for(let input of targets(e,table,'path',true)){
+         if(!input||sqrUnder(input,o.wbpp))continue;
+         runDirs.add(sqrDir(input));
+      }
+   }
+   for(let kind of ['Bias','Dark','Flat']){
+      if(!ic['master'+kind+'Enabled'])continue;
+      const field='master'+kind+'Path';
+      ic[field]=sqrRecoveryMasterPath(kind,ic[field],template,o.wbppImport.calibration?.[kind],runDirs,locate);
+      console.writeln('Recovery master '+kind.toLowerCase()+' — '+ic[field]);
+   }
+   if(!align.referenceIsFile||!File.exists(align.referenceImage)||
+      (normalize&&(normalize.referenceIsView||!File.exists(normalize.referencePathOrViewId))))throw Error('Restore the WBPP registration and normalization references.');
+   ic.outputPostfix='_c';align.outputPostfix='_r';align.generateDrizzleData=false;
+   align.generateMasks=false;align.generateDistortionMaps=false;align.targetCSVFilePath='';
+   if(normalize){
+      normalize.generateNormalizationData=true;normalize.generateInvalidData=false;
+      normalize.generateNormalizedImages=LocalNormalization.GenerateNormalizedImages_ViewExecutionOnly;
+      normalize.plotNormalizationFunctions=LocalNormalization.PlotNormalizationFunctions_DontPlot;
+      normalize.graphOutputDirectory='';normalize.outputPostfix='_n';
+   }
+   // Block duplicates and sources already accounted for by WBPP, including disabled inputs.
+   let names=new Set(o.wbppImport.lights.map(r=>sqrSourceStem(r.path))),dates=new Set;
+   for(let e of instances)if(e.attributeValue('class')==='ImageCalibration')
+      for(let k of targets(e,'targetFrames','path'))names.add(sqrSourceStem(k));
+   for(let r of g.rows)for(let m of [r.original,r.registered])if(m){names.add(sqrSourceStem(m.path));dates.add(m.date);}
+   for(let issue of log.entries||[])if(issue.path)names.add(sqrSourceStem(issue.path));
+   for(let input of p.images)names.add(sqrSourceStem(input[1]));
+   return {ic,align,normalize,template,names,dates};
+}
+function sqrRecoveryCandidate(o,setup,path){
+   if(!sqrUnder(sqrPath(path),sqrPath(o.destination)))throw Error('Choose a light from the rejected-originals folder.');
+   const m=sqrMetadata(path),t=setup.template;
+   if(!sqrIsLight(m)||m.channels!==1||m.keywords.BAYERPAT||!m.date||!m.camera||!m.filter||!m.exposure||
+      !sqrCompatible({...t,date:''},m)||m.width!==t.width||m.height!==t.height||
+      ['filter','gain','camera','binX','binY','object'].some(k=>m[k]!==t[k])||
+      ['OFFSET','SET-TEMP','READMODE','TELESCOP'].some(k=>m.keywords[k]!==t.keywords[k]))
+      throw Error('This light does not match the selected calibration group.');
+   // Plate-solved focal lengths can vary slightly even within the same run.
+   const focal=Number(t.keywords.FOCALLEN),other=Number(m.keywords.FOCALLEN);
+   if(focal>0&&other>0&&Math.abs(other/focal-1)>.01)throw Error('Focal length differs by more than 1% from the WBPP lights.');
+   if(setup.names.has(sqrSourceStem(path))||setup.dates.has(m.date))throw Error('Already present in WBPP or already selected.');
+   return m;
+}
+// Fit candidate sky to the same-filter master and a smooth differential gradient.
+// Tile medians suppress stars. Trim outliers before estimating residual scatter.
+function sqrObstructionFit(samples){
+   const n=7;
+   function solve(rows){
+      let m=Array.from({length:n},()=>new Float64Array(n+1));
+      for(let r of rows)for(let i=0;i<n;++i)for(let j=0;j<=n;++j)m[i][j]+=r.v[i]*r.v[j];
+      // Regularize the master term when the field contains very little structure.
+      m[6][6]+=1e-8;
+      for(let i=0;i<n;++i){
+         let k=i;for(let j=i+1;j<n;++j)if(Math.abs(m[j][i])>Math.abs(m[k][i]))k=j;
+         [m[k],m[i]]=[m[i],m[k]];
+         let d=m[i][i];if(Math.abs(d)<1e-13)throw Error('Insufficient sky coverage.');
+         for(let j=i;j<=n;++j)m[i][j]/=d;
+         for(let k=0;k<n;++k)if(k!==i){let f=m[k][i];for(let j=i;j<=n;++j)m[k][j]-=f*m[i][j];}
+      }
+      return m.map(row=>row[n]);
+   }
+   const error=(r,c)=>r.v[n]-c.reduce((s,b,i)=>s+b*r.v[i],0);
+   let best=null,loss=Infinity,keep=Math.floor(samples.length*.65);
+   // A clear center is required. A second, whole-field start helps detect a blocked center.
+   for(let seed of [samples,samples.filter(r=>Math.abs(r.v[1])<.5&&Math.abs(r.v[2])<.5)]){
+      if(seed.length<32)continue;
+      let c=solve(seed);
+      for(let pass=0;pass<8;++pass){
+         for(let r of samples)r.err=Math.abs(error(r,c));
+         let good=samples.slice().sort((a,b)=>a.err-b.err).slice(0,keep);
+         let cost=good.reduce((s,r)=>s+r.err*r.err,0);
+         if(cost<loss){best=c;loss=cost;}
+         c=solve(good);
+      }
+   }
+   if(!best)throw Error('Insufficient common field.');
+   for(let pass=0;pass<4;++pass){
+      const sigma=Math.max(1e-7,1.4826*sqrMedian(samples.map(r=>Math.abs(error(r,best)))));
+      best=solve(samples.filter(r=>Math.abs(error(r,best))<3*sigma));
+   }
+   const sigma=Math.max(1e-7,1.4826*sqrMedian(samples.map(r=>Math.abs(error(r,best)))));
+   for(let r of samples)r.z=error(r,best)/sigma;
+   return Math.abs(best[6])/sigma;
+}
+function sqrObstructionLimits(rects,w,h){
+   const center=[w/4,h/4,3*w/4,3*h/4];
+   let area=0,reason='';
+   for(let r of rects){
+      area+=(r[2]-r[0])*(r[3]-r[1]);
+      const overlaps=b=>b&&r[0]<b[2]&&r[2]>b[0]&&r[1]<b[3]&&r[3]>b[1];
+      if(overlaps(center))reason='Mask reaches the protected center.';
+   }
+   if(area*10>w*h*3)reason='Mask exceeds 30% of the frame.';
+   return {center,rects,percent:100*area/(w*h),reason};
+}
+function sqrObstructionMask(frame,master){
+   const w=frame.width,h=frame.height;
+   if(master.width!==w||master.height!==h||frame.numberOfNominalChannels!==1||master.numberOfNominalChannels!==1)
+      throw Error('Recovery requires aligned monochrome images of the same dimensions.');
+   const size=Math.max(12,Math.round(Math.max(w,h)/128)),nx=Math.ceil(w/size),ny=Math.ceil(h/size);
+   const X=i=>Math.floor(i*w/nx),Y=j=>Math.floor(j*h/ny);
+   let tiles=[],samples=[],aa=0,bb=0,ab=0;
+   for(let j=0;j<ny;++j){
+      const rows=Y(j+1)-Y(j),rect=new Rect(0,Y(j),w,Y(j+1)),a=new Float32Array(w*rows),b=new Float32Array(w*rows);
+      frame.getSamples(a,rect,0);master.getSamples(b,rect,0);
+      for(let i=0;i<nx;++i){
+         let u=[],v=[],x=(2*i+1)/nx-1,y=(2*j+1)/ny-1;
+         for(let k=0;k<16;++k)for(let l=0;l<16;++l){
+            let t=w*Math.floor((k+.5)*rows/16)+X(i)+Math.floor((l+.5)*(X(i+1)-X(i))/16);
+            if(a[t]>0&&b[t]>0&&Number.isFinite(a[t]+b[t])){u.push(a[t]);v.push(b[t]);}
+         }
+         let r={i,j,missing:u.length<224};tiles.push(r);
+         if(r.missing)continue;
+         let a0=sqrMedian(u),b0=sqrMedian(v);
+         // Verify that the fine structure coincides, independently of smooth sky gradients.
+         for(let k=0;k<u.length;++k){
+            let da=Math.min(.08,Math.max(0,u[k]-a0)),db=Math.min(.08,Math.max(0,v[k]-b0));
+            aa+=da*da;bb+=db*db;ab+=da*db;
+         }
+         r.v=[1,x,y,x*x,x*y,y*y,b0,a0];samples.push(r);
+      }
+   }
+   if(samples.length<100||samples.length<tiles.length*.7||!(ab>.60*Math.sqrt(aa*bb)))
+      throw Error('Too little common field or stellar structure to confirm alignment with the master.');
+   const contrast=sqrObstructionFit(samples);
+   // Grow coherent bright or dark residuals, then pad by two tiles for soft edges.
+   // Missing registration coverage counts against the same area and center limits.
+   const neighbors=(r,d,fn)=>{
+      for(let y=Math.max(0,r.j-d);y<=Math.min(ny-1,r.j+d);++y)
+         for(let x=Math.max(0,r.i-d);x<=Math.min(nx-1,r.i+d);++x)fn(tiles[y*nx+x]);
+   };
+   // Allow for PSF differences in bright star halos visible in the master.
+   for(let r of samples)if(Math.abs(r.z)>=2.5){
+      let sky=[];neighbors(r,5,t=>{if(t.v)sky.push(t.v[6]);});
+      let halo=Math.max(0,r.v[6]-sqrMedian(sky));
+      r.z/=Math.hypot(1,.12*contrast*halo);
+   }
+   let detected=false,interior=false;
+   for(let r of samples){
+      if(r.seen||Math.abs(r.z)<5)continue;
+      const sign=Math.sign(r.z),blob=[r];r.seen=true;
+      for(let k=0;k<blob.length;++k)neighbors(blob[k],1,t=>{
+         if(!t.seen&&sign*t.z>=2.5){t.seen=true;blob.push(t);}
+      });
+      if(blob.filter(t=>Math.abs(t.z)>=5).length<4)continue;
+      detected=true;
+      for(let t of blob)neighbors(t,2,q=>q.mask=true);
+   }
+   // Every connected exclusion must reach the image boundary.
+   for(let r of tiles)if(r.missing)r.mask=true;
+   let queue=tiles.filter(t=>t.mask&&(!t.i||!t.j||t.i===nx-1||t.j===ny-1));
+   for(let t of queue)t.edge=true;
+   for(let k=0;k<queue.length;++k)neighbors(queue[k],1,t=>{
+      if(t.mask&&!t.edge){t.edge=true;queue.push(t);}
+   });
+   let rects=[];
+   for(let j=0;j<ny;++j)for(let i=0;i<nx;){
+      let first=i;
+      while(i<nx&&tiles[j*nx+i].mask){if(!tiles[j*nx+i].edge)interior=true;++i;}
+      if(i>first)rects.push([X(first),Y(j),X(i),Y(j+1)]);else ++i;
+   }
+   let result=sqrObstructionLimits(rects,w,h);
+   if(!result.reason)result.reason=interior?'An exclusion is detached from the border.':detected?'':'No reliable border obstruction detected.';
+   return result;
+}
+function sqrRecoverOriginal(o,g,setup,path,dir,files){
+   const m=sqrRecoveryCandidate(o,setup,path),{ic,align,normalize}=setup;
+   TGFileProtection.assertOutsideInstallation(dir,'Temporary recovery folder');
+   if(File.directoryExists(dir))throw Error('Recovery folder already exists.');
+   File.createDirectory(dir);files.push(dir);
+   const stem=dir+'/'+sqrBase(path),c=stem+'_c.xisf',registered=stem+'_c_r.xisf',masked=stem+'_recovered.xisf';
+   const ln=normalize?File.changeExtension(masked,'.xnml'):'';
+   files.push(c,registered,masked);if(ln)files.push(ln);
+   const run=(proc,expected)=>{
+      proc.outputDirectory=dir;
+      if(!proc.executeGlobal()||!File.exists(expected))throw Error(proc.processId()+' failed. See the PixInsight console.');
+   };
+   try{
+      ic.targetFrames=[[true,path]];run(ic,c);
+      align.targets=[[true,true,c]];run(align,registered);
+      let a=null,b=null,mask;
+      try{
+         a=sqrReadImage(registered);b=sqrReadImage(g.master,true);
+         if(a.width!==g.width||a.height!==g.height)throw Error('Registration grid differs from the WBPP run.');
+         mask=sqrObstructionMask(a,b);
+      }finally{if(a)a.free();if(b)b.free();}
+      const row={original:m,unmasked:registered,borderMask:mask,masterFingerprint:sqrFingerprint(g.master),
+         recovery:{name:sqrFileName(path),percent:mask.percent},metrics:{},match:'Recovered',reject:false,moved:false};
+      if(mask.reason)return row;
+      const windows=ImageWindow.open(registered);
+      try{
+         const win=windows[0],v=win.mainView;v.beginProcess();
+         try{for(let r of mask.rects)v.image.setSamples(new Float32Array((r[2]-r[0])*(r[3]-r[1])),new Rect(...r),0);}
+         finally{v.endProcess();}
+         if(!win.saveAs(masked,false,false,false,false))throw Error('Cannot write masked copy.');
+      }finally{for(let win of windows)win.forceClose();}
+      // Estimate local scaling from valid pixels only. Never reuse another light's XNML.
+      if(normalize){normalize.targetItems=[[true,masked]];run(normalize,ln);}
+      row.registered=sqrMetadata(masked);row.ln=ln;row.lnFingerprint=ln?sqrFingerprint(ln):'';
+      return row;
+   }finally{if(File.exists(c))TGFileProtection.removeFile(c,'Temporary calibrated light');}
+}
+// Native ImageAnalysis takes rectangular images. Find the largest clear
+// rectangle in each region on the exact mask grid (variable-width histogram).
+function sqrClearMaskRect(field,rects){
+   const [l,t,r,b]=field,xs=new Set([l,r]),ys=new Set([t,b]),blocked=[];
+   for(let [a,c,d,e] of rects){
+      a=Math.max(l,a);c=Math.max(t,c);d=Math.min(r,d);e=Math.min(b,e);
+      if(a>=d||c>=e)continue;
+      xs.add(a);xs.add(d);ys.add(c);ys.add(e);blocked.push([a,c,d,e]);
+   }
+   const X=[...xs].sort((a,b)=>a-b),Y=[...ys].sort((a,b)=>a-b),height=new Int32Array(X.length);
+   let best=null,area=0;
+   for(let j=1;j<Y.length;++j){
+      for(let k=0;k<X.length-1;++k)height[k]+=Y[j]-Y[j-1];
+      for(let [a,c,d,e] of blocked)if(c<Y[j]&&e>=Y[j])height.fill(0,X.indexOf(a),X.indexOf(d));
+      let stack=[];
+      for(let k=0;k<X.length;++k){
+         let start=X[k];
+         while(stack.length&&stack[stack.length-1][1]>height[k]){
+            let [x,h]=stack.pop();start=x;
+            const size=(X[k]-x)*h;
+            if(size>area){area=size;best=[x,Y[j]-h,X[k],Y[j]];}
+         }
+         if(height[k]&&(!stack.length||stack[stack.length-1][1]<height[k]))stack.push([start,height[k]]);
+      }
+   }
+   return best;
+}
+// Background uses every positive, finite unmasked sample, including clear
+// areas outside the PSF rectangle. The registered copy has exact mask zeros.
+function sqrRecoveredMean(im,region){
+   let [x,y,r,b]=region,count=0,sum=0;
+   const data=new Float32Array((r-x)*Math.min(128,b-y));
+   while(y<b){
+      const end=Math.min(y+128,b),n=(end-y)*(r-x);
+      im.getSamples(data,new Rect(x,y,r,end),0);
+      for(let k=0;k<n;++k)if(data[k]>0&&Number.isFinite(data[k])){sum+=data[k];++count;}
+      y=end;
+   }
+   return count?sum/count:null;
+}
+function sqrValidateRecovery(row,g,o){
+   if(!row.recovery||row.borderMask.reason||!o.destination||!sqrUnder(row.original.path,sqrPath(o.destination))||
+      sqrFingerprint(row.original.path)!==row.original.fingerprint||
+      sqrFingerprint(row.registered.path)!==row.registered.fingerprint||
+      sqrFingerprint(g.master)!==row.masterFingerprint||(row.ln&&sqrFingerprint(row.ln)!==row.lnFingerprint))
+      throw Error('Recovery inputs changed. Refresh the file list and prepare this light again: '+sqrFileName(row.original.path));
+}
+// ImageAnalysis returns both the relative extinction and the atmospheric
+// residual. Their difference is the fitted line. Evaluate that fixed line for
+// the recovered exposure without adding it to the native group fit.
+function sqrRecoveredCloud(g,row,reference,cloud){
+   row.cloudExtinction=null;
+   const info=row.cloudExtinctionInfo={airmass:cloud?.airmass,altitude:cloud?.altitude,
+      error:'An ordinary-frame atmospheric baseline, airmass and transparency are required.'};
+   const pairs=g.rows.map(r=>r.nativeExtinction).filter(m=>Number.isFinite(m?.value)&&
+      Number.isFinite(m.cloud?.value)&&m.cloud.airmass>0).sort((a,b)=>a.cloud.airmass-b.cloud.airmass);
+   if(!reference||!Number.isFinite(row.transparencyInfo?.extinction)||!(info.airmass>0)||pairs.length<5)return;
+   const a=pairs[0],b=pairs[pairs.length-1],span=b.cloud.airmass-a.cloud.airmass;
+   const value=m=>m.value-m.cloud.value,slope=span<.05?0:(value(b)-value(a))/span;
+   const baseline=x=>value(a)+slope*(x-a.cloud.airmass);
+   if(pairs.some(m=>Math.abs(value(m)-baseline(m.cloud.airmass))>.0001))return;
+   row.cloudExtinction=reference.nativeExtinction.value+row.transparencyInfo.extinction-baseline(info.airmass);
+   info.error='';
+}
+function sqrRecoverySignature(g){
+   return JSON.stringify([g.measureSignature,g.roi,sqrTransparencyReference(g)?.registered.path,g.extinctionSensitivity,g.extinctionSiteKey]);
+}
+function sqrMeasureRecovered(g,o,active,notify){
+   const reference=sqrTransparencyReference(g);
+   for(const row of g.recoveredRows||[]){
+      sqrValidateRecovery(row,g,o);
+      let signature=sqrRecoverySignature(g);
+      if(row.measureSignature!==signature){
+         row.metrics={};row.backgroundMeans={channel:0,previews:{}};
+         sqrClearTransparency(row);row.measureSignature=signature;
+      }
+      const corners=JSON.stringify(g.regions.slice(1));
+      if(corners!==row.cornerSignature){
+         for(let i=1;i<=5;++i)delete row.metrics[i];
+         row.backgroundMeans.previews={};row.cornerSignature=corners;
+      }
+      const needed=active.filter(i=>!row.metrics[i]);
+      if(!needed.length)continue;
+      sqrTick(notify,'Measuring recovered light — '+row.recovery.name);
+      const dir=sqrDir(row.registered.path),regions=g.regions.map(r=>sqrClearMaskRect(r,row.borderMask.rects));
+      const jobs=[],files=[],newJob=(i,target)=>{
+         let path=File.uniqueFileName(dir,12,'measure-','.xisf'),r=regions[i];
+         TGFileProtection.assertOutsideInstallation(path,'Temporary recovery measurement');
+         files.push(path);return {path,row:target,region:i,pixels:(r[2]-r[0])*(r[3]-r[1])};
+      };
+      try{
+         let im=sqrReadImage(row.registered.path);
+         try{
+            for(let i of needed){
+               let value=sqrRecoveredMean(im,g.regions[i]);
+               if(i)row.backgroundMeans.previews[i]=value;else row.backgroundMeans.whole=value;
+               const r=regions[i];
+               if(!r||Math.min(r[2]-r[0],r[3]-r[1])<32){
+                  row.metrics[i]={valid:false,error:'Too little unmasked area for PSF measurements.'};continue;
+               }
+               jobs.push(newJob(i,row));
+            }
+         }finally{im.free();}
+         const prepare=(target,batch)=>{
+            const result=sqrPrepareCrops({path:target.registered.path,width:g.width,height:g.height,channels:1,
+               regions,observation:sqrRowObservation(target,o.observingSite),exposure:sqrExposure(target),backgroundMeans:{whole:null,previews:{}},jobs:batch});
+            if(result.error)throw Error(result.error);
+         };
+         if(jobs.length)prepare(row,jobs);
+         const field=jobs.find(j=>j.region===0);
+         if(field){
+            const pair=[field];
+            if(reference){
+               const ref=newJob(0,{metrics:{}});ref.measureMetrics=false;prepare(reference,[ref]);pair.unshift(ref);
+            }
+            sqrMeasureBatch(pair,o);
+            if(reference&&pair.some(j=>j.extinction?.error)){
+               for(let j of pair)j.measureMetrics=false;
+               sqrMeasureBatch(pair,o,false,.65);
+            }
+            const a=pair[0].extinction,b=field.extinction;
+            const error=!reference?'No ordinary subframe transparency reference.':a?.error||b?.error;
+            if(!error&&Number.isFinite(b?.value-a?.value)){
+               const extinction=b.value-a.value;
+               row.relativeTransparency=Math.pow(10,-.4*extinction);
+               row.transparencyInfo={reference:reference.registered.path,extinction,exposure:b.exposure,error:''};
+            }else row.transparencyInfo={error:error||'No common stellar flux measurement.'};
+            sqrRecoveredCloud(g,row,reference,b?.cloud);
+         }
+         const patches=jobs.filter(j=>j.region!==0);if(patches.length)sqrMeasureBatch(patches,o);
+         row.clearRegions=regions;
+      }catch(e){row.measureSignature='';throw e;}
+      finally{for(let path of files)if(File.exists(path))TGFileProtection.removeFile(path,'Temporary recovery measurement');}
+   }
+}
+function sqrPickRecoveryMaster(path){
+   const d=new OpenFileDialog;d.caption='Locate WBPP master — '+sqrFileName(path);
+   d.filters=[['WBPP master','*.xisf','*.fit','*.fits']];d.multipleSelections=false;d.initialPath=path;
+   return d.execute()?d.fileName:null;
 }
 function sqrIntegrationMembership(images,rows){
    let retained=new Map,enabled=[],disabled=0;
@@ -2550,7 +3013,7 @@ function sqrReviewedMasterVersions(wbpp,group,groups){
             if(possible.length!==1||possible[0]!==group)continue;
          }
          let when=stamp?stamp[1]+' '+stamp[2]+':'+stamp[3]+':'+stamp[4]+'.'+stamp[5]+' UTC':find.name;
-         let counts=[['NCOMBINE',' kept'],['SQRREJ',' excluded'],['SQRTRAIL',' masked']]
+         let counts=[['NCOMBINE',' kept'],['SQRREJ',' excluded'],['SQRTRAIL',' masked'],['SQRRECOV',' recovered']]
             .filter(([id])=>m.keywords[id]!==undefined).map(([id,label])=>m.keywords[id]+label);
          versions.push({path,width:m.width,height:m.height,fingerprint:m.fingerprint,when,
             created:stamp?when.replace(' UTC',''):m.keywords.DATE||'',
@@ -2559,19 +3022,27 @@ function sqrReviewedMasterVersions(wbpp,group,groups){
    }while(find.next());}finally{find.end();}
    versions.sort((a,b)=>b.when.localeCompare(a.when));return {versions,unreadable};
 }
-function sqrWriteReviewedMaster(path,windows,ids,groupKey){
+function sqrWriteReviewedMaster(path,windows,ids,groupKey,recovered=[]){
    let f=new FileFormatInstance(new FileFormat('.xisf',false,true));
    try{if(!f.create(path,'verbosity 0',windows.length))throw Error('Cannot create reviewed master light.');
       windows.forEach((w,i)=>{let d=new ImageDescription;d.bitsPerSample=w.bitsPerSample;d.ieeefpSampleFormat=w.isFloatSample;d.imageType=i===0?ImageType.MasterLight:w.imageType;
          if(!f.setOptions(d))throw Error('Unsupported output image options.');
          f.keywords=w.keywords;w.mainView.exportProperties(f);f.setImageId(ids[i]);
          if(i===0&&groupKey)f.writeImageProperty(SQR_MASTER_GROUP_PROPERTY,groupKey);
+         if(i===0&&recovered.length)f.writeImageProperty('SubframeQualityReview:RecoveredLights',JSON.stringify(recovered));
          let pc=w.mainView.initialProcessing;if(pc.length){let entries='';for(let j=0;j<pc.length;++j)entries+=pc[j].toSource('XPSM 1.0');
             f.writeImageProperty('PixInsight:ProcessingHistory','<ProcessingHistory version="1.0">'+entries+'</ProcessingHistory>');}
          if(!f.writeImage(w.mainView.image))throw Error('Cannot write '+ids[i]+' to the reviewed master.');
       });
       if(!f.close())throw Error('Cannot finish writing the reviewed master.');
    }finally{if(f.isOpen)f.close();}
+}
+function sqrReviewedRecoveries(g,o){
+   return (g.recoveredRows||[]).filter(r=>r.approved&&!r.reject).map(row=>{
+      sqrValidateRecovery(row,g,o);
+      if(row.measureSignature!==sqrRecoverySignature(g)||!row.metrics[0]?.valid)throw Error('Measure or exclude the recovered light before integration: '+row.recovery.name);
+      return {row,ln:row.ln,recovery:row.recovery};
+   });
 }
 function sqrIntegrateReviewedGroup(options,group,notify,useMasks=true,confirmInputs=null){
    if(!sqrImportedRun(options))throw Error('Import WBPP before creating the reviewed master.');
@@ -2583,20 +3054,22 @@ function sqrIntegrateReviewedGroup(options,group,notify,useMasks=true,confirmInp
       scratch=File.uniqueFileName(File.systemTempDirectory,20,'SQR-integrate-','');TGFileProtection.assertOutsideInstallation(scratch,'Temporary integration folder');File.createDirectory(scratch);
       let settings=scratch+'/settings.xisf';files.push(settings);let p=sqrRestoreIntegration(recipe.element,settings);
       const plan=sqrIntegrationMembership(p.images,rows);
-      let entries=plan.enabled;
+      let entries=plan.enabled,recovered=[];
       if(confirmInputs){
          const choice=confirmInputs(plan);
          if(!choice)return null;
          if(choice.includeExtra===true)entries=entries.concat(plan.extra);
          useMasks=choice.useMasks;
-      }
+         if(choice.includeRecovered!==false)recovered=sqrReviewedRecoveries(group,options);
+      }else recovered=sqrReviewedRecoveries(group,options);
+      entries=entries.concat(recovered);
       const count=entries.length;
       if(count<3)throw Error('ImageIntegration needs at least three eligible lights. Selected inputs: '+count+'.');
       let repairs=0;
-      for(let {row} of entries){
+      for(let {row,recovery} of entries){
          let m=row.registered;if(m.width!==group.width||m.height!==group.height||m.channels!==group.channels)throw Error('Incompatible registered light: '+m.path);
          if(sqrFingerprint(m.path)!==m.fingerprint)throw Error('Registered light changed. Refresh the file list: '+m.path);
-         if(useMasks){let saved=sqrReadTrailState(wbpp,row);
+         if(useMasks&&!recovery){let saved=sqrReadTrailState(wbpp,row);
             if(saved.trailCopy!==(row.trailCopy||'')||JSON.stringify(saved.trailBands)!==JSON.stringify(row.trailBands||[]))throw Error('Trail mask changed. Refresh the file list: '+m.path);
             if(row.trailBands?.length)++repairs;}
       }
@@ -2604,7 +3077,7 @@ function sqrIntegrateReviewedGroup(options,group,notify,useMasks=true,confirmInp
       TGFileProtection.assertOutsideInstallation(target,'Reviewed master light');if(!File.directoryExists(dir))File.createDirectory(dir,true);
       if(File.exists(target))throw Error('Master light already exists: '+target);
       sqrReviewedIntegrationInputs(p,rows,scratch,files,useMasks,entries);
-      if(repairs){p.rangeLow=p.rangeClipLow?Math.max(0,p.rangeLow):0;p.rangeClipLow=true;}
+      if(repairs||recovered.length){p.rangeLow=p.rangeClipLow?Math.max(0,p.rangeLow):0;p.rangeClipLow=true;}
       p.generateDrizzleData=false;p.closePreviousImages=false;p.showImages=false;p.noGUIMessages=true;p.generateIntegratedImage=true;
       sqrTick(notify,'Integrating '+count+' retained registered lights');
       if(!p.executeGlobal())throw Error('ImageIntegration failed. See the PixInsight console.');
@@ -2615,13 +3088,14 @@ function sqrIntegrateReviewedGroup(options,group,notify,useMasks=true,confirmInp
          if(typeof p[key]==='string'&&p[key]){let w=ImageWindow.windowById(p[key]);if(!w.isNull){owned.push(w);ids.push(id);}}
       }
       if(p.numberOfImages!==count)throw Error('ImageIntegration used '+p.numberOfImages+' of '+count+' selected lights. See the PixInsight console before saving a reviewed master.');
-      let keys=win.keywords.filter(k=>!['IMAGETYP','NCOMBINE','SQRREJ','SQRTRAIL','FILTER'].includes(k.name));
+      let keys=win.keywords.filter(k=>!['IMAGETYP','NCOMBINE','SQRREJ','SQRTRAIL','SQRRECOV','FILTER'].includes(k.name));
       keys.push(new FITSKeyword('IMAGETYP',"'Master Light'",''),new FITSKeyword('NCOMBINE',String(count),'Integrated registered exposures'),
-         new FITSKeyword('SQRREJ',String(group.rows.length-count),'Excluded registered exposures'),
+         new FITSKeyword('SQRREJ',String(group.rows.length-count+recovered.length),'Excluded registered exposures'),
          new FITSKeyword('SQRTRAIL',String(repairs),'Inputs with reviewed trail masks'));
+      if(recovered.length)keys.push(new FITSKeyword('SQRRECOV',String(recovered.length),'Recovered border-masked lights'));
       if(group.filter)keys.push(new FITSKeyword('FILTER',"'"+group.filter.replace(/'/g,"''")+"'",''));win.keywords=keys;
       let staged=File.uniqueFileName(dir,20,'.sqr-master-','.xisf');files.push(staged);TGFileProtection.assertOutsideInstallation(staged,'Staged master light');
-      sqrWriteReviewedMaster(staged,owned,ids,sqrMasterGroupKey(wbpp,group));
+      sqrWriteReviewedMaster(staged,owned,ids,sqrMasterGroupKey(wbpp,group),recovered.map(e=>e.recovery));
       if(File.exists(target))throw Error('Master light already exists: '+target);
       TGFileProtection.assertOutsideInstallation(target,'Reviewed master light');File.moveFile(target,staged);return target;
    }finally{
@@ -2670,10 +3144,26 @@ function sqrParseWBPPLog(text,smartReport=false){
    const unique=(map,path,value)=>{let key=sqrKey(path);
       if(!map.has(key))map.set(key,value);
       else if(map.get(key)!==null&&sqrKey(map.get(key))!==sqrKey(value))map.set(key,null);};
+   // WBPP may integrate a normalization subset before the final stack.
+   // Keep each table separate. Its weights are relative to that stack only.
+   const integrationWeights=[];
+   let table=null,weightPath='';
    let remaining=0,declared=null,hasFooter=false,hasHeader=false,interrupted=false;
    let psfScale=false,target='',scaleError='',output='';
    for(let raw of text.split(/\r?\n/)){
       let line=raw.replace(/^\[\d{4}-\d\d-\d\d [\d:.]+\]\s*/,'').trim(),m;
+      if(/^Normalized image weights:$/i.test(line)){
+         table=new Map;weightPath='';integrationWeights.push(table);
+      }else if(table&&line){
+         if(!weightPath&&(m=/^\[\s*\d+\]\s+(.+\.(?:xisf|fits?|fts))$/i.exec(line)))
+            weightPath=sqrKey(m[1]);
+         else{
+            const value=weightPath?sqrPositiveMetadata(line):null;
+            if(value!==null)table.set(weightPath,value);
+            else table=null;
+            weightPath='';
+         }
+      }
       if(/^Weighted Batch Preprocessing\s+\d/i.test(line))hasHeader=true;
       if(/^\* Weighted Batch Preprocessing:\s*\d/.test(line))hasFooter=true;
       if(/^\*+ Warning: The execution was interrupted/i.test(line))interrupted=true;
@@ -2728,12 +3218,13 @@ function sqrParseWBPPLog(text,smartReport=false){
       }
    }
    const usable=complete&&(!authoritative||summary.length===declared);
-   return {entries,scales,usable,note:usable?'':'Incomplete WBPP run or exclusion list. Findings are informational.'};
+   return {entries,scales,integrationWeights,usable,note:usable?'':'Incomplete WBPP run or exclusion list. Findings are informational.'};
 }
 // Original-only failures stay outside measurement, ranking, Blink and trial stacks.
 // Confirmed moves also handle verified exclusions without a registered counterpart.
 function sqrDecisionRows(session){return (session?.groups||[]).flatMap(g=>g.rows).concat(session?.logOnly||[]);}
 function sqrRejectTip(row){
+   if(row.recovery)return 'Exclude from integration only. The original stays in the rejected folder.';
    const action=row.isMaster?'The master cannot be rejected.':row.moved?'Original moved to: '+row.movedTo+'\nSelect Undo moved originals to restore it.':
       'Click to '+(row.reject?'keep':'reject')+' this original, or select the row and press Space.';
    return action+(row.wbppReason?'\nWBPP run log: '+row.wbppReason:'');
@@ -3010,6 +3501,7 @@ function sqrFinalizeCloudExtinction(group){
       ' have usable relative extinction and known airmass; at least five are required. The atmospheric baseline is fitted separately for this filter group.';
 }
 function sqrCloudExtinctionDescription(row){
+   if(row.recovery&&Number.isFinite(row.cloudExtinction))return 'Estimated from the clear-field transparency and the unchanged WBPP subframe atmospheric baseline. Airmass '+sqrFmt(row.cloudExtinctionInfo.airmass,3)+'.';
    let info=row.cloudExtinctionInfo;
    return Number.isFinite(row.cloudExtinction)&&!row.isMaster?'Cloud extinction: '+sqrFmt(row.cloudExtinction,4)+' mag.\nAirmass: '+sqrFmt(info?.airmass,4)+
       '; altitude: '+sqrFmt(info?.altitude,2)+'°.\nNative ImageAnalysis residual after removing the atmospheric baseline.':
@@ -3094,7 +3586,7 @@ function sqrSkyQualityInputs(row,withCorners){
    return {transparency,brightness,pedestal,exposure,rate,error:''};
 }
 function sqrUpdateSkyQuality(group,withCorners){
-   let all=sqrGroupRows(group);
+   let all=sqrDisplayRows(group);
    let referenceKeys=new Set(group.rows.filter(r=>Number.isFinite(r.relativeTransparency)&&r.transparencyInfo?.reference).map(r=>sqrKey(r.transparencyInfo.reference)));
    let reference=referenceKeys.size===1?group.rows.find(r=>sqrKey(r.registered.path)===[...referenceKeys][0]):null;
    // R1 and R2 need independent background bases even when the other mode is
@@ -3428,6 +3920,7 @@ function sqrAnalyze(session,notify){
    }
    sqrMeasureGroups(session.groups,{...o,observingSite:sqrRunSite(session).site||sqrFallbackSite(o)},active,notify);
    if(o.measureCorners)for(let g of session.groups)sqrRetrySparseCorners(g,o,notify);
+   for(let g of session.groups)if(g.recoveredRows?.length)sqrMeasureRecovered(g,{...o,observingSite:sqrRunSite(session).site||sqrFallbackSite(o)},active,notify);
    sqrRank(session);return session;
 }
 const SQR_MASTER_SCORE_INFO='Integrated master: measurements only; excluded from Score and R1–R4 ranks.';
@@ -3441,11 +3934,16 @@ function sqrExcludeMasterScore(row){
    row.scoreContributions=[];row.dataReviewReasons=[];row.reasons=[SQR_MASTER_SCORE_INFO];
    row.mainIssue='';row.mainIssueDetail=SQR_MASTER_SCORE_INFO;
 }
+// Compare unrounded scores worst first. The registered path resolves exact
+// ties in the same direction for the rank columns and the active Score.
+function sqrCompareScores(a,b,key='score'){
+   return (a[key]??Infinity)-(b[key]??Infinity)||a.registered.path.localeCompare(b.registered.path);
+}
 // Rank 1 is the lowest (worst) finite subframe score. Missing scores and masters
 // receive no rank. Table filtering happens after this complete population.
 function sqrAssignRanks(rows,scoreKey,rankKey){
    for(let r of rows){r[rankKey]=null;if(r.isMaster)r[scoreKey]=null;}
-   let ranked=rows.filter(r=>!r.isMaster&&Number.isFinite(r[scoreKey])).sort((a,b)=>a[scoreKey]-b[scoreKey]||a.registered.path.localeCompare(b.registered.path));
+   let ranked=rows.filter(r=>!r.isMaster&&Number.isFinite(r[scoreKey])).sort((a,b)=>sqrCompareScores(a,b,scoreKey));
    for(let i=0;i<ranked.length;++i)ranked[i][rankKey]=i+1;
 }
 // R4 combines the displayed ranks, normalized separately for each available
@@ -3505,7 +4003,7 @@ function sqrMeanComparisons(group,o,guideEnabled=false){
    components=components.filter(c=>c.weight>0);
    // Ranking reorders rows; sum in a fixed order so displayed means stay stable.
    for(let c of components){let values=group.rows.map(c.value).filter(Number.isFinite).sort((a,b)=>a-b);c.mean=values.length?values.reduce((sum,v)=>sum+v,0)/values.length:null;}
-   for(let r of sqrGroupRows(group)){
+   for(let r of sqrDisplayRows(group)){
       let allComparisons=components.filter(c=>!c.guiding||!r.isMaster&&!r.guidingIgnored).map(c=>{let value=c.value(r),available=Number.isFinite(value)&&Number.isFinite(c.mean);
          // Ignore rounding noise at equality; the criterion is a strict worse-than-mean comparison.
          let delta=available?(c.lower?c.mean-value:value-c.mean):0,tolerance=available?1e-12*Math.max(1,Math.abs(value),Math.abs(c.mean)):0;
@@ -3709,10 +4207,10 @@ function sqrReviewDetails(row){
          return '<td align="center">'+(valid?sqrFmt(value,digits):'—')+'</td>';}).join('')+'</tr>';
    metrics+='</table>';
    if(!row)return {summary:'No image selected.',summaryTip:'Select an image in the table to see its assessment and regional measurements.',metrics,metricsTip:'No image selected.',source:'<b>File:</b> —',sourceTip:''};
-   let state=row.isMaster?'Master · comparison only':row.moved?'Original moved':row.reject?'Reject original':'Keep original';
+   let state=row.recovery?(row.reject?'Recovered · excluded':'Recovered · retained'):row.isMaster?'Master · comparison only':row.moved?'Original moved':row.reject?'Reject original':'Keep original';
    if(!row.isMaster&&sqrNeedsReview(row))state+=' · REVIEW';
    let guide=row.isMaster?'':row.guiding?(row.guiding.scorable?row.guiding.category:'Unavailable')+(row.guidingIgnored?' (excluded)':''):'';
-   let summary=row.isMaster?'<b>'+sqrHTML(state)+'</b><br/>Excluded from Score and R1–R4 ranks.':
+   let summary=row.isMaster||row.recovery?'<b>'+sqrHTML(state)+'</b><br/>Excluded from Score and R1–R4 ranks.':
       '<b>'+sqrHTML(state)+'</b> · Score: '+sqrFmt(row.score)+'<br/><b>Main issue:</b> '+sqrHTML(row.mainIssue||'Not measured')+(guide?' · <b>Guiding:</b> '+sqrHTML(guide):'');
    if(row.trailReview)summary+=' · <b>Inspect trail in Blink</b>';
    if(row.wbppReason)summary+='<br/><b>WBPP:</b> '+sqrHTML(row.wbppReason);
@@ -3738,11 +4236,11 @@ function sqrRank(session){
    let guideAvailable=!!session.guiding?.enabled,guideEnabled=guideAvailable&&o.guideWeight>0&&o.guidingMode!=='ignore';
    if(!o.correlationOnly&&!o.rankOfRanks&&o.signalWeight+o.starsWeight+o.fwhmWeight+o.eccentricityWeight+o.backgroundWeight+(o.measureCorners?o.cornerWeight:0)+(guideEnabled?o.guideWeight:0)<=0)throw new Error('At least one underlying quality indicator must have a positive weight.');
    for(let g of session.groups){
-      let all=sqrGroupRows(g);g.correlationScoring=null;
-      for(let r of all)r.skyBackground=sqrSkyBackground(r,o.measureCorners);
+      let all=sqrGroupRows(g),diagnostics=sqrDisplayRows(g);g.correlationScoring=null;
+      for(let r of diagnostics)r.skyBackground=sqrSkyBackground(r,o.measureCorners);
       sqrUpdateSkyQuality(g,o.measureCorners);
       let sky=sqrSkyScoreChoice(o),skyField=sqrSummary(g.rows.map(r=>sqrSkyScoreValue(r,o,false)).filter(Number.isFinite)),skyCorner=sqrSummary(g.rows.map(r=>sqrSkyScoreValue(r,o,true)).filter(Number.isFinite));
-      for(let r of all)for(let i=0;i<6;++i)if(r.metrics[i]){let m=r.metrics[i];m.valid=sqrMetricValid(m,o.minStars,i===0);if(m.valid)delete m.error;else if('fwhm' in m)m.error='Insufficient valid PSF measurements';}
+      for(let r of diagnostics)for(let i=0;i<6;++i)if(r.metrics[i]){let m=r.metrics[i];m.valid=sqrMetricValid(m,o.minStars,i===0);if(m.valid)delete m.error;else if('fwhm' in m)m.error='Insufficient valid PSF measurements';}
       let valid=g.rows.filter(r=>r.metrics[0]?.valid);
       let signal=sqrSummary(valid.map(r=>r.metrics[0].signal)),stars=sqrSummary(valid.map(r=>r.metrics[0].stars)),fwhm=sqrSummary(valid.map(r=>r.metrics[0].fwhm));
       let eccentricity=sqrSummary(valid.filter(r=>sqrEccentricityValid(r.metrics[0])).map(r=>r.metrics[0].eccentricity));
@@ -3750,7 +4248,7 @@ function sqrRank(session){
          ratio:sqrSummary(valid.filter(r=>r.metrics[i]?.valid&&r.metrics[1]?.valid).map(r=>r.metrics[i].fwhm/r.metrics[1].fwhm)),
          eccentricity:sqrSummary(valid.filter(r=>sqrEccentricityValid(r.metrics[i])).map(r=>r.metrics[i].eccentricity))}));
       let scoring=new Map;
-      for(let r of all){r.candidate=false;r.score=null;r.scoreWithoutCorners=null;r.scoreWithCorners=null;r.scoreCorrelated=null;r.rankCorrelated=null;r.rank=null;r.reasons=[];r.cornerSeverity=null;r.measuredCornerSeverity=null;r.worstCorner='';
+      for(let r of diagnostics){r.candidate=false;r.score=null;r.scoreWithoutCorners=null;r.scoreWithCorners=null;r.scoreCorrelated=null;r.rankCorrelated=null;r.rank=null;r.reasons=[];r.cornerSeverity=null;r.measuredCornerSeverity=null;r.worstCorner='';
          r.mainIssue='Missing data';r.mainIssueDetail='Field measurement unavailable.';r.scoreContributions=[];r.dataReviewReasons=[];r.needsDataReview=true;r.insufficientCorners=0;
          r.guidingIgnored=sqrIgnoreGuiding(r,o);
          let cs=[];for(let i=2;i<6;++i)if(r.metrics[i]?.valid&&Number.isFinite(corners[i-2].width.median)){let c=corners[i-2],region=SQR_REGIONS[i],tests=[
@@ -3760,6 +4258,10 @@ function sqrRank(session){
             tests.sort((a,b)=>b.value-a.value);cs.push({...tests[0],region});}
          cs.sort((a,b)=>b.value-a.value);let corner=cs.length?cs[0].value:null;
          r.measuredCornerSeverity=r.cornerSeverity=corner;r.worstCorner=cs.length?cs[0].region:'';
+         if(r.recovery){
+            r.mainIssue='Border mask '+r.recovery.percent.toFixed(1)+'%';r.mainIssueDetail=SQR_RECOVERY_INFO;
+            r.needsDataReview=false;r.reasons=[SQR_RECOVERY_INFO];continue;
+         }
          let m=r.metrics[0];if(!m?.valid){r.candidate=!r.isMaster;r.reasons.push('Field measurement unavailable');
             r.dataReviewReasons=['Field PSF measurements are unavailable or insufficient'+(m?.error?': '+m.error:'.')];
             if(m&&(Number.isFinite(m.stars)||Number.isFinite(m.psfCount)))r.dataReviewReasons.push('Detected stars: '+sqrFmt(m.stars,0)+'; PSF fits: '+sqrFmt(m.psfCount,0)+'; required minimum for each: '+o.minStars+'.');
@@ -3809,6 +4311,10 @@ function sqrRank(session){
          sqrAssignRanks(all,'scoreCorrelated','rankCorrelated');
       }
       sqrRankOfRanks(all,o.measureCorners);
+      // The visible rank can be absent even when partial measurements give a
+      // provisional Score. Blink prefers an actual rank in the selected mode.
+      g.activeRankKey=o.rankOfRanks?'rankOfRanks':o.correlationOnly&&g.correlationScoring.available?'rankCorrelated':
+         o.measureCorners?'rankWithCorners':'rankWithoutCorners';
       // Restore every manual tooltip and missing-data flag when R3 is only a
       // comparison column. R4 combines the ranks and retains both data checks.
       for(let r of all){let automatic=sqrScoreState(r);
@@ -3818,7 +4324,7 @@ function sqrRank(session){
          if(o.rankOfRanks)sqrApplyRankOfRanks(r,automatic);
       }
       // Worst-first ranks and REVIEW quotas retain their meaning after inversion.
-      let sorted=valid.slice().sort((a,b)=>(a.score??Infinity)-(b.score??Infinity)||a.registered.path.localeCompare(b.registered.path));
+      let sorted=valid.slice().sort(sqrCompareScores);
       let count=Math.ceil(sorted.length*o.percent/100);for(let i=0;i<sorted.length;++i){sorted[i].rank=i+1;sorted[i].candidate=i<count||sorted[i].needsDataReview;}
       if(sqrRecommendationReviewComplete(g,o,guideAvailable))for(let r of g.rows)r.candidate=false;
       sqrRefreshTrailReview(g);
@@ -3826,10 +4332,20 @@ function sqrRank(session){
    }
 }
 function sqrWriteJSON(path,value){TGFileProtection.writeTextFile(path,JSON.stringify(value,null,2),"Move/undo journal");}
-// Choose the highest-scoring kept subframe. Signal strength and filename provide
-// deterministic tie-breaks; the master can never become a "best subframe".
-function sqrBestRow(group){return group.rows.filter(r=>!r.isMaster&&r.metrics[0]?.valid&&Number.isFinite(r.score)&&!r.reject&&!r.moved)
-   .sort((a,b)=>b.score-a.score||b.metrics[0].signal-a.metrics[0].signal||a.registered.path.localeCompare(b.registered.path))[0]||null;}
+// Rank 1 is worst. Use the highest retained rank, regardless of Review sorting
+// or filtering. Only fall back to Score if no retained light has that rank.
+function sqrBestRow(group){
+   if(!group)return null;
+   const key=group.activeRankKey||'rank';
+   let best=null,scored=null;
+   for(const r of group.rows){
+      if(!sqrRetainedRegistered(r)||r.recovery||!r.metrics[0]?.valid||!Number.isFinite(r.score))continue;
+      if(Number.isFinite(r[key])){
+         if(!best||r[key]>best[key])best=r;
+      }else if(!scored||sqrCompareScores(r,scored)>0)scored=r;
+   }
+   return best||scored;
+}
 function sqrReference(group,choice,row=null){
    if(choice==='trail')return {path:row?.trailBands?.length?row.registered.path:'',label:'UNMASKED'};
    if(choice==='best'||choice==='mosaic-best'){let best=sqrBestRow(group);return {path:best?.registered.path||'',label:'BEST SUBFRAME',row:best};}
@@ -5623,6 +6139,268 @@ class SQRMasterSNRDialog extends Dialog {
    }
 }
 
+// Recovery normally precedes measurement. Pick a preview reference without
+// populating Review scores or allowing recovered lights into the ranking.
+function sqrRecoveryReference(group,report){
+   const best=sqrBestRow(group);
+   if(best)return {path:best.registered.path,label:'Best subframe (Review score)'};
+   const rows=group.rows.filter(r=>sqrRetainedRegistered(r)&&!r.recovery);
+   if(!rows.length)return null;
+
+   // Prefer the last table with the most matches in this group. Match full
+   // registered paths, never a basename that could belong to another night.
+   let weights=null,coverage=0;
+   if(report?.usable)for(const table of report.integrationWeights||[]){
+      let count=0;
+      for(const row of rows)if(table.has(sqrKey(row.registered.path)))++count;
+      if(count&&count>=coverage){weights=table;coverage=count;}
+   }
+   for(const [label,value] of [
+      ['WBPP weight',m=>weights?.get(sqrKey(m.path))],
+      ['WBPP weight',m=>sqrPositiveMetadata(m.keywords?.WBPPWGHT)],
+      ['PSF count',m=>sqrPositiveMetadata(m.keywords?.PSFSGN00)]
+   ]){
+      let path='',highest=0;
+      for(const {registered:m} of rows){
+         const v=value(m);
+         if(v>highest){highest=v;path=m.path;}
+      }
+      if(path)return {path,label:'Best subframe ('+label+')'};
+   }
+   return {path:rows[0].registered.path,label:'Unranked subframe'};
+}
+
+// Session-private files stay available for measurement, blinking and repeated
+// integrations. Only explicitly approved rows enter the review view.
+class SQRRecoveryPage extends Control {
+   constructor(parent,owner,o){
+      super(parent);this.ownerDialog=owner;this.contexts=new Map;this.frames=[];this.paths=[];this.referenceCache={};
+      this.list=new ComboBox(this);this.list.setScaledFixedWidth(360);
+      this.list.onItemSelected=()=>{this.playing(false);this.load();};
+      this.prepareButton=sqrButton(this,'Prepare recovery',()=>this.entry?this.undoPreparation():this.prepare());
+      this.include=new CheckBox(this);this.include.text='Add to Review';
+      this.include.toolTip='Approve the displayed border mask. Uncheck to remove this light from Review and integration.';
+      this.include.onCheck=v=>this.approve(v);
+      this.overlay=new CheckBox(this);this.overlay.text='Show mask';this.overlay.checked=true;
+      this.overlay.onCheck=()=>this.view.scrollbox.viewport.update();
+      this.mode=new ComboBox(this);for(let name of ['Blink WBPP master','Blink best subframe'])this.mode.addItem(name);
+      this.mode.toolTip='Compare the raw or aligned light. Best uses the highest retained rank for the selected Score. Before measurement it uses WBPP weight or PSF count.';
+      this.mode.currentItem=0;this.mode.onItemSelected=()=>this.load();
+      this.clock=new Timer(sqrBlinkInterval(o.blinkInterval),true,this);
+      this.clock.onTimeout=()=>{if(!this.active||owner.running||owner.tabs.currentPageIndex!==5)return;
+         this.showFrame(1-this.side);};
+      this.interval=sqrNumber(this,'Interval (s):',this.clock.interval,.1,10,2);this.interval.edit.setScaledFixedWidth(48);
+      this.interval.onValueUpdated=v=>{this.clock.interval=sqrBlinkInterval(v);if(this.active)this.clock.start();};
+      this.play=sqrTool(this,':/icons/play.png','Blink the selected light with the reference, or pause.',()=>this.playing(!this.active));
+      this.step=sqrTool(this,':/icons/step-forward.png','Pause and switch between the light and its reference.',()=>{
+         this.playing(false);this.showFrame(1-this.side);});
+      this.prev=sqrTool(this,':/icons/arrow-left.png','Previous rejected original.',()=>this.advance(-1));
+      this.next=sqrTool(this,':/icons/arrow-right.png','Next rejected original.',()=>this.advance(1));
+      this.view=new ImageView(this);sqrInstallPixelReadout(this.view,()=>this.frames[this.side]||null);
+      this.view.appendTopControl(this.overlay);
+      this.view.onCustomPaint=g=>{
+         const mask=this.entry?.borderMask;
+         if(!mask||this.side||!this.overlay.checked)return;
+         const brush=new Brush(0xb0ed4552);
+         for(let r of mask.rects)g.fillRect(...r,brush);
+         g.pen=new Pen(0xffffd451,0);g.drawRect(...mask.center);
+      };
+      let row=new HorizontalSizer;row.spacing=6;
+      for(let c of [this.mode,this.prepareButton,this.include])row.add(c,0,Alignment.Center);
+      row.addStretch();for(let c of [this.interval,this.play,this.step])row.add(c,0,Alignment.Center);
+      row.addStretch();row.add(this.prev,0,Alignment.Center);row.add(this.next,0,Alignment.Center);
+      this.view.appendTopControl(this.list);
+      this.caption=new Label(this);sqrLayoutBlinkPage(this,this.view,row,this.caption);
+      this.onShow=()=>this.refresh(true);this.onHide=()=>this.playing(false);
+   }
+   playing(on){
+      this.active=!!on&&this.play.enabled;this.clock.stop();
+      if(this.active)this.clock.start();
+      this.play.icon=this.scaledResource(this.active?':/icons/media-stop.png':':/icons/play.png');
+   }
+   // Only dispose of paths recorded during preparation. Leave failed removals
+   // in the group's cleanup list for another attempt when the session closes.
+   removeTemporary(c,files){
+      const pending=new Set(c.files);
+      for(let path of files.slice().reverse())try{
+         if(!pending.has(path))continue;
+         if(File.directoryExists(path))TGFileProtection.removeDirectory(path,'Temporary recovery folder');
+         else if(File.exists(path))TGFileProtection.removeFile(path,'Temporary recovery file');
+         pending.delete(path);
+      }catch(e){console.warningln(String(e));}
+      c.files=Array.from(pending);
+   }
+   release(){
+      this.playing(false);this.view.reset();this.clearFrames();
+      for(let [g,c] of this.contexts){
+         delete g.recoveredRows;
+         this.removeTemporary(c,c.files);
+      }
+      this.contexts.clear();this.context=null;this.entry=null;this.paths=[];this.list.clear();
+   }
+   clearFrames(keepReference=false){
+      // The reference bitmap belongs to the cache and can serve the next original.
+      if(this.frames.length)this.frames[0].clear();
+      this.frames=[];this.key='';
+      if(!keepReference){this.referenceCache.data?.bitmap.clear();this.referenceCache={};}
+   }
+   refresh(show=false){
+      const d=this.ownerDialog,g=d.group(),o=d.options();
+      if(this.session!==d.session||this.folder!==o.destination){
+         this.release();this.session=d.session;this.folder=o.destination;
+      }
+      if(!show&&d.tabs.currentPageIndex!==5)return;
+      this.playing(false);
+      if(!g||!sqrImportedRun(o)||!g.master||g.channels!==1||!o.destination||!File.directoryExists(o.destination)){
+         this.paths=[];this.list.clear();this.context=null;this.load();
+         this.caption.text='Import WBPP, choose a monochrome group with a matching master and set Rejected originals.';return;
+      }
+      let c=this.contexts.get(g);
+      if(!c){c={files:[],entries:new Map,paths:[],index:0};this.contexts.set(g,c);}
+      this.context=c;
+      if(!c.listed){
+         const template=g.rows.find(r=>r.original)?.original;
+         if(template){
+            const names=new Set(o.wbppImport.lights.map(r=>sqrSourceStem(r.path))),dates=new Set(g.rows.map(r=>r.registered.date));
+            for(let path of sqrWalk(o.destination,[],true))try{
+               sqrRecoveryCandidate(o,{template,names,dates},path);c.paths.push(path);
+            }catch(_){/* Other filters and already registered lights are not candidates. */}
+         }
+         c.listed=true;
+      }
+      this.paths=c.paths;this.rebuildList();this.load();
+   }
+   rebuildList(){
+      const c=this.context;this.list.clear();
+      for(let path of this.paths){
+         const name=sqrFileName(path),short=name.length>49?name.slice(0,16)+'…'+name.slice(-31):name;
+         this.list.addItem((c.entries.get(path)?.approved?'✓  ':'')+short);
+      }
+      if(this.paths.length)this.list.currentItem=c.index;
+   }
+   get blinkBest(){return this.mode.currentItem===1;}
+   advance(step){
+      let n=this.paths.length;if(n<2)return;
+      this.playing(false);
+      this.list.currentItem=(this.list.currentItem+step+n)%n;this.load();
+   }
+   load(){
+      const d=this.ownerDialog,g=d.group(),c=this.context,i=this.list.currentItem,path=this.paths[i];
+      if(c&&path)c.index=i;
+      const entry=this.entry=c?.entries.get(path);
+      const reference=!path||!g?null:this.blinkBest?sqrRecoveryReference(g,d.session?.wbppLog):{path:g.master,label:'WBPP master'};
+      const ref=this.ref=reference?.path;
+      this.referenceLabel=reference?.label;
+      this.list.toolTip=path||'';this.include.checked=!!entry?.approved;
+      this.list.enabled=this.mode.enabled=this.prepareButton.enabled=!!path;
+      this.prepareButton.text=entry?'Undo preparation':'Prepare recovery';
+      this.prepareButton.toolTip=entry?'Discard this prepared copy, mask and measurements. Remove it from Review and future integrations. The original stays in place.':
+         'Calibrate and align a temporary copy of this original and inspect its border mask.';
+      this.overlay.enabled=!!entry;this.include.enabled=!!entry&&!entry.borderMask.reason;
+      this.prev.enabled=this.next.enabled=this.paths.length>1;
+      this.play.enabled=this.step.enabled=!!ref;
+      if(!this.play.enabled)this.playing(false);
+      // Keep Play active while swapping the reference. Suspend timer callbacks
+      // until both bitmaps are ready, then give the displayed side a full interval.
+      else if(this.active)this.clock.stop();
+      try{
+         if(!path){this.view.reset();this.clearFrames();this.caption.text='No matching pre-WBPP originals for this group.';return;}
+         const src=entry?.unmasked||path;
+         const key=JSON.stringify([src,sqrFingerprint(src),ref,ref?sqrFingerprint(ref):'']);
+         if(key!==this.key){
+            this.clearFrames(!!ref);
+            const options={displaySTF:true,alignBrightness:true},rect=[0,0,g.width,g.height];
+            if(entry&&ref)this.frames=sqrFrames(src,ref,options,rect,false,this.referenceCache);
+            else{
+               // A raw light can have a different size, orientation and pedestal.
+               // Stretch it independently and leave its sensor pixels unregistered.
+               const im=sqrReadImage(src);
+               try{im.applyDisplayFunction(im.computeAutoStretch());im.truncate();this.frames=[im.render()];}
+               finally{im.free();}
+               if(ref)this.frames.push(sqrReferenceDisplay(ref,options,rect,this.referenceCache).bitmap);
+            }
+            this.key=key;
+         }
+         this.showFrame(this.active?this.side:0);
+         if(this.active)this.clock.start();
+      }catch(e){this.playing(false);this.play.enabled=this.step.enabled=false;
+         this.include.enabled=!!entry?.approved;this.view.reset();this.clearFrames();this.caption.text=String(e);}
+   }
+   showFrame(side){
+      const b=this.frames[side],e=this.entry;if(!b)return;
+      this.side=side;
+      if(!this.view.isValid||this.w!==b.width||this.h!==b.height){
+         this.view.setImage(b);this.view.zoomToFit();this.w=b.width;this.h=b.height;
+      }else this.view.regenerate(b);
+      this.view.refreshPixelReadout();
+      let file=this.paths[this.list.currentItem],title=side?this.referenceLabel:!e?'Raw original':e.approved?'Recovered':'Aligned original';
+      let note=!e?'Raw preview is unaligned. Prepare recovery to align the light and inspect the mask.':
+         'Red mask '+e.borderMask.percent.toFixed(2)+'% · yellow protected center. '+
+         (e.borderMask.reason||(e.approved?(e.reject?'Excluded in Review.':'Approved for Review.'):'Check the boundary before adding to Review.'));
+      if(this.blinkBest&&!this.ref)title+=' / No retained subframe. Select Blink WBPP master.';
+      else if(this.blinkBest&&!side)title+=' / '+this.referenceLabel;
+      this.caption.text=(this.list.currentItem+1)+' / '+this.paths.length+' · '+title+' · '+sqrFileName(side?this.ref:file)+'\n'+note;
+   }
+   prepare(){
+      const d=this.ownerDialog,c=this.context,g=d.group(),o=d.options(),path=this.paths[this.list.currentItem];
+      if(d.running||!path||!c||c.entries.has(path))return;
+      this.playing(false);d.busy(true);
+      try{
+         this.caption.text='Calibrating and aligning '+sqrFileName(path);CoreApplication.processEvents();
+         if(!c.dir){
+            c.dir=File.uniqueFileName(File.systemTempDirectory,20,'SQR-recovery-','');
+            TGFileProtection.assertOutsideInstallation(c.dir,'Temporary recovery folder');File.createDirectory(c.dir);c.files.push(c.dir);
+         }
+         if(!c.setup){
+            let tmp=File.uniqueFileName(c.dir,12,'settings-','.xisf');c.files.push(tmp);
+            const p=sqrRestoreIntegration(sqrWBPPIntegrationElement(o,g).element,tmp);
+            c.setup=sqrRecoverySetup(o,g,p,c.dir,c.files,sqrPickRecoveryMaster);
+         }
+         // Keep the shared calibration setup and other lights outside this undo.
+         const first=c.files.length;
+         const row=sqrRecoverOriginal(o,g,c.setup,path,File.uniqueFileName(c.dir,12,'input-',''),c.files);
+         row.preparationFiles=c.files.slice(first);
+         c.entries.set(path,row);
+         this.overlay.checked=true;
+      }catch(e){d.error(e);}
+      finally{d.busy(false);this.load();}
+   }
+   undoPreparation(){
+      const d=this.ownerDialog,c=this.context,r=this.entry,path=this.paths[this.list.currentItem];
+      if(d.running||!r||c?.entries.get(path)!==r)return;
+      this.playing(false);
+      try{
+         if(r.approved)this.setApproval(false);
+         c.entries.delete(path);
+         this.removeTemporary(c,r.preparationFiles);
+      }catch(e){d.error(e);}finally{this.load();}
+   }
+   approve(yes){
+      const d=this.ownerDialog;
+      if(!this.entry||d.running||!!yes===!!this.entry.approved)return;
+      this.playing(false);
+      try{this.setApproval(yes);}catch(e){d.error(e);}finally{this.load();}
+   }
+   setApproval(yes){
+      const d=this.ownerDialog,g=d.group(),r=this.entry;
+      g.recoveredRows??=[];
+      if(yes){
+         sqrValidateRecovery(r,g,d.options());
+         if(r.measureSignature!==sqrRecoverySignature(g)||r.cornerSignature!==JSON.stringify(g.regions?.slice(1))){
+            r.metrics={};r.measureSignature='';r.clearRegions=null;delete r.backgroundMeans;sqrClearTransparency(r);
+         }
+         if(g.recoveredRows.some(e=>e.original.date===r.original.date))throw Error('This exposure is already in Review.');
+         r.approved=true;r.reject=false;g.recoveredRows.push(r);
+         d.candidatesOnly.checked=false;d.selectionCleared=false;d.clearFrames(false);d.current=r;
+      }else{
+         g.recoveredRows=g.recoveredRows.filter(e=>e!==r);r.approved=false;
+         if(d.current===r){d.clearFrames(false);d.current=null;}
+      }
+      d.syncOptions();sqrApplyGuiding(d.session,d.parsedGuideLog,d.logClock,d.guideFiles.length>0);
+      if(g.rows.some(e=>e.metrics[0]))sqrRank(d.session);
+      d.populateRows(false);this.rebuildList();
+   }
+}
 class SQRMasterBlinkPage extends Control {
    constructor(parent,owner,o){
       super(parent);this.ownerDialog=owner;this.selections=new Map;this.referenceCache={};this.versions=[];this.indexShown=0;
@@ -5865,7 +6643,7 @@ class SQRDialog extends Dialog {
       this.autofocusRuns=[];this.autorunFiles=[];this.autorunImagingStart=null;this.guideFiles=[];this.parsedGuideLog={sections:[],invalid:0,errors:0};this.loadedLogFolder='';
       this.logFolder=sqrFolderRow(this.inputs,'Log folder (optional):',o.logFolder,()=>this.loadAutorun());
       this.logFolder.edit.toolTip='Read all Autorun_log and PHD2_GuideLog files directly in this folder, excluding _CHN translations. Logs use acquisition-computer local time. Select the folder again to refresh. Clear it to remove autofocus and guiding results; image measurements are retained.';
-      this.folders.destination=sqrFolderRow(this.inputs,'Rejected originals:',o.destination,()=>{this.syncOptions();this.updateButtons();});
+      this.folders.destination=sqrFolderRow(this.inputs,'Rejected originals:',o.destination,()=>{this.syncOptions();this.recoveryPage.refresh();this.populateRows(false);this.updateButtons();});
       this.folders.destination.edit.onTextUpdated=()=>this.updateButtons();
       this.folders.destination.edit.toolTip='Choose the folder for rejected originals to enable Undo. Move also requires a marked original. Leave it blank to review and measure without moving files.';
       this.inputControls.push(this.folders.destination.edit,this.folders.destination.browse);
@@ -5982,7 +6760,7 @@ class SQRDialog extends Dialog {
       this.maxFits=o.maxFits;
       this.groupRow=new Control(this);this.groupRow.sizer=new HorizontalSizer;this.groupRow.sizer.spacing=0;
       let groupLabel=new Label(this.groupRow);groupLabel.text='Filter / group:';
-      this.groupSelect=new ComboBox(this.groupRow);this.groupSelect.setScaledFixedWidth(240);this.groupSelect.onItemSelected=()=>{this.clearPreviewKeepingView();this.current=null;this.selectionCleared=false;this.populateRows();this.masterBlink.refresh();};
+      this.groupSelect=new ComboBox(this.groupRow);this.groupSelect.setScaledFixedWidth(240);this.groupSelect.onItemSelected=()=>{this.clearPreviewKeepingView();this.current=null;this.selectionCleared=false;this.recoveryPage.refresh();this.populateRows();this.masterBlink.refresh();};
       // Match the input section's left inset, but let this shorter label use
       // its natural width so the selector follows it with the standard gap.
       this.groupRow.sizer.addSpacing(10);
@@ -6169,6 +6947,7 @@ class SQRDialog extends Dialog {
       this.scatterPage.sizer.add(scatterTools);this.scatterPage.sizer.add(this.scatter,100);this.scatterPage.sizer.add(this.scatterSummary);
       this.tabs.addPage(this.reviewPage,'Review and measurements');this.tabs.addPage(this.blinkPage,'Blink frame / reference');this.tabs.addPage(this.histogramPage,'Quality indicators');this.tabs.addPage(this.scatterPage,'Correlation plot');
       this.masterBlink=new SQRMasterBlinkPage(this.tabs,this,o);this.tabs.addPage(this.masterBlink,'Blink masters');
+      this.recoveryPage=new SQRRecoveryPage(this.tabs,this,o);this.tabs.addPage(this.recoveryPage,'Rejected originals');
       this.status=new Label(this);this.status.wordWrapping=true;this.status.minHeight=this.font.height;
       this.status.text='Choose the WBPP output and original-light folders or import a WBPP setup. Click the magnifier to measure, or the grid to include corners. Blink against the master or best subframe. Use Move rejected originals to move the marked lights after confirmation.';
       this.reviewSummary=new Label(this);this.reviewSummary.wordWrapping=true;this.reviewSummary.minHeight=this.font.height;
@@ -6247,7 +7026,7 @@ class SQRDialog extends Dialog {
          // Query the layout's minimum at the available width. Measuring with
          // adjustToContents() would shrink the live WebView before expanding it.
          let containers=[this.inputs,this.conditions,this.logTools,this.settings,this.tabs,this.reviewPage,this.reviewTop,this.reviewOptions,this.reviewInfo,this.reviewGuide,this.detailsGroup,
-            this.blinkPage,this.blinkTools,this.masterBlink,this.histogramPage,this.histogramTools,this.scatterPage,this.messages];
+            this.blinkPage,this.blinkTools,this.masterBlink,this.recoveryPage,this.histogramPage,this.histogramTools,this.scatterPage,this.messages];
          for(let pass=0;pass<3;++pass){
             let width=view.width;
             for(let layout of this.responsiveLayouts)layout.reflow(width-24*this.displayPixelRatio);
@@ -6597,7 +7376,19 @@ class SQRDialog extends Dialog {
       this.updateDetails();this.updateButtons();if(changed&&this.histogram)this.updatePlots();if(changed)this.ensurePreview();}
    clearSelection(){this.clearPreviewKeepingView();this.current=null;this.selectionCleared=true;this.populating=true;
       this.table.deselectAllNodes();this.populating=false;this.updateDetails();this.updateButtons();this.updatePlots();}
-   ensurePreview(){if(!this.running&&this.tabs.currentPageIndex===1&&!this.frames&&((this.options().reference==='trail'&&this.current?.trailBands?.length)||(this.group()?.regions&&(this.isRotating()?this.rotationRows().length:this.current?.metrics[0]))))this.inspect(false);}
+   ensurePreview(){
+      if(this.running||this.tabs.currentPageIndex!==1)return;
+      // A score change or Keep/Reject decision can replace the cached best
+      // reference even when the selected image and zoom stay the same.
+      if(this.frames){
+         if(this.loadedReference?.row&&this.loadedReference.row!==sqrBestRow(this.group())){
+            const playing=this.blinking;
+            if(this.inspect(false,true,playing)&&playing)this.timer.start();
+         }
+         return;
+      }
+      if((this.options().reference==='trail'&&this.current?.trailBands?.length)||(this.group()?.regions&&(this.isRotating()?this.rotationRows().length:this.current?.metrics[0])))this.inspect(false);
+   }
    // Compare the data behind an existing preview before/after measurement.
    // A new ROI, changed file signature, selected row or best reference makes
    // it stale. Re-ranking identical results must not reload/stretch the images.
@@ -6702,12 +7493,15 @@ class SQRDialog extends Dialog {
    invalidateMeasurements(){
       if(this.running)return;
       let hadCorners=sqrHasCornerMeasurements(this.session);this.useCornerMeasurements=false;
-      if(this.session){for(let g of this.session.groups){delete g.recommendationReview;delete g.recommendationPendingReview;delete g.recommendationCache;g.reviewComplete=false;g.measureSignature='';g.correlationScoring=null;g.transparencySummary='';g.cloudExtinctionSummary='';g.skyQualitySummary='';for(let r of sqrGroupRows(g)){r.measureSignature='';r.metrics={};sqrClearTransparency(r);delete r.backgroundMeans;r.skyBackground=null;r.score=null;r.scoreWithoutCorners=null;r.scoreWithCorners=null;r.scoreCorrelated=null;r.rankCorrelated=null;r.scoreRankOfRanks=null;r.rankOfRanks=null;r.rankComponents=[];r.rankOfRanksDetail='';r.rankWithoutCorners=null;r.rankWithCorners=null;r.candidate=false;r.reasons=[];r.dataReviewReasons=[];r.mainIssue='';r.mainIssueDetail='';r.scoreContributions=[];r.cornerSeverity=null;r.measuredCornerSeverity=null;r.worstCorner='';r.belowMeanCount=null;r.belowMeanFraction=null;r.belowMeanFieldFraction=null;r.belowMeanCornerFraction=null;r.belowMeanAvailable=0;r.belowMeanTotal=0;r.belowMeanComplete=false;r.belowMeanDetail='';}}}
+      if(this.session){for(let g of this.session.groups){delete g.recommendationReview;delete g.recommendationPendingReview;delete g.recommendationCache;g.reviewComplete=false;g.measureSignature='';g.correlationScoring=null;g.transparencySummary='';g.cloudExtinctionSummary='';g.skyQualitySummary='';for(let r of sqrDisplayRows(g)){r.measureSignature='';r.metrics={};sqrClearTransparency(r);delete r.backgroundMeans;r.skyBackground=null;r.score=null;r.scoreWithoutCorners=null;r.scoreWithCorners=null;r.scoreCorrelated=null;r.rankCorrelated=null;r.scoreRankOfRanks=null;r.rankOfRanks=null;r.rankComponents=[];r.rankOfRanksDetail='';r.rankWithoutCorners=null;r.rankWithCorners=null;r.candidate=false;r.reasons=[];r.dataReviewReasons=[];r.mainIssue='';r.mainIssueDetail='';r.scoreContributions=[];r.cornerSeverity=null;r.measuredCornerSeverity=null;r.worstCorner='';r.belowMeanCount=null;r.belowMeanFraction=null;r.belowMeanFieldFraction=null;r.belowMeanCornerFraction=null;r.belowMeanAvailable=0;r.belowMeanTotal=0;r.belowMeanComplete=false;r.belowMeanDetail='';}}}
       this.updateCornerControls();this.syncOptions();this.clearFrames();this.populateRows();
       if(this.tabs.currentPageIndex===4)this.masterBlink.loadPair();
+      if(this.tabs.currentPageIndex===5)this.recoveryPage.load();
       this.status.text='Measurement settings changed.'+(hadCorners?' Corner measurements were cleared.':'')+' Click Measure corners beside the magnifier to measure the previews, or use the magnifier for field measurements.';
    }
-   rerank(){if(this.running)return;if(!this.session){this.updateScoreWeightControls();this.updateHistogram();return;}try{this.syncOptions();for(let g of this.session.groups)for(let r of sqrGroupRows(g))r.guidingIgnored=sqrIgnoreGuiding(r,this.session.options);if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);this.populateRows();}catch(e){this.error(e);}}
+   rerank(){if(this.running)return;if(!this.session){this.updateScoreWeightControls();this.updateHistogram();return;}try{this.syncOptions();for(let g of this.session.groups)for(let r of sqrGroupRows(g))r.guidingIgnored=sqrIgnoreGuiding(r,this.session.options);if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);this.populateRows();
+      if(this.tabs.currentPageIndex===5&&this.recoveryPage.blinkBest)this.recoveryPage.load();
+   }catch(e){this.error(e);}}
    busy(value){this.running=value;for(let c of [...this.inputControls,this.inputsBar,this.qualityBar,this.settings,this.groupSelect,this.tabs,this.instance,this.calculate,this.measureCornersButton,this.configurationButton,this.reset,this.moveButton,this.undoMoveButton,this.closeButton,this.helpButton])c.enabled=!value;this.updateLogOffsetControls();this.autorunTimes.enabled=!value&&!!this.loadedLogFolder;this.updateButtons();}
    // Override only the face color. PixInsight supplies the standard border,
    // font and interactive states; clearing the style restores its normal face.
@@ -6764,7 +7558,7 @@ class SQRDialog extends Dialog {
          this.decisionToggle.icon=this.scaledResource(rejected?':/icons/cancel.png':':/icons/check.png');
       }
       this.decisionToggle.toolTip=!selected?'Select a subframe to keep or reject its original.':this.current.isMaster?'Integrated masters cannot be rejected.':
-         this.current.moved?'This original has already been moved. Use Undo moved originals to restore it.':
+         this.current.recovery?sqrRejectTip(this.current):this.current.moved?'This original has already been moved. Use Undo moved originals to restore it.':
          (rejected?'Reject original (pressed). Click to keep it.':'Keep original. Click to mark for rejection.')+' This changes the review decision only; no file is moved.';
       this.previous.enabled=this.next.enabled=rotation?canRotate&&count>0:ready&&selected;
       this.updateBlinkButton();
@@ -6773,7 +7567,7 @@ class SQRDialog extends Dialog {
       this.groupRow.visible=groups.length>1;
       for(let g of groups){let duplicate=groups.some(other=>other!==g&&other.filter===g.filter&&other.exposure===g.exposure);
          this.groupSelect.addItem((g.filter||'Group')+' · '+g.exposure+' s · '+g.rows.length+' frames'+(duplicate?' — '+g.directoryName:''));}
-      if(this.groupSelect.numberOfItems)this.groupSelect.currentItem=0;this.populateRows();this.masterBlink.refresh();}
+      if(this.groupSelect.numberOfItems)this.groupSelect.currentItem=0;this.recoveryPage.refresh();this.populateRows();this.masterBlink.refresh();}
    // Sort presentation only: retain selection, decisions, measurements and the
    // existing blink frames. The next/previous controls use the rebuilt row order.
    changeReviewSort(){
@@ -6807,7 +7601,7 @@ class SQRDialog extends Dialog {
          ['Lowest first (worst first)','Lowest first (worst first)','Fewest first (worst first)','Largest first (worst first)','Highest first (worst first)','A to Z','Rank 1 first (worst first)','Rank 1 first (worst first)','Earliest first · undated frames next · master last','Highest % first · incomplete last'];
       let guideDirection=(this.reviewReverse?'Smallest error first (best first)':'Largest error first (worst first)')+' · unavailable next · master last';
       this.sortDirection.toolTip=(mode===18?(this.reviewReverse?'Lowest cloud extinction first':'Highest cloud extinction first')+' · unavailable next · master last':[13,15].includes(mode)?(this.reviewReverse?'Highest rank first (best first)':'Rank 1 first (worst first)'):mode===14?(this.reviewReverse?'Lowest background first (best first)':'Highest background first (worst first)')+' · unavailable last':mode>=10?guideDirection:directions[mode])+'. Click to reverse the order. Sorting preserves the selected image and rejection decisions.';
-      this.reviewSummary.text=g?'Showing '+rows.filter(r=>!r.isMaster).length+' of '+g.rows.length+' subframes'+(g.reviewComplete&&!g.rows.some(r=>r.trailReview)?' · REVIEW complete':' · '+g.rows.filter(sqrNeedsReview).length+' REVIEW candidates')+
+      this.reviewSummary.text=g?'Showing '+rows.filter(r=>!r.isMaster).length+' of '+(g.rows.length+(g.recoveredRows?.length||0))+' subframes'+(g.reviewComplete&&!g.rows.some(r=>r.trailReview)?' · REVIEW complete':' · '+g.rows.filter(sqrNeedsReview).length+' REVIEW candidates')+
          (g.measureSignature&&g.cornerPatch?' · Center and corners: '+g.cornerPatch+'% (started at '+this.measurementOptions.patch+'%)':
           g.measureSignature&&g.cornerRetryMinimum?' · Center and corners: kept '+this.measurementOptions.patch+'% after retry':'')+
          (g.master?(this.candidatesOnly.checked?' · master hidden by filter':' · master included for comparison'):''):'';
@@ -6817,9 +7611,9 @@ class SQRDialog extends Dialog {
       let kpiCell=(value,digits=3)=>Number.isFinite(value)?sqrFmt(value,digits):'—';
       let correlationReport=sqrScoreCorrelationReport(g?.correlationScoring);
       if(g)for(let r of rows){let node=new TreeBoxNode(this.table);node.row=r;this.reviewNodes.set(r,node);if(!r.isMaster&&!r.moved)node.setIcon(4,this.rejectIcons[r.reject?1:0]);
-         let scoreInfo=kpi=>r.isMaster?SQR_MASTER_SCORE_INFO:sqrKPIScoreInfo(kpi,this.session.options,!!this.session.guiding?.enabled,g.correlationScoring);
+         let scoreInfo=kpi=>r.recovery?SQR_RECOVERY_INFO:r.isMaster?SQR_MASTER_SCORE_INFO:sqrKPIScoreInfo(kpi,this.session.options,!!this.session.guiding?.enabled,g.correlationScoring);
          let guideReport=sqrGuideReport(r)+(r.guiding&&!r.guiding.scorable?'\n* Partial/unusable for Score.'+(r.guidingIgnored?'':' Inspect manually.'):'');
-         let m=r.metrics[0]||{},cells=[r.rankWithoutCorners===null||r.rankWithoutCorners===undefined?'—':String(r.rankWithoutCorners),r.rankWithCorners===null||r.rankWithCorners===undefined?'—':String(r.rankWithCorners),Number.isFinite(r.rankCorrelated)?String(r.rankCorrelated):'—',Number.isFinite(r.rankOfRanks)?String(r.rankOfRanks):'—',r.isMaster?'—':r.moved?'Moved':'',r.isMaster?'Master':sqrNeedsReview(r)?'REVIEW':'',sqrFileName(r.registered.path),sqrAcquisitionText(r),sqrFmt(r.score,3),sqrFmt(m.signal),sqrFmt(m.fwhm,1),Number.isFinite(m.stars)?String(m.stars):'—',r.mainIssue||'—',kpiCell(sqrEccentricityValid(m)?m.eccentricity:null),kpiCell(sqrKPIValue(r,SQR_KPIS.find(k=>k.key==='cornerSeverity'))),sqrMeanQualityLabel(r),(Number.isFinite(r.guideQuality)?sqrGuideNumber(r.guideQuality):'—'),sqrGuideCell(r,'guideAvg'),sqrGuideCell(r,'guideMin'),sqrGuideCell(r,'guideMax'),r.worstCorner||'—',r.match,Number.isFinite(r.skyBackground)?sqrFmt(r.skyBackground,6):'—',Number.isFinite(r.relativeTransparency)?sqrPercent(r.relativeTransparency):'—',Number.isFinite(r.skyQuality)?sqrPercent(r.skyQuality):'—'];
+         let m=r.metrics[0]||{},cells=[r.rankWithoutCorners===null||r.rankWithoutCorners===undefined?'—':String(r.rankWithoutCorners),r.rankWithCorners===null||r.rankWithCorners===undefined?'—':String(r.rankWithCorners),Number.isFinite(r.rankCorrelated)?String(r.rankCorrelated):'—',Number.isFinite(r.rankOfRanks)?String(r.rankOfRanks):'—',r.isMaster?'—':r.moved?'Moved':'',r.recovery?'Recovered':r.isMaster?'Master':sqrNeedsReview(r)?'REVIEW':'',r.recovery?.name||sqrFileName(r.registered.path),sqrAcquisitionText(r),sqrFmt(r.score,3),sqrFmt(m.signal),sqrFmt(m.fwhm,1),Number.isFinite(m.stars)?String(m.stars):'—',r.mainIssue||'—',kpiCell(sqrEccentricityValid(m)?m.eccentricity:null),kpiCell(sqrKPIValue(r,SQR_KPIS.find(k=>k.key==='cornerSeverity'))),sqrMeanQualityLabel(r),(Number.isFinite(r.guideQuality)?sqrGuideNumber(r.guideQuality):'—'),sqrGuideCell(r,'guideAvg'),sqrGuideCell(r,'guideMin'),sqrGuideCell(r,'guideMax'),r.worstCorner||'—',r.match,Number.isFinite(r.skyBackground)?sqrFmt(r.skyBackground,6):'—',Number.isFinite(r.relativeTransparency)?sqrPercent(r.relativeTransparency):'—',Number.isFinite(r.skyQuality)?sqrPercent(r.skyQuality):'—'];
          if(r.isMaster)cells[8]='—'; // Score is inapplicable, not an unmeasured subframe value.
          cells.push(r.isMaster?'—':kpiCell(r.cloudExtinction,4));
          cells.push(Number.isInteger(m.trails)?String(m.trails):'—');
@@ -6851,6 +7645,13 @@ class SQRDialog extends Dialog {
          node.setToolTip(8,r.mainIssueDetail||'Measure the image to calculate its weighted quality Score.');
          node.setToolTip(15,r.belowMeanDetail||'Measure the image to calculate the percentage of assessed indicators with worse-than-mean quality. Score is excluded.');
          node.setToolTip(12,r.mainIssueDetail||'Measure the image to identify the largest weighted contribution to Score.');
+         if(r.recovery){
+            const rect=r.clearRegions?.[0];
+            const note=SQR_RECOVERY_INFO+'\nExcluded: '+r.recovery.percent.toFixed(2)+'%.'+
+               (rect?' PSF field: '+(rect[2]-rect[0])+' × '+(rect[3]-rect[1])+' px.':'')+' '+(m.error||'');
+            for(let column of [0,1,2,3,5,8,9,10,11,12])node.setToolTip(column,note);
+            node.setToolTip(6,r.original.path);node.setToolTip(4,'Exclude from integration only. This original stays in the rejected folder.');
+         }
          if(r.isMaster)for(let column of [0,1,2,3,8,12])node.setToolTip(column,SQR_MASTER_SCORE_INFO);
       }
       for(let i=0;i<this.table.numberOfColumns;++i)this.table.adjustColumnWidthToContents(i);this.table.setColumnWidth(6,Math.round(250*this.displayPixelRatio));
@@ -6890,7 +7691,7 @@ class SQRDialog extends Dialog {
       let xKPI=this.scatterKPIs[this.scatterX.currentItem],yKPI=this.scatterKPIs[this.scatterY.currentItem];
       for(let [control,kpi] of [[this.scatterX,xKPI],[this.scatterY,yKPI]])control.toolTip=kpi.direction+(kpi.corners?' · Requires regional measurements; stored values remain available with corner scoring off.':kpi.guiding?' · Requires guiding logs matched to the exposure.':'');
       let data=this.scatterData=sqrScatterPlot(this.group(),xKPI,yKPI,this.current);
-      this.scatterSummary.text=data.count+' of '+data.total+' subframes plotted'+(data.missing?' · '+data.missing+' missing one or both measurements':'')+'. Hover for values; click a point to select its image.\nCyan: selected · purple: REVIEW · blue: other kept · red: rejected.';
+      this.scatterSummary.text=data.count+' of '+data.total+' subframes plotted'+(data.missing?' · '+data.missing+' missing one or both measurements':'')+'. Hover for values; click a point to select its image.\nCyan: selected · purple: REVIEW · blue: kept · red: rejected · magenta: recovered (excluded from correlation).';
       this.scatterReady=false;this.scatter.displayPlot(sqrScatterContent(data,++this.scatterGeneration));
    }
    // Reconcile available KPI choices, then publish a new plot generation.
@@ -6931,7 +7732,7 @@ class SQRDialog extends Dialog {
    // Reveal a hidden row before selecting it; this action never changes rejection.
    selectPlotImage(selection,scatter=false){
       if(this.running||this.tabs.currentPageIndex!==(scatter?3:2)||selection?.generation!==(scatter?this.scatterGeneration:this.plotGeneration)||!Number.isInteger(selection.index))return false;
-      let item=(scatter?this.scatterData:this.histogramData)?.items[selection.index],g=this.group();if(!item||!g||!sqrGroupRows(g).includes(item.row))return false;
+      let item=(scatter?this.scatterData:this.histogramData)?.items[selection.index],g=this.group();if(!item||!g||!sqrDisplayRows(g).includes(item.row))return false;
       let reveal=this.candidatesOnly.checked&&(item.row.isMaster||!sqrNeedsReview(item.row));
       if(reveal)this.candidatesOnly.checked=false;
       this.clearFrames(false);this.current=item.row;this.selectionCleared=false;this.tabs.currentPageIndex=0;this.plotTimer.stop();this.populateRows();this.table.hasFocus=true;
@@ -7030,6 +7831,7 @@ class SQRDialog extends Dialog {
          console.abortEnabled=abort;this.busy(false);
          // Even a partial measurement can change the usable field or the SNR mask radius.
          if(started&&this.tabs.currentPageIndex===4)this.masterBlink.loadPair();
+         if(started&&this.tabs.currentPageIndex===5)this.recoveryPage.load();
       }
       if(measured){let n=this.session.groups.reduce((s,g)=>s+g.rows.filter(sqrNeedsReview).length,0);
          let summary='Measured. '+n+' review candidates; no originals selected automatically.'+sqrSkyCalibrationSummary(skyResult)+(calibrationError?' Sky brightness: '+calibrationError:'');this.status.text=summary;
@@ -7195,7 +7997,7 @@ class SQRDialog extends Dialog {
       this.displaySTF.checked=defaults.displaySTF;this.alignBrightness.checked=defaults.alignBrightness;this.removeGradient.checked=!!defaults.removeGradient;this.histogramOrder.currentItem=0;this.order.currentItem=sqrReviewOrderIndex(defaults.reviewOrder);this.reviewReverse=defaults.reviewReverse;this.setInputsCollapsed(defaults.inputsCollapsed);this.setQualityCollapsed(defaults.qualityCollapsed);this.setReviewInfoCollapsed(defaults.reviewInfoCollapsed);this.setMessagesCollapsed(defaults.messagesCollapsed);this.invalidateMeasurements();if(!this.session)this.updateHistogram();this.status.text='Evaluation defaults restored. Folder paths retained.';}
    canEditRegisteredTrail(){
       const row=this.current,count=row?.metrics?.[0]?.trails;
-      return !!this.session&&!this.running&&!this.scanRequired&&sqrRetainedRegistered(row)&&
+      return !!this.session&&!this.running&&!this.scanRequired&&sqrRetainedRegistered(row)&&!row.recovery&&
          Number.isInteger(count)&&count>0&&!!this.reviewNodes?.get(row)?.selected;
    }
    editRegisteredTrail(){
@@ -7226,22 +8028,29 @@ class SQRDialog extends Dialog {
       extra.checked=false;extra.visible=plan.extra.length>0;extra.toolTip=plan.extra.map(e=>e.row.registered.path).join('\n');
       let masks=new CheckBox(confirm);masks.checked=true;
       masks.toolTip='Clear to create a comparison master using the unmasked lights. Your saved traces remain available.';
+      const recovered=(group.recoveredRows||[]).filter(r=>r.approved&&!r.reject);
+      const add=new CheckBox(confirm);add.checked=true;add.visible=!!recovered.length;
+      add.toolTip='Approved on Rejected originals. Border masks are always applied.';
       let create=sqrButton(confirm,'Create master',()=>confirm.ok()),buttons=new HorizontalSizer;buttons.spacing=6;buttons.addStretch();buttons.add(create);buttons.add(sqrButton(confirm,'Cancel',()=>confirm.cancel()));
       const refresh=()=>{
          let included=extra.checked?plan.enabled.concat(plan.extra):plan.enabled,count=included.length,masked=included.filter(e=>e.row.trailBands?.length).length;
-         details.text='Integrate '+count+' retained registered lights in '+group.label+'?'+(plan.disabled?'\nDisabled by WBPP: '+plan.disabled+'.':'')+
+         add.text='Include '+recovered.length+' recovered';add.enabled=!!recovered.length;
+         details.text='Integrate '+(count+(add.checked?recovered.length:0))+' lights in '+group.label+'?'+(plan.disabled?'\nDisabled by WBPP: '+plan.disabled+'.':'')+
             (count<3?'\nAt least three inputs are required.':'')+'\nDestination: '+folder;
-         masks.text='Apply saved trail masks ('+masked+' lights)';masks.visible=masked>0;create.enabled=count>=3;
+         masks.text='Apply saved trail masks ('+masked+' lights)';masks.visible=masked>0;
+         const pending=add.checked&&recovered.some(r=>r.measureSignature!==sqrRecoverySignature(group)||!r.metrics[0]?.valid);
+         if(pending)details.text+='\nMeasure or exclude recovered lights with missing field data.';
+         create.enabled=count>=3&&!pending;
       };
-      extra.onCheck=refresh;
-      confirm.sizer=new VerticalSizer;confirm.sizer.margin=10;confirm.sizer.spacing=8;confirm.sizer.add(details);confirm.sizer.add(extra);confirm.sizer.add(masks);confirm.sizer.add(buttons);refresh();confirm.adjustToContents();
-      confirm.inputChoice=()=>({includeExtra:extra.checked,useMasks:masks.checked});
+      extra.onCheck=add.onCheck=refresh;
+      confirm.sizer=new VerticalSizer;confirm.sizer.margin=10;confirm.sizer.spacing=8;confirm.sizer.add(details);confirm.sizer.add(extra);confirm.sizer.add(masks);confirm.sizer.add(add);confirm.sizer.add(buttons);refresh();confirm.adjustToContents();
+      confirm.inputChoice=()=>({includeExtra:extra.checked,useMasks:masks.checked,includeRecovered:add.checked});
       return confirm;
    }
    createReviewedMaster(){
       let group=this.group();if(this.running||this.scanRequired||!group||this.inputMode()!=='import'||!sqrImportedRun(this.session?.options))return;
       this.stopBlink();try{
-         this.busy(true);let path=sqrIntegrateReviewedGroup(this.session.options,group,t=>this.setStatus(t),true,plan=>{
+         this.syncOptions();this.busy(true);let path=sqrIntegrateReviewedGroup(this.session.options,group,t=>this.setStatus(t),true,plan=>{
             const dialog=this.integrationInputDialog(group,plan);
             return dialog.execute()?dialog.inputChoice():null;
          });
@@ -7299,10 +8108,10 @@ function sqrLoadInstanceOptions(){
 // Run globally with optional saved settings. SQR_LIBRARY suppresses this entry
 // point so validation harnesses can exercise the engine without opening the UI.
 function sqrMain(){
-   CoreApplication.ensureMinimumVersion(1,9,6);
+   CoreApplication.ensureMinimumVersion(1,9,6,0,1723);
    if(typeof ImageAnalysis==='undefined')throw new Error('The ImageAnalysis process is required. Check your PixInsight installation.');
    if(Parameters.isViewTarget)throw new Error('Run this file-based review script globally.');
-   let dialog=new SQRDialog(sqrLoadInstanceOptions());console.hide();dialog.execute();dialog.clearFrames();dialog.masterBlink.clearPair();
+   let dialog=new SQRDialog(sqrLoadInstanceOptions());console.hide();try{dialog.execute();}finally{dialog.clearFrames();dialog.masterBlink.clearPair();dialog.recoveryPage.release();}
 }
 sqrMain();
 #endif

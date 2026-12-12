@@ -1,9 +1,9 @@
-Astro Bucket List 0.49.3
+Astro Bucket List 0.57.0
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
-PixInsight 1.9.6 build 1719 or later with V8 and its standard SkyChartGenerator and
-AnnotateImage libraries. Use the documentation button for the full guide.
+PixInsight 1.9.6 build 1723 or later with V8 and its standard PJSR astrometry,
+SkyChartGenerator and AnnotateImage components. Use the documentation button for the full guide.
 In PixInsight's contained window mode, use the + in the title bar to
 maximize and restore the dialog.
 
@@ -45,7 +45,18 @@ In the plot below, green marks usable time for the selected target. Muted red
 marks dark time lost to altitude, horizon or Moon limits. An unshaded plot
 means the Sun is above the site's darkness limit. The message box below the
 graph combines the night summary with the selected target's usable windows.
-Hover over the graph to read the status and altitudes at a given time.
+Move the pointer across either graph to read local times and altitudes.
+Click to hold the cursor at one time and click again to release it.
+Now marks the current time when it falls within the graph. Transit marks
+the target's upper meridian crossing above the horizon. Altitude plot
+marks the longest usable window. Altitude + filters marks the actual
+start and end of the planned exposures.
+In Configuration > Observing > Observing plot, Airmass curve and Estimate
+meridian flip are on by default. Saved site choices take precedence.
+Airmass uses the right axis. The flip starts at upper transit.
+Meridian flip duration defaults to 5 minutes. Clear Estimate meridian flip
+to disable the pause and keep the transit marker.
+The script does not read or control the mount.
 Double-click a result to open its Finder chart.
 In Configuration > Observing, Minimum usable time defaults to 60 minutes
 and accepts 0–1440 minutes. All usable windows for a target count toward
@@ -57,6 +68,9 @@ Rows appear in batches and update in the chosen ranking as targets are calculate
 Export plan and Add to list become available when the whole plan is ready.
 Date/site changes discard stale results; inactive tabs pause.
 Stop cancels an unfinished calculation; Recalculate retries it.
+In Configuration > Observing > Default view, choose Altitude plot (initial
+default), Imaging sequence or Altitude + filters. Apply saves the choice
+across sites and collections. Actions > View switches views for this session.
 Select an observing row and choose Imaging sequence in View. The target
 band selects R–G–B–L or H–S–O by default. Other sets include R–G–B, H–O,
 H–O–L and H–S–O–L. Narrowband L can be a dual- or tri-band filter. Its
@@ -76,9 +90,15 @@ altitude −18° or lower throughout. If darkness is short, extra twilight
 goes to S II and Hα and the report flags changed ratios.
 Start and End default to Auto. Select a local time or type HH:MM or HH:MM:SS
 to restrict usable windows and enforce the cutoff. Operation time (default 3%)
-is shown in minutes and included in round times. Channel totals count only
-exposures. Imaging efficiency estimates photon yield relative to L and is
-shown for broadband and for narrowband sessions with L exposures.
+includes the portion of a flip that overlaps usable imaging time. A longer
+flip takes precedence even at 0%. The planner keeps each filter's specified
+exposure time. If the next frame cannot finish by transit, imaging waits
+until the flip ends. The planner never shortens a frame or switches to a
+shorter filter to fill that gap. The Meridian flip row shows the local
+start and end times and when the wait began, if applicable.
+Altitude + filters shows the same pause as an amber band.
+Channel totals count only exposures. Imaging efficiency estimates photon
+yield relative to L for broadband and for narrowband sessions with L.
 Number of rounds shows complete and fractional rounds per filter. The
 session summary shows the actual filter order and local time ranges by round.
 The planner uses PixInsight's local fundamental ephemerides and documented
@@ -124,6 +144,8 @@ It uses UTF-8 and protects formula-like labels for spreadsheet use. PDF wraps
 text and repeats context on each page; the limit is 200 pages. PDF times are
 explicitly local, with calendar dates on peaks and windows to show midnight crossings. Narrow filters
 or use CSV for larger plans. Review location details before sharing.
+For editable PDF text, see Configuration > General > PDF export. The same
+font settings apply to Finder charts and observing plans.
 The chooser asks before replacing a file. Cancel writes nothing. Export does
 not change the collection. CSV is generated in memory; PDF uses a temporary
 AstroBucketList-plan- file in the system temporary directory, removed afterwards.
@@ -245,7 +267,8 @@ both files untouched. Failed replacements attempt to restore both previous
 files and report recovery paths if restoration fails. Backups with other names
 are untouched. To recover, copy the .bak file to a new .sol filename and Open it.
 No timestamped backup copies are created.
-Use the Table, Finder chart and DSS survey image tabs in the main window.
+The main tabs are Table, Finder chart, DSS survey image, Observing night
+and Image review.
 With a Constellation filter active, choose Chart > All filtered objects on the
 Finder chart tab to show all current table rows together. The selected list and
 all other filters apply; export checks and highlighted rows do not limit it.
@@ -281,7 +304,7 @@ Constellation, Target band, Imaging status and Object type. Collection holds
 file actions, while Lists holds the selector, New list, List details and Delete
 list. The smaller list selector has no redundant label and sits above its actions. Collection and Lists
 are side by side. One collapsible Collection and lists section contains both groups above
-all three tabs. It starts expanded; click the header to hide or restore both.
+all tabs. It starts expanded. Click the header to hide or restore both.
 Collapsing keeps the window size unchanged and gives the freed height to the
 table or preview, retaining the active list, filters, sort order, checks and edits.
 Collection, Lists and the filter/sort groups stay compact at the left; extra
@@ -368,7 +391,7 @@ are unchanged. All objects displays each target once across list memberships. Co
 saved imaging notes; use Edit object to change them. Generated month/constellation headings containing source-line references are
 removed from comments throughout the table, editor, object details and exports.
 The lower-right Configuration gear opens a separate window. Its Finder chart
-tab contains Sky coverage, Fit object size, Chart style, Label density and
+tab includes Star catalog, Automatic limit, Star density, Chart style and
 Close-up inset with its width. Its DSS survey image tab contains Survey field
 and its own Fit object size checkbox. Its Nebula outlines group selects the
 bundled outline brightness level or a custom Stellarium file. Configuration
@@ -511,6 +534,73 @@ Find and automatic target-band classification. Manual types survive catalog
 updates and saving/reopening. Use catalog type or clear the field to restore
 the latest catalog classification. Cancel keeps the stored type unchanged.
 
+IMAGE REVIEW
+Open an image in PixInsight. In Image review, choose its main view.
+Refresh reads the current solution and metadata. The default search
+checks the whole collection and the local Messier and NGC/IC catalogs.
+Sources also offers collection only or all installed deep-sky catalogs.
+The preview shows the image with rings at the matching object centers.
+Click a ring to select its row. Inspect the image to confirm visibility.
+On wide screens the preview takes the space beyond the table columns.
+
+Automatic uses the view's screen transfer function (STF) when set and
+otherwise stretches dark previews. Choose Auto stretch to force a fresh
+stretch, Original pixels to omit it, or Positions only to hide the image.
+Only the reduced preview changes. Plate solving works on the original
+pixels, including linear data. No permanent stretch is needed.
+
+If the image has no solution, check the approximate J2000 center and scale
+in arcseconds per pixel. Use table target copies the selected object's
+coordinates. Blind solve can find both center and scale when an astrometric
+index is configured in Gaia preferences. Choose Plate solve to run the
+installed ImageSolver engine with local Gaia data. The review refreshes
+automatically. The new astrometry is undoable. Save the image separately
+to keep it. The engine can leave stars-r-NNN.csv and stars-t-NNN.csv
+in the system temporary directory, where NNN is the PixInsight instance.
+
+Double-click a catalog match to add it through the usual object editor.
+Select one or more collection objects and choose Apply image date to mark
+them imaged on the UTC observation start date. Confirm any replacements.
+If the date is missing, use Edit object. Save the collection to keep edits.
+
+Show footprint opens the Finder chart with the image boundary in red.
+It numbers selected rows, or the visible collection objects if none are
+selected. Choose up to 100 targets. Back restores the previous chart.
+The outline is included in SVG and PDF exports. Image review stays local.
+Only Plate solve changes image metadata. The image file is never autosaved.
+
+EDIT FINDER CHART LABELS
+Enable Edit labels above the Finder chart. Drag a catalog label, or select
+it and choose Size or Hide below the chart. Each line can be edited separately.
+Move a label away from the object to draw a leader. Drag the gold dot to move
+its endpoint. Auto leader restores automatic placement. Zoom with the wheel
+and drag empty sky to pan. Turn Edit labels off to inspect objects again.
+
+To mark a feature of your own, choose Add label and click a point inside
+the overview or close-up. Enter up to 80 characters below the chart, select
+a color and choose whether to draw a leader line. Chart accent follows the
+chart style. Apply or Return saves the label. Cancel discards the draft.
+
+With a leader line, drag the text to move it relative to its sky position or
+drag the gold dot to move the sky anchor. Without a leader, dragging the text
+changes its sky position. Double-click a custom label or select Edit label
+to change its text, color or leader. Use Size to resize it and Delete to
+remove it. The label appears only on the map where you created it and only
+when its J2000 position falls in the displayed field.
+
+Reset label restores the selected line's size and placement. Reset all also
+restores hidden catalog labels on both maps. Custom labels keep their text,
+color, leader choice and sky position. Undo and Redo cover the last 32
+changes until you switch targets. The grid, constellation names and numbered
+table markers have fixed labels.
+
+PixInsight saves edits, custom text and coordinates locally in its settings
+under AstroBucketList/chartLabelEdits, keyed
+by target identifier and coordinates or by constellation for a filtered chart.
+Overview and close-up positions are independent. Edits apply across collections
+and chart presets. They leave the .sol file unchanged. Open as image, SVG and
+PDF include the edited labels. Editing uses the same temporary Finder PNGs.
+
 VECTOR FINDER CHART EXPORT
 The bottom document/save symbol exports a loaded Finder chart as SVG or PDF.
 Select the Finder tab and choose a filename ending in .svg or .pdf. The native
@@ -521,6 +611,23 @@ PDF contains the same vector drawing on one page. Documents are 297 mm wide,
 with height matching the chart; use Fit to page for other print-paper sizes.
 The existing information block reports the saved filename. Export and Cancel
 leave collection data unchanged. DSS retains its Open as image workflow.
+
+PDF export for Finder charts and observing plans
+
+The default PDF includes just the characters used on the page. For editing
+in a compatible PDF editor, open Configuration > General > PDF export and
+enable Embed complete fonts in PDF. This can increase file size.
+If the export status shows only some fonts embedded in full, also select
+Use Liberation fonts for editing and export again. This renders the PDF
+with Liberation Sans or Liberation Serif. The preview, SVG and CSV stay
+unchanged. Both choices are saved in AstroBucketList/previewPreferences.
+PixInsight checks its bundled fonts and local system and user fonts. It
+embeds a full font only if the glyphs match and the license permits editable
+embedding. Other fonts keep their subsets. The export status shows the
+number of complete fonts embedded. If conversion fails, the original
+printable PDF is saved.
+
+Finder chart export files
 PDF export uses a temporary AstroBucketList-export file in the system temporary
 directory. Safe replacement uses verified .tgscripts-write and recovery files
 beside the selected destination; successful exports remove them. Failures report
@@ -578,7 +685,7 @@ density controls are aligned below the geometric settings. Apply commits the
 proposal and redraws affected previews; Cancel retains current settings, presets
 and the loaded chart. Unchanged Apply reuses the image. Previews pause while the
 window is open. The DSS survey image tab in Configuration contains survey framing;
-General contains the startup preference and constellation-month assignments.
+General contains startup, constellation-month assignments and PDF export.
 Choose Chart style: Modern Editorial uses a dark sky, sans-serif labels and
 a cool accent; Vintage Atlas uses ivory paper, sepia markings, serif labels
 and fine double rules; Observing Atlas uses white paper, black stars with halos
@@ -653,7 +760,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.49.3.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.57.0.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
@@ -680,9 +787,17 @@ of Gaia DR3 integrated-starlight contours. No download or configuration change
 is made. Missing data disables the controls and is reported in the chart while
 retaining the preference. Shading strength is 5–30% per overlapping brightness
 level (default 10%). This schematic background is independent of nebula outlines.
-Star density offers Sparse, Normal and Dense; the alternatives to
-Normal shift the magnitude limit by one magnitude brighter or fainter. The
-faintest limit is magnitude 15, subject to available local catalog stars.
+Under Configuration > Finder chart, Star catalog defaults to Automatic.
+It checks the running PixInsight instance for Gaia DR4 BVR, DR4 and DR4/SP,
+then DR3 BVR, DR3, DR3/SP, EDR3 and DR2. Choose a catalog to override this
+order. An unavailable choice falls back to Automatic for the current chart.
+Bundled only skips Gaia. The chart shows the source and effective limit.
+Automatic limit adapts to field width. Sparse and Dense shift the Normal
+limit one magnitude brighter or fainter. Clear Automatic limit to choose
+Faintest star from 0 to 19.5. Wide fields and catalog depth can reduce the
+limit. A close-up can reach fainter stars than the overview.
+Synthetic BVR catalogs use V magnitudes and B−V colors. Other Gaia layers
+use G magnitudes and estimate colors from BP and RP when available.
 Star size scales symbols and halos from 50–200% (default 100%) without changing
 counts or coverage. Catalog star colors are optional and off by default. Stars
 without color indices keep their neutral style color; Observing Atlas normally

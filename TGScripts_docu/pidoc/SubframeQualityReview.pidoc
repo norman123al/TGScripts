@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.81.2.}
+\brief{Review WBPP subframes, compare their quality, and move rejected original lights after reviewing the selection. User guide for version 0.84.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -12,7 +12,7 @@ The script supports monochrome images and registered, debayered OSC images from 
 }
 
 \section{Start and complete a review}{
-With TGScripts installed through the standard PixInsight script installation, choose Script > TG Scripts > Subframe Quality Review. The script requires PixInsight 1.9.6 or later with the ImageAnalysis process installed. Use the documentation button at the lower right to reopen this guide.
+With TGScripts installed through the standard PixInsight script installation, choose Script > TG Scripts > Subframe Quality Review. The script requires PixInsight 1.9.6 build 1723 or later with ImageAnalysis and the standard PJSR astrometry libraries. Use the documentation button at the lower right to reopen this guide.
 
 In contained windowing mode, click the + button in the title bar to fill the PixInsight workspace. Click it again to restore the previous window size and position.
 
@@ -20,6 +20,7 @@ In contained windowing mode, click the + button in the title bar to fill the Pix
    {Complete a WBPP run. Keep its calibrated and registered lights and its linear, per-filter integrations. Use masters with the same image dimensions as the registered lights; do not crop or drizzle the masters for this review.}
    {Select the WBPP output and original-light folders, or use Import WBPP to load a saved setup. Enter the telescope aperture for FWHM grading, a destination for rejected originals if needed, and an optional acquisition-log folder.}
    {Use the gear in the bottom toolbar to configure review criteria, measurement regions, or your observing site. Adjust score weights under Quality evaluation.}
+   {Optional after WBPP import: prepare and approve matching lights on the \e{Rejected originals} tab before measurement.}
    {Click the magnifier to measure the field, or the adjacent grid to include the center and four corners. The first measurement prepares the file list automatically. An imported setup supplies its selected lights. Both buttons reuse available measurements across all groups and their matched masters.}
    {If the scan found several groups, choose one under Filter / group. A single group is selected automatically. Check Original association to see which originals have a verified match.}
    {Review the measurements and quality plots. Select a subframe and open the Blink frame / reference tab, or double-click its row. The image preview loads when needed. Repeating a measurement reuses unchanged results and an unchanged loaded preview. Inspect the images before deciding which originals to reject.}
@@ -56,6 +57,27 @@ Import WBPP marks verified originals automatically for frame-specific failures s
 The final WBPP exclusion list takes precedence over earlier messages. Incomplete logs, ambiguous matches and group setup problems are reported for inspection. To keep a registered frame, change its rejection mark in Review. For a verified exposure excluded before registration, select its Original only row in the report and click Keep original. You can reverse that choice with Reject original. Refreshing the same log preserves the decision for an unchanged exposure and finding. The move button shows the plan for confirmation.
 }
 
+\section{Rejected originals}{
+After importing WBPP, choose the \e{Rejected originals} folder and a filter group. Before measuring, open the \e{Rejected originals} tab. The list shows matching raw lights set aside before WBPP. Use the blue arrows to browse the originals or select a file from the list.
+
+You can blink a light before or after preparing it. The raw preview has its own display stretch and may shift or rotate relative to the reference. Choose \e{Blink WBPP master} or \e{Blink best subframe}. Play alternates the images at the selected interval. Step pauses playback and switches images once. Switching between available references keeps playback running at the selected interval. Selecting another original stops playback.
+
+Blink uses the highest-ranked retained light in the selected group for the active Score mode. Changing the table sort or filter does not change the reference. If no retained light has a rank in that mode, Blink uses the highest available Score. Before scores are available, the script uses the highest WBPP integration weight or, if weights are missing, the largest PSF count. If neither is available, the first retained light is labeled \e{Unranked subframe}. The caption identifies the reference. This preview choice does not affect scores or recovery.
+
+Click \e{Prepare recovery} on a promising light. The script calibrates and aligns a copy, compares it with the WBPP master, and proposes a border mask. Red marks the exclusion, including padding and missing border coverage. Toggle \e{Show mask} to inspect the boundary. Blinking now uses the calibrated, aligned copy.
+
+Click \e{Undo preparation} to return to the raw preview. This discards the selected light's temporary copies, mask and measurements. If you had added it to Review, the script also removes it from Review and future integrations. The original, other prepared lights and existing masters stay unchanged. You can prepare the light again.
+
+Choose \e{Add to Review} only when the mask covers the entire obstruction. Clear the checkbox to withdraw approval. Thin wires, faint shadows and changing star halos can be hard to distinguish. The mask must reach the border, avoid the yellow rectangle spanning the middle half of both dimensions, and cover at most 30% of the frame. The object ROI has no effect. Unsafe or inconclusive masks cannot be approved.
+
+Click the field or corner measurement button. Each approved light appears as \e{Recovered} in Review. Sky brightness uses positive unmasked pixels in each region. Stellar measurements use the largest clear rectangle inside each region. Hover over the Review flag for the field size. Star counts may be lower, and heavily masked corners may have no usable measurement. Transparency compares the same clear rectangle with the ordinary reference. Cloud extinction is estimated only when the ordinary frames establish an atmospheric baseline and the light has a known airmass.
+
+Recovered measurements appear in magenta on both plot tabs. They have no score or ranks and do not affect the mean, Pearson correlation, reference selection, group grading or rejection recommendations. A Reject mark on a recovered row excludes the copy from integration and leaves the original in place.
+
+Recovery requires a matching monochrome master, the latest WBPP process log and the calibration and alignment references. The script checks WBPP settings and recorded folders for relocated masters. It lists the selected paths in the Process Console and prompts if there is no unique compatible match. It generates local normalization data when required. CSV weights and intermediate steps such as debayering are unsupported.
+
+Approvals and prepared copies last for the current file list. Refreshing the list, replacing the run, changing the rejection folder or closing the script clears them. You can make several reviewed masters before then.
+}
 \section{Repair a trail and create a reviewed master light}{
 Select a retained registered light with at least one detection in the Trails column to enable the brush. Click the brush, then click \e{Remove trails}. With \e{Auto width} enabled, each band gets its own mask width based on the visible streak and the surrounding sky. Select a trail to inspect or adjust its width in pixels. Clear \e{Auto width} to use a fixed width for new bands. If the streak is too faint to measure, the editor uses the manual width and reports this in the window.
 
@@ -71,12 +93,14 @@ Click the \e{Integrate retained lights} button (∑) at the bottom to create a m
 
 The final ImageIntegration step recorded in the matching WBPP master or the latest run process container in logs/ supplies the combination, normalization, weights, input order and rejection parameters. Keep the local-normalization data and weights file available if used by WBPP. When the original reference is excluded, the first remaining input in WBPP order becomes the reference. At each masked position, the other retained exposures supply the pixel. A position masked in every exposure has no data. Zero-valued registration borders are excluded. WBPP rejection maps are embedded in the output. The script disables drizzle data generation to preserve the existing WBPP files.
 
+If recovered lights have been approved and measured, confirm their count or clear the recovered-input checkbox to omit them. Their border masks always apply, even with trail masks off. The new master records their filenames and masked percentages.
+
 Each result is a new timestamped \c{SQR_masterLight} XISF file in the WBPP \c{master} folder. Integration uses the confirmed repaired copies when \e{Apply saved trail masks} is selected. Clear it to integrate the untouched registered lights.
 
 To compare the effect of a trail repair, create one master with \e{Apply saved trail masks} selected and another with it cleared. To compare rejection decisions, change the marked subframes and create another master.
 }
 \section{Blink masters}{
-Select a filter and exposure group, then open \e{Blink masters}. Choose a reviewed master by its creation time and the counts of retained, excluded and trail-masked lights. The newest version is selected initially. Older masters can be listed when their group is identifiable; only counts recorded in the file are shown.
+Select a filter and exposure group, then open \e{Blink masters}. Choose a reviewed master by its creation time and the counts of integrated, excluded, trail-masked and recovered lights. The newest version is selected initially. Older masters can be listed when their group is identifiable; only counts recorded in the file are shown.
 
 Below the preview, select a reviewed master, set the interval, and click Play to alternate between the two masters. Click Stop to hold the current image or Step to switch once. The caption identifies the displayed file. Hover over the reviewed master selector for the full version description and path. Both images share the same zoom and pan position. Display STF applies the original master's stretch to both images so brightness differences remain visible.
 
@@ -339,7 +363,7 @@ For example, a subframe worse than the mean in three of four assessed indicators
 
 Score = 1 − sum(weight × penalty) / (10 × sum of weights). Only available components enter the sums. A Score of 1.000 means no measured penalty; 0.000 means the weighted mean penalty reaches its limit of 10. Score describes relative quality within its group, not a probability or an absolute image-quality rating. Rankings use full precision, so values that display identically can have different ranks.
 
-The arithmetic means used for Below-mean Quality include supported subframes in the group, including manually rejected subframes, and exclude the master. The saved manual weights determine which underlying indicators participate: a zero weight excludes an indicator from this comparison. Corner quality counts as one indicator when corner scoring is enabled and weighted. Selecting R3 or R4 changes the active Score without changing Below-mean Quality, its completeness indicator, or its correlation. Changing the manual KPI selection or the corner/guiding settings can change this composite.
+The arithmetic means used for Below-mean Quality include supported subframes in the group, including manually rejected subframes, and exclude the master and recovered lights. The saved manual weights determine which underlying indicators participate: a zero weight excludes an indicator from this comparison. Corner quality counts as one indicator when corner scoring is enabled and weighted. Selecting R3 or R4 changes the active Score without changing Below-mean Quality, its completeness indicator, or its correlation. Changing the manual KPI selection or the corner/guiding settings can change this composite.
 
 Unavailable indicators are not treated as good measurements. An incomplete Below-mean Quality percentage is marked with an asterisk; its tooltip gives the assessed and enabled counts. A partial Score may still be displayed, but missing required data triggers REVIEW, and R1 and R2 are withheld when their required measurements are unavailable. A partial R3 remains available when the field measurement is valid; inspect its missing-data flags.
 
@@ -425,7 +449,7 @@ All manual Score components have columns: PSF weight, FWHM, Stars, Field eccentr
 
 Main issue identifies a scoring contribution, not a diagnosis. For example, elongated stars may be associated with guiding, wind, or optical effects; inspect the image to decide whether to reject it. Hover over the score, issue, or quality columns for contribution details and missing-data information.
 
-R1, R2, R3 and R4 rank subframes only. Their values remain group ranks when the table is filtered; they are not renumbered as visible row positions. Equal scores are resolved consistently by filename. The unscored master stays last when sorting by Score or any rank, in either direction.
+R1, R2, R3 and R4 rank subframes only. Their values remain group ranks when the table is filtered; they are not renumbered as visible row positions. For an exact Score tie, the registered file path that sorts last receives the higher rank. Sorting Score from highest to lowest puts that light first. The unscored master stays last when sorting by Score or any rank, in either direction.
 
 Use Sort by in the Sort and filter area. Score, field-width, corner-quality, sky-background, and Below-mean Quality sorts show the poorest values first; PSF signal weight and star count show the smallest values first. R1, R2, R3 and R4 show rank 1 first. The button beside the selector shows Ascending or Descending. Click it to toggle the direction. Choosing another criterion restores that criterion's default direction. The selected criterion and direction are saved in process instances. Below-mean Quality keeps complete comparisons first, with Score resolving percentage ties in the chosen direction; incomplete comparisons follow in both directions.
 
@@ -445,7 +469,7 @@ To use a subframe as a cutoff, select it and click the table-and-down-arrow icon
 }
 
 \section{Blink frame and reference}{
-Blink mode defaults to Best scoring subframe. This chooses the highest-scoring eligible measured subframe in the group that has not been rejected or moved. Filter master uses the automatically matched linear integration. The master association is retained for each filter group.
+Blink mode defaults to Best scoring subframe. This uses the highest-ranked retained light in the group for the active Score mode. It skips rejected, moved and recovered lights. If none of the retained lights has a rank in that mode, Blink uses the highest available Score. Filter master uses the automatically matched linear integration. The master association is retained for each filter group.
 
 The region selector offers the field, center, and four corners. The preview can display these regions even when optional numerical corner measurements have not been run. Display stretch and brightness alignment affect the preview only. A common reference-derived stretch helps comparison, and brightness alignment reduces global background and contrast differences.
 
@@ -507,7 +531,8 @@ Choose Order by: KPI value for ascending values, or Acquisition time for the acq
    {{Blue} {Other subframe.}}
    {{Red} {Manually rejected or moved original.}}
    {{Gold} {Master, with a master marker.}}
-   {{Green dashed line} {Mean of available values for subframes that have not been rejected or moved. The master is excluded.}}
+   {{Magenta bar or point} {Recovered original, shown for comparison.}}
+   {{Green dashed line} {Mean of retained WBPP subframes. Excludes the master and recovered originals.}}
    {{Orange dashed line and AF tag} {Autofocus start within the current group's acquisition-time range, with the final focus position when available.}}
 }
 
@@ -762,9 +787,11 @@ Corner measurements write temporary XISF files in uniquely named .sqr-work direc
 
 When Gaia calibration needs to recover a frame's sky coordinates, PixInsight's ImageSolver uses the operating system temporary directory for its star-coordinate lists. The recovered solution is used in memory.
 
-The reviewed master light is saved in the WBPP master folder. Confirmed repaired XISF files and their JSON records are saved under SQR-trail-masks in the WBPP output folder. During saving, a private copy of the source is opened from the system temporary directory and removed afterwards. A private folder under the system temporary directory holds the process settings, masked inputs and any adjusted weights file. It is cleaned up after integration. Confirmed moves place rejected original images in the selected rejection folder and write SQR-moves JSON journals there. Undo restores originals to their recorded source paths and writes SQR-undo JSON journals in the rejection folder.
+The reviewed master light is saved in the WBPP master folder. Confirmed repaired XISF files and their JSON records are saved under SQR-trail-masks in the WBPP output folder. During saving, a private copy of the source is opened from the system temporary directory and removed afterwards. A private folder under the system temporary directory holds the integration settings, masked inputs and any adjusted weights file until integration finishes. Separate SQR-recovery- folders under the system temporary directory hold calibration settings, aligned and masked copies, measurement crops and local normalization data until the file list is replaced or the script closes. Confirmed moves place rejected original images in the selected rejection folder and write SQR-moves JSON journals there. Undo restores originals to their recorded source paths and writes SQR-undo JSON journals in the rejection folder.
 
 Analysis uses local images, acquisition logs, and configured local Gaia data. The script makes no network connections.
+
+This product is based on software from the PixInsight project, developed by Pleiades Astrophoto and its contributors (\xref{https://pixinsight.com/}{https://pixinsight.com/}).
 }
 
 \make

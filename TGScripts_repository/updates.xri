@@ -5,10 +5,10 @@
         TGScripts - PixInsight scripts provided by Thorsten Glebe.
      </p>
    </description>
-   <platform os="all" arch="noarch" version="1.9.6.1719:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="6e89947a121b2d9b849306b22022c9899a71fce5" type="script" releaseDate="20261206174624">
+   <platform os="all" arch="noarch" version="1.9.6.1723:1.9.99">
+      <package fileName="TGScripts_repository.tar.gz" sha1="93b5b13e3618b1427675a2ce8b9187830224b089" type="script" releaseDate="20261211214441">
          <title>
-            TGScripts - SubframeQualityReview 0.81.2
+            TGScripts - SubframeQualityReview 0.83.1 and Astro Bucket List 0.49.4
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview 0.81.2 adds window maximization and matching Blink layouts. Optional full-frame gradient removal affects only the preview and runs before brightness alignment. Compare object SNR across reviewed masters in a highlighted readout and sortable table. Each original master shares its ROI with rejection recommendations. Measurement refreshes SNR, and Reset clears the ROI and readout. Monochrome and RGB groups without a matching master keep separate ROIs.
+               SubframeQualityReview and Astro Bucket List now use the signed PJSR astrometry libraries in PixInsight 1.9.6 build 1723 and later. The new Rejected originals tab lets you recover lights with edge obstructions before measurement. Inspect the mask and blink calibrated copies against the WBPP master. Approved copies can contribute to integration without affecting group statistics, rankings or rejection recommendations.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-06T17:48:07.778Z" encoding="Base64">I7H2vrq4O5KzIeduzmARzdp18lWB57QqVC7L29cd7XMfPY9sNseMgVPCWzDnuDxeTRyFo46igYRy7dAE2ddBCw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-11T21:48:34.842Z" encoding="Base64">fg8cX8RnAkE+5b7MABsN1rzQ58IGLXDTCkTfsIdJm3TAjIY/DOKlr/hfvTuEoK1oBgvrjEcCFJL7y5m9ABecDA==</Signature>
