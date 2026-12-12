@@ -2,11 +2,11 @@
 #include "lib/TGFileProtection.js"
 #ifndef ABL_LIBRARY
 #feature-id AstroBucketList : TG Scripts > Astro Bucket List
-#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, plan observing windows with local ephemerides, saved sites and custom horizons, export CSV/PDF plans, and retain imaging status.
+#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, plan observing windows with local ephemerides, saved sites and custom horizons, export CSV/PDF plans, and retain imaging status.
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.51.0 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.52.0 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.51.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.52.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.51.0 — portable data model and astronomy functions.
+/* Astro Bucket List 0.52.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.51.0', EXT = '_astroBucketList';
+   const VERSION = '0.52.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1864,7 +1864,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.51.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.52.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1872,12 +1872,13 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.51.0"
+#define VERSION "0.52.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
 #include <pjsr/astrometry/ObjectNameIndex.js>
 #include <pjsr/utility/ScriptErrors.js>
+#include <pjsr/controls/SimpleColorDialog.js>
 #include <pjsr/astrometry/Entity.js>
 // These src/scripts engines are internal components covered by this script's
 // signature. Revalidate compatibility after PixInsight updates and re-sign
@@ -2371,6 +2372,7 @@ function ablChartPickText(hit){
 // Only these slots need repainting after a drag, without a new catalog query.
 function ablDrawEditableMap(g,map,panel,x,y){
    const state=map.labelState,original=state.snapshot(Array.from(state.units.values()));
+   let customSlot;
    for(let group of state.groups)group.slot.clear();
    g.pushState();
    try{
@@ -2378,16 +2380,79 @@ function ablDrawEditableMap(g,map,panel,x,y){
       g.translateTransformation(state.origin.x,state.origin.y);
       g.clipRect=new Rect(0,0,state.width,state.height);g.clipping=true;
       for(let group of state.groups){group.slot=g.nested();state.paintGroup(group);}
+      customSlot=g.nested();
    }finally{g.popState();}
    // Retain only the star geometry needed by the engine's label outlines.
    if(state.stars)state.stars=state.stars.map(s=>({x:s.x,y:s.y,R:s.R??s.r}));
-   return {panel,x:x+state.origin.x,y:y+state.origin.y,state,original};
+   return {panel,x:x+state.origin.x,y:y+state.origin.y,state,original,
+      metadata:map.pageMetadata,customSlot,customLines:[]};
+}
+
+// The page solution includes the grid margins. Mouse hits and text rectangles
+// are relative to the sky frame, independent of preview zoom and pan.
+function ablLabelSkyPosition(frame,p){
+   const {origin,width,height}=frame.state;
+   if(p.x<0||p.y<0||p.x>width||p.y>height)return null;
+   const rd=frame.metadata.Convert_I_RD(new Point(p.x+origin.x,p.y+origin.y));
+   if(!rd||!Number.isFinite(rd.x)||!Number.isFinite(rd.y)||Math.abs(rd.y)>90)return null;
+   return {ra:(rd.x%360+360)%360,dec:rd.y};
+}
+function ablLabelMapPoint(frame,item){
+   const p=frame.metadata.Convert_RD_I(new Point(item.ra,item.dec));
+   if(!p)return null;
+   const {origin,width,height}=frame.state,x=p.x-origin.x,y=p.y-origin.y;
+   // Round trips through the sky projection can move a point exactly on
+   // the frame boundary a small fraction of a pixel outside the rectangle.
+   const epsilon=1e-6;
+   return x>=-epsilon&&x<=width+epsilon&&y>=-epsilon&&y<=height+epsilon?
+      {x:Math.range(x,0,width),y:Math.range(y,0,height)}:null;
+}
+
+// Custom labels have their own final drawing layer. A label outside the
+// projected field stays in the layout until its sky position is visible.
+function ablCustomLabelLine(frame,item,style){
+   const center=ablLabelMapPoint(frame,item);
+   if(!center)return null;
+   const {width,height}=frame.state;
+   let pixels=20*item.scale,font=new Font(style.face,pixels,'px');
+   let size=ChartLabels.TextSize(font,item.text);
+   if(size.width>width-8){
+      pixels=Math.max(1,Math.floor(pixels*(width-8)/size.width));
+      font=new Font(style.face,pixels,'px');size=ChartLabels.TextSize(font,item.text);
+   }
+   // Keep the text inside the frame without changing the saved sky anchor.
+   const w=size.width,h=size.height,side=center.x<width/2?1:-1;
+   const dx=item.leader?(item.dx??side*(w/2+32)):0,dy=item.leader?(item.dy??-22):0;
+   const x0=Math.range(center.x+dx-w/2,2,width-w-2),y0=Math.range(center.y+dy-h/2,2,height-h-2);
+   const rect={x0,y0,x1:x0+w,y1:y0+h};
+   return {custom:item,text:item.text,font,fontScale:item.scale,rect,center,
+      color:item.color??style.accent,edited:item.scale!==1||item.dx!==null,
+      leader:item.leader?LeaderLines.Segment(center,0,rect,2,4):null};
+}
+function ablDrawCustomLabels(frame,items,style){
+   const g=frame.customSlot;
+   g.clear();frame.customLines=[];
+   if(!items?.length)return;
+   g.antialiasing=true;g.textAntialiasing=true;
+   for(let item of items){
+      if(item.panel!==frame.panel)continue;
+      const line=ablCustomLabelLine(frame,item,style);
+      if(!line)continue;
+      frame.customLines.push(line);
+      const {leader,rect,font,text,color}=line;
+      g.pen=new Pen(color,1.4);
+      if(leader)g.drawLine(leader.x0,leader.y0,leader.x1,leader.y1);
+      g.font=font;
+      const origin=Entity.textOrigin(font,text,rect.x0,rect.y1);
+      g.drawText(origin.x,origin.y,text);
+   }
 }
 
 // Start from the automatically placed labels on each replay. Unavailable
 // objects keep their stored edits for when their layer is enabled again.
 function ablPaintLabelEdits(chart,edits){
-   for(let {panel,state,original} of chart.labelFrames){
+   for(let frame of chart.labelFrames){
+      const {panel,state,original}=frame;
       state.restore(original);
       for(let entry of edits[panel]){
          const unit=state.units.get(entry.key);
@@ -2408,6 +2473,7 @@ function ablPaintLabelEdits(chart,edits){
          ChartLabels.UpdateLeader(unit.lines,state.graphicsScale);
       }
       for(let group of state.groups)state.paintGroup(group);
+      ablDrawCustomLabels(frame,edits.custom,ablChartStyle(chart.style));
    }
 }
 
@@ -2526,7 +2592,8 @@ function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={},local=ablLoca
    // The engine's editable units are cyclic and scoped to this recording.
    Object.defineProperty(result,'labelFrames',{value:labelFrames});
    result.labelEdits=options.labelEdits||{main:[],inset:[]};
-   if(result.labelEdits.main.length||result.labelEdits.inset.length)ablPaintLabelEdits(result,result.labelEdits);
+   if(result.labelEdits.main.length||result.labelEdits.inset.length||result.labelEdits.custom?.length)
+      ablPaintLabelEdits(result,result.labelEdits);
    ablSaveChartBitmap(recording,path).clear();
    picks=ablOffsetChartPicks(picks,0,header);if(inset)picks.push(...ablOffsetChartPicks(inset.picks,width+20,header));
    const interactionBytes=JSON.stringify(picks).length*2+labelFrames.reduce((n,f)=>n+f.state.editableCount*1024+(f.state.stars?.length||0)*128,0);
@@ -2582,7 +2649,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.51.0';
+const ABL_VERSION='0.52.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3336,6 +3403,29 @@ function ablNavigationIdentity(object,group,centerPick){
    return group?'group:'+JSON.stringify(group):object?JSON.stringify([ABL.position(object),ABL.norm(centerPick?centerPick.designation||centerPick.name:ABL.catalogIdentifier(object))]):'';
 }
 
+const ABL_LABEL_SCALES=[50,75,90,100,110,125,150,175,200,250,300,400];
+function ablCustomLabelText(value){
+   return typeof value==='string'?value.replace(/[\x00-\x1f\x7f]/g,' ').trim():'';
+}
+function ablReadCustomLabels(items){
+   const seen=new Set(),result=[];
+   if(Array.isArray(items))for(let v of items){
+      const text=ablCustomLabelText(v?.text);
+      if(!text||text.length>80||typeof v.id!=='string'||!v.id||seen.has(v.id)||
+         !['main','inset'].includes(v.panel)||!Number.isFinite(v.ra)||v.ra<0||v.ra>=360||
+         !Number.isFinite(v.dec)||Math.abs(v.dec)>90)continue;
+      const leader=v.leader===true;
+      const offset=leader&&[v.dx,v.dy].every(n=>Number.isFinite(n)&&Math.abs(n)<4096);
+      const color=Number.isInteger(v.color)&&v.color>=0xff000000&&v.color<=0xffffffff?v.color:null;
+      const percent=Number.isFinite(v.scale)?Math.round(v.scale*100):100;
+      const scale=ABL_LABEL_SCALES.includes(percent)?percent/100:1;
+      result.push({id:v.id,panel:v.panel,ra:v.ra,dec:v.dec,text,color,scale,leader,
+         dx:offset?v.dx:null,dy:offset?v.dy:null});
+      seen.add(v.id);
+   }
+   return result;
+}
+
 // Edits are per pointing, independent of collection IDs and appearance presets.
 // The engine stores offsets relative to the object, so a change of projection
 // or field width does not turn them into absolute positions on the page.
@@ -3358,7 +3448,10 @@ function ablLabelLayouts(store){
          let saved=JSON.parse(text);
          if(saved?.version===1&&Array.isArray(saved.targets))for(let item of saved.targets){
             if(typeof item?.key!=='string')continue;
-            layouts.set(item.key,{main:normalize(item.main),inset:normalize(item.inset)});
+            const layout={main:normalize(item.main),inset:normalize(item.inset)};
+            const custom=ablReadCustomLabels(item.custom);
+            if(custom.length)layout.custom=custom;
+            layouts.set(item.key,layout);
          }
       }catch(e){console.warningln('Ignoring unreadable Finder label settings.');}
    }
@@ -3366,10 +3459,10 @@ function ablLabelLayouts(store){
       get:key=>layouts.get(key)||{main:[],inset:[]},
       save:(key,value)=>{
          const next=new Map(layouts);
-         if(value.main.length||value.inset.length)next.set(key,value);else next.delete(key);
+         if(value.main.length||value.inset.length||value.custom?.length)next.set(key,value);else next.delete(key);
          if(store){
             const text=JSON.stringify({version:1,targets:Array.from(next,([key,edits])=>({key,...edits}))});
-            if(text.length>limit)throw Error('Finder label settings are full. Reset labels for an unused target first.');
+            if(text.length>limit)throw Error('Finder label settings are full. Delete unused custom labels or reset catalog edits first.');
             store.write(text);
          }
          layouts=next;
@@ -5540,32 +5633,101 @@ class ABLChartDetailsControl extends Control { constructor(parent,manager){
    this.sizer=new VerticalSizer;this.sizer.add(this.detailsGroup);
 }}
 
+// A draft occupies the usual hint row, keeping the chart and its scale
+// visible while typing. Only Apply writes to the current target's layout.
+class ABLCustomLabelForm extends Control { constructor(editor){
+   super(editor.page);
+   this.setFixedHeight(editor.page.hoverInfo.height);
+   const row=this.sizer=new HorizontalSizer;row.spacing=6;
+   const caption=new Label(this);caption.text='Label';row.add(caption);
+   this.input=new Edit(this);this.input.setMinWidth(this.logicalPixelsToPhysical(130));
+   this.input.toolTip='Enter up to 80 characters. Return applies the label and Escape cancels.';
+   row.add(this.input,100);
+   this.colorBox=new ComboBox(this);this.colorBox.setFixedWidth(this.logicalPixelsToPhysical(145));
+   this.colorBox.toolTip='Chart accent follows the active style. Choose a fixed color to keep it across styles.';
+   this.setColor=color=>{
+      this.color=color;
+      const palette=[['Chart accent',null],['White',0xffffffff],['Black',0xff000000],['Gold',0xffffbf42],
+         ['Cyan',0xff42d8ff],['Red',0xffed5151],['Green',0xff4ed38a],['Blue',0xff3466d6]];
+      if(!palette.some(entry=>entry[1]===color))palette.push(['#'+color.toString(16).slice(-6).toUpperCase(),color]);
+      this.colors=palette.map(entry=>entry[1]);this.colorBox.clear();
+      for(let [name,rgb] of palette){
+         const swatch=new Bitmap(14,14);swatch.fill(rgb??ablChartStyle(editor.page.settings.style).accent);
+         this.colorBox.addItem(name,swatch);
+      }
+      this.colorBox.addItem('Custom color…');this.colorBox.currentItem=this.colors.indexOf(color);
+   };
+   this.colorBox.onItemSelected=i=>editor.manager.safe(()=>{
+      if(i<this.colors.length)this.color=this.colors[i];
+      else{
+         let d=new SimpleColorDialog(this.color??ablChartStyle(editor.page.settings.style).accent,this);
+         d.alphaEnabled=false;
+         this.setColor(editor.manager.executeDialog(d)?(d.color|0xff000000)>>>0:this.color);
+      }
+      editor.page.chart.update();
+   });
+   row.add(this.colorBox);
+   this.leader=new CheckBox(this);this.leader.text='Leader line';
+   this.leader.toolTip='With a leader, dragging the text keeps the sky anchor fixed. Without a leader, the text moves to a new sky position.';
+   this.leader.onCheck=()=>editor.page.chart.update();row.add(this.leader);
+   this.applyButton=ablButton(this,'Apply',()=>editor.manager.safe(()=>editor.saveDraft()));
+   this.cancelButton=ablButton(this,'Cancel',()=>editor.finishDraft());
+   row.add(this.applyButton);row.add(this.cancelButton);
+   this.input.onTextUpdated=text=>{
+      const n=ablCustomLabelText(text).length;
+      this.applyButton.enabled=n>0&&n<=80;
+      caption.text=n>80?'Limit 80':'Label';editor.page.chart.update();
+   };
+   this.input.onKeyPress=key=>{
+      if(key===KeyCode.Escape){editor.finishDraft();return true;}
+      if(key!==KeyCode.Return)return false;
+      if(this.applyButton.enabled)this.applyButton.onClick();return true;
+   };
+   this.load=item=>{
+      this.input.text=item.text;this.setColor(item.color);this.leader.checked=item.leader;
+      this.input.onTextUpdated(item.text);
+   };
+   this.value=item=>({...item,text:ablCustomLabelText(this.input.text),color:this.color,leader:this.leader.checked,
+      dx:this.leader.checked?item.dx:null,dy:this.leader.checked?item.dy:null});
+   this.visible=false;
+}}
+
 // A label is a single catalog text line. Use its engine key and field, not
 // its caption, since names and magnitudes can repeat on the same chart.
 class ABLChartLabelEditor {
    constructor(page,controls){
       this.page=page;this.manager=page.manager;this.key='';this.undo=[];this.redo=[];
       this.toggle=new CheckBox(page);this.toggle.text='Edit labels';
-      this.toggle.toolTip='Move, resize or hide catalog labels for this target. Changes are saved in PixInsight settings.';
+      this.toggle.toolTip='Add your own labels or adjust catalog labels. Changes are saved for this target in PixInsight settings.';
       controls.addSpacing(12);controls.add(this.toggle);
       this.bar=new Control(page);let row=this.bar.sizer=new HorizontalSizer;row.spacing=6;
       this.bar.setFixedHeight(page.pickInfo.height);
       let button=(title,tip,action)=>{
          let b=ablButton(this.bar,title,()=>this.manager.safe(action),tip);row.add(b);return b;
       };
+      this.form=new ABLCustomLabelForm(this);
+      this.addButton=button('Add label','Click inside the overview or close-up to anchor a new label.',()=>{
+         const start=!this.placing;
+         this.clearSelection();this.placing=start;this.update();page.chart.update();
+      });
       let sizeLabel=new Label(this.bar);sizeLabel.text='Size';row.add(sizeLabel);
       this.size=new ComboBox(this.bar);
-      this.scales=[50,75,90,100,110,125,150,175,200,250,300,400];
+      this.scales=ABL_LABEL_SCALES;
       for(let percent of this.scales)this.size.addItem(percent+'%');
       this.size.onItemSelected=i=>this.manager.safe(()=>this.change('size',this.scales[i]/100));row.add(this.size);
       this.hideButton=button('Hide','Hide this line. Undo or Reset all restores hidden labels.',()=>this.change('hide'));
       this.leaderButton=button('Auto leader','Return the end of the leader line to automatic placement.',()=>this.change('leader'));
+      this.editButton=button('Edit label','Change the text, color or leader line of this custom label.',()=>this.startDraft(this.selected.frame,this.selected.line.custom));
       this.restoreButton=button('Reset label','Restore the selected line to its original position and size.',()=>this.change('reset'));
       row.addSpacing(12);
       this.undoButton=button('Undo','Undo the last label edit for this target.',()=>this.apply(this.undo.at(-1),'undo'));
       this.redoButton=button('Redo','Redo the last label edit for this target.',()=>this.apply(this.redo.at(-1),'redo'));
       row.addSpacing(12);
-      this.resetButton=button('Reset all','Restore all labels for this target, including hidden labels and close-up edits.',()=>this.apply({main:[],inset:[]}));
+      this.resetButton=button('Reset all','Restore catalog labels and reset custom label sizes and offsets on both maps. Keep custom text, color and sky positions.',()=>{
+         const next={main:[],inset:[]};
+         if(this.edits.custom)next.custom=this.edits.custom.map(v=>({...v,scale:1,dx:null,dy:null}));
+         this.apply(next,'reset');
+      });
       row.addStretch();
       this.toggle.onCheck=checked=>{
          this.toggle.checked=checked;this.clearSelection();page.view.drag=null;
@@ -5577,29 +5739,57 @@ class ABLChartLabelEditor {
    get active(){return this.toggle.checked;}
    get frames(){return this.page.vectorChart?.labelFrames||[];}
    get edits(){return this.manager.labelLayouts.get(this.key);}
-   clearSelection(){this.selected=this.hover=this.drag=null;}
+   clearSelection(){this.selected=this.hover=this.drag=this.draft=null;this.placing=false;}
+   startDraft(frame,item){
+      this.placing=false;this.hover=this.drag=null;
+      this.draft={frame,item};this.form.load(item);this.update();
+      this.form.input.hasFocus=true;this.page.chart.update();
+   }
+   finishDraft(){
+      this.draft=null;this.update();this.page.chart.update();
+   }
+   saveDraft(){
+      if(!this.draft||!this.form.applyButton.enabled)return;
+      const {frame,item}=this.draft,next=this.form.value(item);
+      const edits=this.edits,custom=(edits.custom||[]).slice();
+      const index=custom.findIndex(v=>v.id===item.id);
+      if(index<0)custom.push(next);else custom[index]=next;
+      this.apply({...edits,custom});
+      const line=frame.customLines.find(l=>l.custom.id===item.id);
+      this.selected=line?{frame,line}:null;
+      this.finishDraft();
+   }
    target(key){
       if(key===this.key)return;
       this.key=key;this.clearSelection();this.undo=[];this.redo=[];
    }
    update(){
       const p=this.page,on=this.active,line=this.selected?.line,edits=this.edits;
-      const visibleLabels=this.frames.some(f=>f.state.units.size>0);
-      this.toggle.enabled=on||visibleLabels||!!(this.frames.length&&(edits.main.length||edits.inset.length));
+      this.toggle.enabled=on||this.frames.length>0;
+      this.form.visible=!!this.draft;p.hoverInfo.visible=!this.draft;
       if(this.showing!==on){
          this.showing=on;this.bar.visible=on;
          p.pickInfo.visible=p.pickAction.visible=p.showPickButton.visible=!on;
       }
+      p.updateViewCursor();
       if(!on)return;
       const ready=!!this.frames.length&&!p.rendering&&!p.disposed;
-      this.bar.enabled=ready;
+      const custom=line?.custom;
+      this.bar.enabled=ready&&!this.draft;
+      this.addButton.text=this.placing?'Cancel':'Add label';
+      this.hideButton.text=custom?'Delete':'Hide';
+      this.hideButton.toolTip=custom?'Delete this custom label. Undo restores it.':'Hide this catalog line. Undo or Reset all restores hidden labels.';
+      this.leaderButton.visible=!custom;this.editButton.visible=!!custom;
       this.size.enabled=this.hideButton.enabled=!!line;
       this.size.currentItem=this.scales.indexOf(Math.round((line?.fontScale??1)*100));
       this.leaderButton.enabled=!!line?.leaderAnchor;this.restoreButton.enabled=line?.edited===true;
-      this.undoButton.enabled=this.undo.length>0;this.redoButton.enabled=this.redo.length>0;
-      this.resetButton.enabled=!!(edits.main.length||edits.inset.length);
-      const hint=line?line.text+' · Drag to move'+(line.leader?' · Drag the gold dot to move the leader end':' · Move away from the object to add a leader'):
-         this.frames.some(f=>f.state.editableCount)?'Select or drag a catalog label · Wheel to zoom · Drag empty sky to pan':'No visible catalog labels · Check Chart details or reset hidden labels';
+      this.undoButton.enabled=!this.placing&&this.undo.length>0;
+      this.redoButton.enabled=!this.placing&&this.redo.length>0;
+      this.resetButton.enabled=!this.placing&&!!(edits.main.length||edits.inset.length||edits.custom?.some(v=>v.scale!==1||v.dx!==null));
+      const hint=this.placing?'Click a point inside the map to place a label · Cancel to stop':
+         custom?'Custom label · '+ABL.formatRA(custom.ra)+' '+ABL.formatDec(custom.dec)+(custom.leader?' · Drag the text to move it or the gold dot to move its sky anchor':' · Drag to change sky position'):
+         line?line.text+' · Drag to move'+(line.leader?' · Drag the gold dot to move the leader end':' · Move away from the object to add a leader'):
+         'Select or drag a label · Add label to mark a sky position · Wheel to zoom · Drag empty sky to pan';
       p.hoverInfo.text=ready?hint:'';p.hoverInfo.toolTip='';
    }
    apply(next,mode='edit'){
@@ -5609,7 +5799,16 @@ class ABLChartLabelEditor {
       if(JSON.stringify(previous)===JSON.stringify(next))return;
       let bitmap;
       try{bitmap=this.manager.relabelChart(c,next,()=>this.manager.labelLayouts.save(this.key,next));}
-      catch(e){this.update();throw e;}
+      finally{
+         // Repainting recreates the custom hit rectangles, even on rollback.
+         if(this.selected?.line.custom){
+            const {frame,line}=this.selected;
+            const match=frame.customLines.find(l=>l.custom.id===line.custom.id);
+            this.selected=match?{frame,line:match}:null;
+         }
+         this.hover=null;
+         if(!bitmap)this.update();
+      }
       if(mode==='undo'){this.undo.pop();this.redo.push(previous);}
       else{
          if(mode==='redo')this.redo.pop();else this.redo=[];
@@ -5620,8 +5819,32 @@ class ABLChartLabelEditor {
       p.vectorTiles.use(null,0);p.vectorTiles.use(c.recording,c.background);
       this.update();p.updateInfo();p.chart.update();
    }
+   changeCustom(kind,value){
+      const {frame,line}=this.selected,edits=this.edits;
+      const next={...edits,custom:edits.custom.slice()};
+      const index=next.custom.findIndex(v=>v.id===line.custom.id);
+      if(index<0)return;
+      const item=next.custom[index]={...line.custom};
+      if(kind==='hide'){
+         next.custom.splice(index,1);
+         if(!next.custom.length)delete next.custom;
+      }else if(kind==='reset'){item.scale=1;item.dx=item.dy=null;}
+      else if(kind==='size')item.scale=value;
+      else if(kind==='move'||kind==='anchor'){
+         const r=kind==='anchor'?line.rect:value,x=(r.x0+r.x1)/2,y=(r.y0+r.y1)/2;
+         const anchor=kind==='anchor'?value:item.leader?line.center:{x,y};
+         if(kind==='anchor'||!item.leader){
+            const position=ablLabelSkyPosition(frame,anchor);
+            if(!position)return;
+            Object.assign(item,position);
+         }
+         if(item.leader){item.dx=x-anchor.x;item.dy=y-anchor.y;}
+      }
+      this.apply(next);
+   }
    change(kind,value){
       if(!this.selected)return;
+      if(this.selected.line.custom)return this.changeCustom(kind,value);
       const {frame,line}=this.selected,edits=this.edits,map=ChartLabels.EditMap(edits[frame.panel]);
       let entry=map.get(line.editKey)||{key:line.editKey,lines:{}};
       if(kind==='reset')delete entry.lines[line.editLine];
@@ -5644,30 +5867,52 @@ class ABLChartLabelEditor {
    }
    hit(r,x,y){
       const tolerance=this.page.logicalPixelsToPhysical(3)/r.scale;
-      if(this.selected?.line.leader){
+      if(this.selected?.line.custom?.leader){
+         const {frame,line}=this.selected,p=this.point(r,frame,x,y);
+         if(Math.hypot(p.x-line.center.x,p.y-line.center.y)<=2*tolerance)return {frame,line,anchor:true};
+      }else if(this.selected?.line.leader){
          const {frame,line}=this.selected,p=this.point(r,frame,x,y),end=line.leader;
          if(Math.hypot(p.x-end.x1,p.y-end.y1)<=2*tolerance)return {frame,line,handle:true};
       }
       for(let frame of this.frames){
          const p=this.point(r,frame,x,y);
+         // Custom text is drawn last. Give it priority over catalog lines.
+         for(let i=frame.customLines.length-1;i>=0;--i){
+            const line=frame.customLines[i],b=line.rect;
+            if(p.x>=b.x0-tolerance&&p.x<=b.x1+tolerance&&p.y>=b.y0-tolerance&&p.y<=b.y1+tolerance)
+               return {frame,line};
+         }
          let line=frame.state.lineAt(p.x,p.y,tolerance);
          if(line)return {frame,line};
       }
       return null;
    }
    press(r,x,y){
+      if(this.draft)return true;
+      if(this.placing){
+         for(let frame of this.frames){
+            const rd=ablLabelSkyPosition(frame,this.point(r,frame,x,y));
+            if(!rd)continue;
+            this.startDraft(frame,{id:ABL.uuid(),panel:frame.panel,...rd,text:'',color:null,scale:1,leader:true,dx:null,dy:null});
+            break;
+         }
+         return true;
+      }
       this.selected=this.hit(r,x,y);this.hover=null;this.update();this.page.chart.update();
       if(!this.selected)return false;
       this.drag={x,y,scale:r.scale};return true;
    }
    move(x,y,buttons){
+      if(this.draft||this.placing)return;
       const d=this.drag;
       if(d){
          if(!(buttons&MouseButton.Left))this.drag=null;
          else if(d.value||Math.hypot(x-d.x,y-d.y)>this.page.logicalPixelsToPhysical(3)){
             let {line,frame,handle}=this.selected,r=line.rect,state=frame.state;
             let dx=(x-d.x)/d.scale,dy=(y-d.y)/d.scale;
-            if(handle){
+            if(this.selected.anchor){
+               d.value={x:Math.range(line.center.x+dx,0,state.width),y:Math.range(line.center.y+dy,0,state.height)};
+            }else if(handle){
                const px=Math.range(line.leader.x1+dx,0,state.width),py=Math.range(line.leader.y1+dy,0,state.height);
                d.value={x:(px-r.x0)/Math.max(1,r.x1-r.x0),y:(py-r.y0)/Math.max(1,r.y1-r.y0)};
             }else{
@@ -5684,30 +5929,47 @@ class ABLChartLabelEditor {
    release(x,y){
       this.move(x,y,MouseButton.Left);
       const d=this.drag;this.drag=null;this.page.chart.update();
-      if(d?.value)this.manager.safe(()=>this.change(this.selected.handle?'leader':'move',d.value));
+      if(d?.value)this.manager.safe(()=>this.change(this.selected.anchor?'anchor':this.selected.handle?'leader':'move',d.value));
    }
    paint(g,r){
       // Only the guide box and leader preview follow the pointer. Neither
       // belongs to the chart recording, exported document or raster image.
+      if(this.draft){
+         const {frame,item}=this.draft,p=ablLabelMapPoint(frame,item);
+         if(!p)return;
+         const x=Math.round(r.x)+(frame.x+p.x)*r.scale,y=Math.round(r.y)+(frame.y+p.y)*r.scale;
+         g.pen=new Pen(0xff172332,4);g.strokeEllipse(x-6,y-6,x+6,y+6);
+         g.pen=new Pen(0xffffc457,2);g.strokeEllipse(x-6,y-6,x+6,y+6);
+         if(!this.selected&&this.form.applyButton.enabled){
+            const style=ablChartStyle(this.page.settings.style),line=ablCustomLabelLine(frame,this.form.value(item),style);
+            g.pen=new Pen(line.color,1.5);
+            if(line.leader)g.drawLine(x,y,x+(line.leader.x1-p.x)*r.scale,y+(line.leader.y1-p.y)*r.scale);
+            g.font=new Font(style.face,Math.max(1,line.font.pixelSize*r.scale),'px');
+            g.drawText(x+(line.rect.x0-p.x)*r.scale,y+(line.rect.y1-p.y)*r.scale,line.text);
+         }
+         return;
+      }
       for(let hit of [this.hover,this.selected]){
          if(!hit)continue;
          const {line,frame}=hit,selected=hit===this.selected,d=selected?this.drag?.value:null;
-         const box=d&&!hit.handle?d:line.rect,s=r.scale;
+         const box=d&&!hit.handle&&!hit.anchor?d:line.rect,s=r.scale;
          const X=t=>Math.round(r.x)+(frame.x+t)*s,Y=t=>Math.round(r.y)+(frame.y+t)*s;
          const a=X(box.x0)-3,b=Y(box.y0)-3,c=X(box.x1)+3,e=Y(box.y1)+3;
          const color=selected?0xffffc457:0xff55dbff;
          g.pen=new Pen(0xff152131,3);g.strokeRect(a,b,c,e);g.pen=new Pen(color,1);g.strokeRect(a,b,c,e);
          if(!selected)continue;
-         if(d){
+         if(d&&hit.anchor)g.drawLine(X(d.x),Y(d.y),(a+c)/2,(b+e)/2);
+         else if(d){
             const end=hit.handle?ChartLabels.LeaderEnd({rect:box,leaderAnchor:d}):{x:(box.x0+box.x1)/2,y:(box.y0+box.y1)/2};
-            g.drawLine(X(line.center.x),Y(line.center.y),X(end.x),Y(end.y));
+            if(!line.custom||line.custom.leader)g.drawLine(X(line.center.x),Y(line.center.y),X(end.x),Y(end.y));
             if(!hit.handle){
-               g.fillRect(a,b,c,e,new Brush(0xe4182232));g.font=line.editUnit.group.style.font((line.fontScale??1)*s);
+               g.fillRect(a,b,c,e,new Brush(0xe4182232));
+               g.font=line.custom?new Font(ablChartStyle(this.page.settings.style).face,Math.max(1,line.font.pixelSize*s),'px'):line.editUnit.group.style.font((line.fontScale??1)*s);
                g.drawText(a+3,e-3,line.text);
             }
          }
-         if(line.leader){
-            const end=d&&hit.handle?ChartLabels.LeaderEnd({rect:box,leaderAnchor:d}):{x:line.leader.x1,y:line.leader.y1};
+         if(line.leader||line.custom?.leader){
+            const end=line.custom?(d&&hit.anchor?d:line.center):d&&hit.handle?ChartLabels.LeaderEnd({rect:box,leaderAnchor:d}):{x:line.leader.x1,y:line.leader.y1};
             const x=X(end.x),y=Y(end.y),radius=this.page.logicalPixelsToPhysical(4);
             g.fillEllipse(x-radius,y-radius,x+radius,y+radius,new Brush(color));
          }
@@ -5932,7 +6194,8 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
    // Store a normalized center so resizing keeps the viewed region centered.
    this.view={zoom:1,centerX:.5,centerY:.5,drag:null};
    const arrowCursor=new Cursor(StdCursor.Arrow),panCursor=new Cursor(StdCursor.OpenHand),dragCursor=new Cursor(StdCursor.ClosedHand);
-   this.updateViewCursor=()=>{this.chart.cursor=this.view.drag&&this.view.drag.moved&&this.view.zoom>1?dragCursor:this.bitmap&&this.view.zoom>1?panCursor:arrowCursor;};
+   const placeCursor=new Cursor(StdCursor.Cross);
+   this.updateViewCursor=()=>{this.chart.cursor=this.labelEditor?.placing?placeCursor:this.view.drag&&this.view.drag.moved&&this.view.zoom>1?dragCursor:this.bitmap&&this.view.zoom>1?panCursor:arrowCursor;};
    this.resetView=(notify=true)=>{this.view={zoom:1,centerX:.5,centerY:.5,drag:null};this.hoverHit=null;this.updateViewCursor();if(notify){this.updateInfo();this.updateInspection();this.chart.update();}};
    this.previewRect=()=>{
       if(!this.bitmap)return null;
@@ -5991,7 +6254,17 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
       }
       return true;
    };
-   this.chart.onMouseDoubleClick=(x,y,buttons)=>{if(!this.bitmap||!(buttons&MouseButton.Left))return false;if(this.labelEditor)this.labelEditor.drag=null;this.resetView();return true;};
+   this.chart.onMouseDoubleClick=(x,y,buttons)=>{
+      if(!this.bitmap||!(buttons&MouseButton.Left))return false;
+      const editor=this.labelEditor;
+      if(editor){
+         editor.drag=null;
+         if(editor.draft||editor.placing)return true;
+         const hit=editor.active?editor.hit(this.previewRect(),x,y):null;
+         if(hit?.line.custom){editor.selected=hit;editor.startDraft(hit.frame,hit.line.custom);return true;}
+      }
+      this.resetView();return true;
+   };
    this.chart.onLeave=()=>{if(this.labelEditor)this.labelEditor.hover=null;this.hoverHit=null;this.updateInspection();this.chart.update();return true;};
    this.chart.onResize=()=>{if(this.labelEditor)this.labelEditor.drag=null;this.view.drag=null;this.hoverHit=null;this.previewRect();this.updateViewCursor();this.updateInspection();this.chart.update();};
    this.chart.onHide=()=>{if(this.labelEditor)this.labelEditor.drag=null;this.view.drag=null;this.hoverHit=null;this.updateViewCursor();this.updateInspection();};
@@ -6048,7 +6321,7 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
       let row=new HorizontalSizer;row.spacing=8;row.add(this.pickInfo,100);row.add(this.pickAction);row.add(this.showPickButton);
       this.labelEditor=new ABLChartLabelEditor(this,controls);
       controls.addStretch();controls.add(this.retryButton);
-      this.sizer.add(this.hoverInfo);this.sizer.add(row);this.sizer.add(this.labelEditor.bar);
+      this.sizer.add(this.hoverInfo);this.sizer.add(this.labelEditor.form);this.sizer.add(row);this.sizer.add(this.labelEditor.bar);
    }
    this.setObject(null);this.updateInspection();
 }}
