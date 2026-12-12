@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.84.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.84.2 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.84.0';
+const SQR_VERSION='0.84.2';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2548,9 +2548,72 @@ function sqrRecoveryMasterPath(kind,source,template,hints,runDirs,locate){
    if(sqrFileName(selected)!==name||!compatible(selected,false))throw Error('Choose the matching WBPP master: '+name);
    return selected;
 }
-// Recovery is opt-in and isolated from the review list. Match the actual process
-// chain by paths, never by filter alone, and never execute a ProcessContainer.
-function sqrRecoverySetup(o,g,p,scratch,files,locate){
+// One camera per run. Compare exposure starts in UTC, including split FITS
+// dates/times. Also accept minute-only times and property-only XISF starts.
+function sqrRecoveryStart(m){
+   if(!m)return null;
+   const time=sqrAcquisitionTime({original:m});
+   if(time!==null)return time;
+   const stamp=sqrObservationTimestamp(m.date,m.keywords?.['TIME-OBS']||m.keywords?.TIMEOBS)||
+      sqrObservationTimestamp(m.properties?.['Observation:Time:Start']);
+   return stamp?Date.parse(stamp):null;
+}
+// A date or a WBPP filename stem alone is not unique. If a clock is
+// unavailable, use both together to guard against ambiguous copies.
+function sqrRecoveryIndex(){
+   const paths=new Set,starts=new Set,datedNames=new Set,untimed=new Set;
+   const datedName=m=>String(m.date||'').slice(0,10)+'|'+sqrSourceStem(m.path);
+   return {
+      paths,
+      add(m,time=sqrRecoveryStart(m)){
+         if(!m?.path)return;
+         paths.add(sqrKey(m.path));
+         if(time!==null)starts.add(time);
+         if(m.date){
+            const name=datedName(m);datedNames.add(name);
+            if(time===null)untimed.add(name);
+         }
+      },
+      has(m){
+         if(paths.has(sqrKey(m.path)))return true;
+         const time=sqrRecoveryStart(m);
+         if(time!==null&&starts.has(time))return true;
+         return !!m.date&&(time===null?datedNames:untimed).has(datedName(m));
+      }
+   };
+}
+function sqrRecoverySources(o,rows,additional=[]){
+   const index=sqrRecoveryIndex();
+   for(const r of rows){
+      // Registration can drop TIME-OBS. A paired file with only a date must
+      // not obscure a known start time for this same exposure.
+      const raw=sqrRecoveryStart(r.original),registered=sqrRecoveryStart(r.registered);
+      index.add(r.original,raw??registered);index.add(r.registered,registered??raw);
+      if(r.movedTo)index.paths.add(sqrKey(r.movedTo));
+   }
+   // Reuse the scan's metadata. For unpaired and disabled inputs, read only
+   // image headers within this run's folders, never arbitrary log paths.
+   function addPath(path){
+      if(!path||index.paths.has(sqrKey(path)))return;
+      index.paths.add(sqrKey(path));
+      if(!sqrImageFile(path))return;
+      try{
+         const full=sqrWBPPAbsolute(path);
+         if((sqrUnder(full,o.originals)||sqrUnder(full,o.wbpp))&&File.exists(full))index.add(sqrMetadata(full));
+      }catch(_){/* A missing or unreadable source can only identify its own path. */}
+   }
+   for(const light of o.wbppImport.lights)addPath(light.path);
+   for(const path of additional)addPath(path);
+   return index;
+}
+function sqrCheckNewRecovery(g,m){
+   const selected=sqrRecoveryIndex();
+   for(const row of g.recoveredRows||[])selected.add(row.original);
+   if(selected.has(m))throw Error('This exposure is already in Review.');
+}
+// Match the actual process chain by paths, never by filter alone, and never
+// execute a ProcessContainer.
+function sqrRecoverySetup(o,g,p,scratch,files,locate,rows=g.rows){
    if(!sqrImportedRun(o)||!o.destination||!g.master||g.channels!==1)
       throw Error('Recovery needs an imported WBPP run, a rejected-originals folder and a matching monochrome master.');
    if(p.weightMode===ImageIntegration.CSVWeightsFile)throw Error('The saved CSV has no weights for pre-WBPP rejects.');
@@ -2625,18 +2688,17 @@ function sqrRecoverySetup(o,g,p,scratch,files,locate){
       normalize.graphOutputDirectory='';normalize.outputPostfix='_n';
    }
    // Block duplicates and sources already accounted for by WBPP, including disabled inputs.
-   let names=new Set(o.wbppImport.lights.map(r=>sqrSourceStem(r.path))),dates=new Set;
+   const additional=[];
    for(let e of instances)if(e.attributeValue('class')==='ImageCalibration')
-      for(let k of targets(e,'targetFrames','path'))names.add(sqrSourceStem(k));
-   for(let r of g.rows)for(let m of [r.original,r.registered])if(m){names.add(sqrSourceStem(m.path));dates.add(m.date);}
-   for(let issue of log.entries||[])if(issue.path)names.add(sqrSourceStem(issue.path));
-   for(let input of p.images)names.add(sqrSourceStem(input[1]));
-   return {ic,align,normalize,template,names,dates};
+      for(let k of targets(e,'targetFrames','path'))additional.push(k);
+   for(const issue of log.entries||[])additional.push(issue.path);
+   for(const input of p.images)additional.push(input[1]);
+   return {ic,align,normalize,template,sources:sqrRecoverySources(o,rows,additional)};
 }
 function sqrRecoveryCandidate(o,setup,path){
    if(!sqrUnder(sqrPath(path),sqrPath(o.destination)))throw Error('Choose a light from the rejected-originals folder.');
    const m=sqrMetadata(path),t=setup.template;
-   if(!sqrIsLight(m)||m.channels!==1||m.keywords.BAYERPAT||!m.date||!m.camera||!m.filter||!m.exposure||
+   if(!sqrIsLight(m)||m.channels!==1||m.keywords.BAYERPAT||(!m.date&&sqrRecoveryStart(m)===null)||!m.camera||!m.filter||!m.exposure||
       !sqrCompatible({...t,date:''},m)||m.width!==t.width||m.height!==t.height||
       ['filter','gain','camera','binX','binY','object'].some(k=>m[k]!==t[k])||
       ['OFFSET','SET-TEMP','READMODE','TELESCOP'].some(k=>m.keywords[k]!==t.keywords[k]))
@@ -2644,7 +2706,7 @@ function sqrRecoveryCandidate(o,setup,path){
    // Plate-solved focal lengths can vary slightly even within the same run.
    const focal=Number(t.keywords.FOCALLEN),other=Number(m.keywords.FOCALLEN);
    if(focal>0&&other>0&&Math.abs(other/focal-1)>.01)throw Error('Focal length differs by more than 1% from the WBPP lights.');
-   if(setup.names.has(sqrSourceStem(path))||setup.dates.has(m.date))throw Error('Already present in WBPP or already selected.');
+   if(setup.sources.has(m))throw Error('Already present in WBPP or already selected.');
    return m;
 }
 // Fit candidate sky to the same-filter master and a smooth differential gradient.
@@ -2771,6 +2833,7 @@ function sqrObstructionMask(frame,master){
 }
 function sqrRecoverOriginal(o,g,setup,path,dir,files){
    const m=sqrRecoveryCandidate(o,setup,path),{ic,align,normalize}=setup;
+   sqrCheckNewRecovery(g,m);
    TGFileProtection.assertOutsideInstallation(dir,'Temporary recovery folder');
    if(File.directoryExists(dir))throw Error('Recovery folder already exists.');
    File.createDirectory(dir);files.push(dir);
@@ -3037,34 +3100,77 @@ function sqrWriteReviewedMaster(path,windows,ids,groupKey,recovered=[]){
       if(!f.close())throw Error('Cannot finish writing the reviewed master.');
    }finally{if(f.isOpen)f.close();}
 }
-function sqrReviewedRecoveries(g,o){
-   return (g.recoveredRows||[]).filter(r=>r.approved&&!r.reject).map(row=>{
+const SQR_MIN_INTEGRATION_LIGHTS=3;
+// Preview the saved membership once per scanned group, without restoring a
+// process or writing a settings file during UI updates. Recheck the live
+// native image table at integration time. Refreshing files creates new groups.
+const SQR_INTEGRATION_LISTS=new WeakMap;
+function sqrIntegrationPreview(o,g){
+   let saved=SQR_INTEGRATION_LISTS.get(g);
+   if(!saved){
+      try{
+         const {element}=sqrWBPPIntegrationElement(o,g);
+         const table=element.childElementsByName('table').find(t=>t.attributeValue('id')==='images');
+         const images=table.childElementsByName('tr').map(tr=>{
+            const cells=tr.childElementsByName('td'),cell=id=>cells.find(c=>c.attributeValue('id')===id);
+            return [cell('enabled')?.attributeValue('value')!=='false',cell('path')?.text||''];
+         });
+         saved=sqrIntegrationMembership(images,g.rows);
+      }catch(e){saved={error:String(e)};}
+      SQR_INTEGRATION_LISTS.set(g,saved);
+   }
+   return saved;
+}
+function sqrRecoveryInputs(g){
+   const rows=(g.recoveredRows||[]).filter(r=>r.approved&&!r.reject&&!r.moved);
+   const signature=rows.length?sqrRecoverySignature(g):null;
+   const ready=rows.filter(r=>r.measureSignature===signature&&r.metrics?.[0]?.valid);
+   return {ready,pending:rows.length-ready.length};
+}
+// The toolbar can offer all optional inputs. The dialog and final check
+// count only the choices actually selected, never pending measurements.
+function sqrIntegrationSelection(plan,recoveries,includeExtra,includeRecovered){
+   const ordinary=(includeExtra?plan.enabled.concat(plan.extra):plan.enabled).filter(e=>sqrRetainedRegistered(e.row));
+   const count=ordinary.length+(includeRecovered?recoveries.ready.length:0);
+   const pending=includeRecovered?recoveries.pending:0;
+   return {ordinary,count,pending,canCreate:count>=SQR_MIN_INTEGRATION_LIGHTS&&!pending};
+}
+// The recovered checkbox applies to the whole set. While a measurement is
+// pending, only a selection with that checkbox cleared can be created.
+function sqrIntegrationCapacity(plan,g,allowExtra){
+   const inputs=sqrRecoveryInputs(g);
+   const selection=sqrIntegrationSelection(plan,inputs,allowExtra,!inputs.pending);
+   return {count:selection.count,canCreate:selection.canCreate,pending:inputs.pending};
+}
+function sqrReviewedRecoveries(g,o,inputs=sqrRecoveryInputs(g)){
+   if(inputs.pending)throw Error('Measure or exclude recovered lights with missing field data before integration.');
+   return inputs.ready.map(row=>{
       sqrValidateRecovery(row,g,o);
-      if(row.measureSignature!==sqrRecoverySignature(g)||!row.metrics[0]?.valid)throw Error('Measure or exclude the recovered light before integration: '+row.recovery.name);
       return {row,ln:row.ln,recovery:row.recovery};
    });
 }
 function sqrIntegrateReviewedGroup(options,group,notify,useMasks=true,confirmInputs=null){
    if(!sqrImportedRun(options))throw Error('Import WBPP before creating the reviewed master.');
    let wbpp=options.wbpp;
-   let rows=group.rows.filter(sqrRetainedRegistered);if(rows.length<3)throw Error('ImageIntegration needs at least three retained registered lights in this group.');
+   const rows=group.rows.filter(sqrRetainedRegistered);
    let dir=sqrPath(wbpp)+'/master',tag=String(group.filter||group.directoryName||'group').replace(/[^a-zA-Z0-9._-]+/g,'_').slice(0,64);
    let recipe=sqrWBPPIntegrationElement(options,group),scratch='',files=[],owned=[],ids=[];
    try{
       scratch=File.uniqueFileName(File.systemTempDirectory,20,'SQR-integrate-','');TGFileProtection.assertOutsideInstallation(scratch,'Temporary integration folder');File.createDirectory(scratch);
       let settings=scratch+'/settings.xisf';files.push(settings);let p=sqrRestoreIntegration(recipe.element,settings);
       const plan=sqrIntegrationMembership(p.images,rows);
-      let entries=plan.enabled,recovered=[];
-      if(confirmInputs){
-         const choice=confirmInputs(plan);
-         if(!choice)return null;
-         if(choice.includeExtra===true)entries=entries.concat(plan.extra);
-         useMasks=choice.useMasks;
-         if(choice.includeRecovered!==false)recovered=sqrReviewedRecoveries(group,options);
-      }else recovered=sqrReviewedRecoveries(group,options);
-      entries=entries.concat(recovered);
+      const possible=sqrIntegrationCapacity(plan,group,!!confirmInputs);
+      if(!possible.canCreate)throw Error('ImageIntegration needs at least three eligible lights.'+
+         (possible.pending?' Measure the approved recovered lights first.':''));
+      const choice=confirmInputs?confirmInputs(plan):{useMasks};
+      if(!choice)return null;
+      useMasks=choice.useMasks;
+      const inputs=sqrRecoveryInputs(group),includeRecovered=choice.includeRecovered!==false;
+      const selection=sqrIntegrationSelection(plan,inputs,choice.includeExtra===true,includeRecovered);
+      const recovered=includeRecovered?sqrReviewedRecoveries(group,options,inputs):[];
+      const entries=selection.ordinary.concat(recovered);
       const count=entries.length;
-      if(count<3)throw Error('ImageIntegration needs at least three eligible lights. Selected inputs: '+count+'.');
+      if(count<SQR_MIN_INTEGRATION_LIGHTS)throw Error('ImageIntegration needs at least three eligible lights. Selected inputs: '+count+'.');
       let repairs=0;
       for(let {row,recovery} of entries){
          let m=row.registered;if(m.width!==group.width||m.height!==group.height||m.channels!==group.channels)throw Error('Incompatible registered light: '+m.path);
@@ -6261,9 +6367,10 @@ class SQRRecoveryPage extends Control {
       if(!c.listed){
          const template=g.rows.find(r=>r.original)?.original;
          if(template){
-            const names=new Set(o.wbppImport.lights.map(r=>sqrSourceStem(r.path))),dates=new Set(g.rows.map(r=>r.registered.date));
+            const sources=sqrRecoverySources(o,sqrDecisionRows(d.session)),listed=sqrRecoveryIndex();
             for(let path of sqrWalk(o.destination,[],true))try{
-               sqrRecoveryCandidate(o,{template,names,dates},path);c.paths.push(path);
+               const m=sqrRecoveryCandidate(o,{template,sources},path);
+               if(!listed.has(m)){listed.add(m);c.paths.push(path);}
             }catch(_){/* Other filters and already registered lights are not candidates. */}
          }
          c.listed=true;
@@ -6354,7 +6461,7 @@ class SQRRecoveryPage extends Control {
          if(!c.setup){
             let tmp=File.uniqueFileName(c.dir,12,'settings-','.xisf');c.files.push(tmp);
             const p=sqrRestoreIntegration(sqrWBPPIntegrationElement(o,g).element,tmp);
-            c.setup=sqrRecoverySetup(o,g,p,c.dir,c.files,sqrPickRecoveryMaster);
+            c.setup=sqrRecoverySetup(o,g,p,c.dir,c.files,sqrPickRecoveryMaster,sqrDecisionRows(d.session));
          }
          // Keep the shared calibration setup and other lights outside this undo.
          const first=c.files.length;
@@ -6389,7 +6496,7 @@ class SQRRecoveryPage extends Control {
          if(r.measureSignature!==sqrRecoverySignature(g)||r.cornerSignature!==JSON.stringify(g.regions?.slice(1))){
             r.metrics={};r.measureSignature='';r.clearRegions=null;delete r.backgroundMeans;sqrClearTransparency(r);
          }
-         if(g.recoveredRows.some(e=>e.original.date===r.original.date))throw Error('This exposure is already in Review.');
+         sqrCheckNewRecovery(g,r.original);
          r.approved=true;r.reject=false;g.recoveredRows.push(r);
          d.candidatesOnly.checked=false;d.selectionCleared=false;d.clearFrames(false);d.current=r;
       }else{
@@ -7540,10 +7647,20 @@ class SQRDialog extends Dialog {
       let pending=decisions.some(r=>r.reject&&!r.moved);
       this.moveButton.enabled=!this.running&&scanned&&destinationSet&&pending;
       this.undoMoveButton.enabled=!this.running&&this.hasInputFolders()&&destinationSet;
-      const retained=this.group()?.rows.filter(sqrRetainedRegistered).length||0;
       const fromWBPP=this.inputMode()==='import'&&sqrImportedRun(this.session?.options);
-      this.masterButton.enabled=!this.running&&scanned&&fromWBPP&&retained>=3;
-      this.masterButton.toolTip='Integrate retained lights. '+(fromWBPP?'Create a master from '+retained+' registered lights in this group using its WBPP settings. At least 3 are required.':'Import the WBPP setup for this run to enable master creation.');
+      let canIntegrate=false,integrationTip='Integrate retained lights. Import the WBPP setup for this run to enable master creation.';
+      if(scanned&&fromWBPP&&this.group()){
+         const g=this.group(),plan=sqrIntegrationPreview(this.session.options,g);
+         if(plan.error)integrationTip=plan.error+' Refresh the file list after restoring the WBPP settings.';
+         else{
+            const available=sqrIntegrationCapacity(plan,g,true);
+            canIntegrate=available.canCreate;
+            integrationTip='Integrate retained lights. Up to '+available.count+' eligible lights including optional inputs. Select at least three.'+
+               (available.pending?' Measure or exclude recovered lights with missing field data.':'');
+         }
+      }
+      this.masterButton.enabled=!this.running&&canIntegrate;
+      this.masterButton.toolTip=integrationTip;
       let unavailable=!destinationSet?'Choose a folder in Rejected originals under Input files and observing conditions.':
          !this.hasInputFolders()?'Select both image folders or import WBPP.':this.running?'Wait for the current operation to finish.':'';
       this.moveButton.toolTip='Move rejected originals. '+(unavailable||(!scanned?'Load the file list and mark an original to move.':!pending?'Mark at least one original as rejected.':'Confirm the list to move only original lights marked Reject across all groups.'));
@@ -8028,19 +8145,19 @@ class SQRDialog extends Dialog {
       extra.checked=false;extra.visible=plan.extra.length>0;extra.toolTip=plan.extra.map(e=>e.row.registered.path).join('\n');
       let masks=new CheckBox(confirm);masks.checked=true;
       masks.toolTip='Clear to create a comparison master using the unmasked lights. Your saved traces remain available.';
-      const recovered=(group.recoveredRows||[]).filter(r=>r.approved&&!r.reject);
-      const add=new CheckBox(confirm);add.checked=true;add.visible=!!recovered.length;
+      const recovered=sqrRecoveryInputs(group),total=recovered.ready.length+recovered.pending;
+      const add=new CheckBox(confirm);add.checked=true;add.visible=!!total;
       add.toolTip='Approved on Rejected originals. Border masks are always applied.';
       let create=sqrButton(confirm,'Create master',()=>confirm.ok()),buttons=new HorizontalSizer;buttons.spacing=6;buttons.addStretch();buttons.add(create);buttons.add(sqrButton(confirm,'Cancel',()=>confirm.cancel()));
       const refresh=()=>{
-         let included=extra.checked?plan.enabled.concat(plan.extra):plan.enabled,count=included.length,masked=included.filter(e=>e.row.trailBands?.length).length;
-         add.text='Include '+recovered.length+' recovered';add.enabled=!!recovered.length;
-         details.text='Integrate '+(count+(add.checked?recovered.length:0))+' lights in '+group.label+'?'+(plan.disabled?'\nDisabled by WBPP: '+plan.disabled+'.':'')+
-            (count<3?'\nAt least three inputs are required.':'')+'\nDestination: '+folder;
+         const selection=sqrIntegrationSelection(plan,recovered,extra.checked,add.checked);
+         const masked=selection.ordinary.filter(e=>e.row.trailBands?.length).length;
+         add.text='Include '+total+' recovered';add.enabled=!!total;
+         details.text='Integrate '+selection.count+' lights in '+group.label+'?'+(plan.disabled?'\nDisabled by WBPP: '+plan.disabled+'.':'')+
+            (selection.count<SQR_MIN_INTEGRATION_LIGHTS?'\nAt least three inputs are required.':'')+'\nDestination: '+folder;
          masks.text='Apply saved trail masks ('+masked+' lights)';masks.visible=masked>0;
-         const pending=add.checked&&recovered.some(r=>r.measureSignature!==sqrRecoverySignature(group)||!r.metrics[0]?.valid);
-         if(pending)details.text+='\nMeasure or exclude recovered lights with missing field data.';
-         create.enabled=count>=3&&!pending;
+         if(selection.pending)details.text+='\nMeasure or exclude recovered lights with missing field data.';
+         create.enabled=selection.canCreate;
       };
       extra.onCheck=add.onCheck=refresh;
       confirm.sizer=new VerticalSizer;confirm.sizer.margin=10;confirm.sizer.spacing=8;confirm.sizer.add(details);confirm.sizer.add(extra);confirm.sizer.add(masks);confirm.sizer.add(add);confirm.sizer.add(buttons);refresh();confirm.adjustToContents();
