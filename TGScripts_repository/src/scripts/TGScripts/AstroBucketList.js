@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.49.4 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.49.5 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.49.4. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.49.5. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.49.4 — portable data model and astronomy functions.
+/* Astro Bucket List 0.49.5 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.49.4', EXT = '_astroBucketList';
+   const VERSION = '0.49.5', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1857,7 +1857,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.49.4 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.49.5 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1865,7 +1865,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.49.4"
+#define VERSION "0.49.5"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2442,7 +2442,7 @@ function ablExportChart(chart,path){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.49.4';
+const ABL_VERSION='0.49.5';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3103,8 +3103,21 @@ class ABLMonthsDialog extends Dialog { constructor(parent){
 // Preferences describe all targets. Effective framing is derived separately
 // so fitting, missing sizes and survey limits never overwrite manual widths.
 const ABL_DEFAULT_USABLE_MINUTES=60;
+// Store stable keys in preferences. Both selectors use the same order and labels.
+const ABL_PLANNING_VIEWS=[
+   {key:'altitude',label:'Altitude plot'},
+   {key:'sequence',label:'Imaging sequence'},
+   {key:'filters',label:'Altitude + filters'}
+];
+function ablPlanningViewCombo(parent,key='altitude'){
+   const combo=new ComboBox(parent);
+   for(const view of ABL_PLANNING_VIEWS)combo.addItem(view.label);
+   combo.currentItem=Math.max(0,ABL_PLANNING_VIEWS.findIndex(view=>view.key===key));
+   return combo;
+}
 function ablLoadPreviewPreferences(text,style='modern-editorial'){
    let defaults={sky:Object.assign({coverage:45,fitObjectSize:false,style:ablChartStyle(style).key,labelDensity:'normal',inset:false,insetDegrees:2},ABL.chartAppearance()),dss:{coverage:30,fitObjectSize:true},details:ablChartDetailSettings(),planningUsableOnly:true,minimumUsableMinutes:ABL_DEFAULT_USABLE_MINUTES},saved;
+   defaults.planningDefaultView='altitude';
    defaults.imaging=ablImagingPreferences();
    try{saved=JSON.parse(text);}catch(e){return defaults;}
    defaults.imaging=ablImagingPreferences(saved?.imaging);
@@ -3120,6 +3133,7 @@ function ablLoadPreviewPreferences(text,style='modern-editorial'){
       }
    }
    if(typeof saved?.planningUsableOnly==='boolean')defaults.planningUsableOnly=saved.planningUsableOnly;
+   if(ABL_PLANNING_VIEWS.some(view=>view.key===saved?.planningDefaultView))defaults.planningDefaultView=saved.planningDefaultView;
    if(Number.isInteger(saved?.minimumUsableMinutes)&&saved.minimumUsableMinutes>=0&&saved.minimumUsableMinutes<=1440)
       defaults.minimumUsableMinutes=saved.minimumUsableMinutes;
    defaults.details=ablChartDetailSettings(saved?.details);
@@ -4553,7 +4567,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    addRow(this.rankGroup,'Then by:',rankWidth,this.thenBy);
    addRow(this.rankGroup,'Results:',rankWidth,this.exportScope);
    addRow(this.actionsGroup,'',0,this.exportButton,this.planListButton);
-   this.view=new ComboBox(this.actionsGroup);this.view.addItem('Altitude plot');this.view.addItem('Imaging sequence');this.view.addItem('Altitude + filters');
+   this.view=ablPlanningViewCombo(this.actionsGroup);
    addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view);
    addRow(this.actionsGroup,'',0,this.stopButton,this.retryButton);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
@@ -4567,11 +4581,22 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.tree.toolTip='Double-click a row to open its Finder chart.';
    this.graph=new Control(this);this.graph.setMinSize(this.logicalPixelsToPhysical(620),this.logicalPixelsToPhysical(210));this.graph.mouseTracking=true;
    this.sequence=new ABLSequencePanel(this);this.sequence.hide();
-   this.view.onItemSelected=()=>{
+   const showView=()=>{
       const sequence=this.view.currentItem===1;
       this.graph.visible=!sequence;this.sequence.visible=sequence;
       if(this.view.currentItem!==0)this.sequence.showTarget();
       showMessage();this.graph.update();
+   };
+   this.view.onItemSelected=showView;
+   // Defer the report until the tab opens. A manual selection then lasts
+   // for this session unless the user applies a different default.
+   let appliedDefaultView='altitude';
+   this.syncDefaultView=()=>{
+      const key=manager.previewPreferences.planningDefaultView;
+      if(manager.tabs.currentPageIndex!==3||key===appliedDefaultView)return;
+      appliedDefaultView=key;
+      const index=ABL_PLANNING_VIEWS.findIndex(view=>view.key===key);
+      if(index>=0&&index!==this.view.currentItem){this.view.currentItem=index;showView();}
    };
    this.tree.onCurrentNodeUpdated=node=>{if(!this.building){this.selectedId=node?.result?.record.id||'';this.updatePlot();}};
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
@@ -4600,7 +4625,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       }
    };
    this.queueRedraw=()=>{this.redrawTimer.stop();if(this.pendingRedraw&&!this.disposed&&manager.tabs.currentPageIndex===3&&manager.visible){this.redrawTimer.interval=.001;this.redrawTimer.start();}};
-   this.activate=()=>{this.refreshInput();this.queueRedraw();};
+   this.activate=()=>{this.refreshInput();this.syncDefaultView();this.queueRedraw();};
    this.step=(budget=25)=>{
       if(!this.pendingRedraw||this.disposed)return;
       try{
@@ -5078,7 +5103,11 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.minimumUsableTime.value=manager.previewPreferences.minimumUsableMinutes;
    this.minimumUsableTime.setFixedWidth(this.logicalPixelsToPhysical(75));
    minimumLabel.toolTip=this.minimumUsableTime.toolTip='Total usable minutes across all windows for one target in one night. Zero accepts any positive duration. Applies to the usable count, filter and Usable rows actions.';
-   const usableSettings=new HorizontalSizer;usableSettings.spacing=6;usableSettings.add(this.usableOnly);usableSettings.addSpacing(12);usableSettings.add(minimumLabel);usableSettings.add(this.minimumUsableTime);usableSettings.addStretch();
+   const viewLabel=new Label(this.observingTab);viewLabel.text='Default view:';
+   this.defaultView=ablPlanningViewCombo(this.observingTab,manager.previewPreferences.planningDefaultView);
+   viewLabel.toolTip=this.defaultView.toolTip='Choose the view shown when you first open Observing night. Switching View under Actions affects only the current session.';
+   const usableSettings=new HorizontalSizer;usableSettings.spacing=6;usableSettings.add(this.usableOnly);usableSettings.addSpacing(12);usableSettings.add(minimumLabel);usableSettings.add(this.minimumUsableTime);
+   usableSettings.addSpacing(12);usableSettings.add(viewLabel);usableSettings.add(this.defaultView);usableSettings.addStretch();
    this.observingSites=ABL.copy(manager.observingSites);delete this.observingSites.warning;
    this.activeSite=this.observingSites.active;this.loadingSite=false;
    const observing=this.observingSites.sites[this.activeSite];
@@ -5216,7 +5245,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.loadSite(this.activeSite);
 
    this.values=()=>{this.commitSiteDraft();return Object.assign(this.previewValues(),{planningUsableOnly:this.usableOnly.checked,minimumUsableMinutes:this.minimumUsableTime.value,observingSites:ABL.copy(this.observingSites),planning:this.planningValues(),details:this.detailsEditor.values(),chartPresets:ABL.copy(this.chartPresets),activeChartPreset:this.activeChartPreset,
-      imaging:this.imagingValues(),rememberCollection:this.rememberCollection.checked,contourPath:this.outlinePath,outlineLevel:this.outlineLevel.currentItem,constellationMonths:ABL.copy(ABL.config(this.doc).constellationMonths)});};
+      planningDefaultView:ABL_PLANNING_VIEWS[this.defaultView.currentItem].key,imaging:this.imagingValues(),rememberCollection:this.rememberCollection.checked,contourPath:this.outlinePath,outlineLevel:this.outlineLevel.currentItem,constellationMonths:ABL.copy(ABL.config(this.doc).constellationMonths)});};
    this.applyButton=ablButton(this,'Apply',()=>{try{manager.validateConfiguration(this.values());this.ok();}catch(e){manager.error(e);}});this.applyButton.defaultButton=true;
    this.cancelButton=ablButton(this,'Cancel',()=>this.cancel());
    let buttons=new HorizontalSizer;buttons.spacing=8;buttons.addStretch();buttons.add(this.applyButton);buttons.add(this.cancelButton);
@@ -5993,7 +6022,9 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       let sitesChanged=sitesText!==JSON.stringify(ablValidateObservingSites(this.observingSites));
       // Store preferred widths rather than the current target's fitted field.
       // Normalize property order so an unchanged Apply retains the preview.
-      let next=ablLoadPreviewPreferences(JSON.stringify({sky:value.sky,dss:value.dss,details:value.details||p.details,planningUsableOnly:value.planningUsableOnly??this.previewPreferences.planningUsableOnly,minimumUsableMinutes:value.minimumUsableMinutes??this.previewPreferences.minimumUsableMinutes}));
+      let next=ablLoadPreviewPreferences(JSON.stringify({sky:value.sky,dss:value.dss,details:value.details||p.details,
+         planningDefaultView:value.planningDefaultView??this.previewPreferences.planningDefaultView,
+         planningUsableOnly:value.planningUsableOnly??this.previewPreferences.planningUsableOnly,minimumUsableMinutes:value.minimumUsableMinutes??this.previewPreferences.minimumUsableMinutes}));
       next.imaging=ablImagingPreferences(value.imaging??this.previewPreferences.imaging);
       const imagingChanged=JSON.stringify(next.imaging)!==JSON.stringify(this.previewPreferences.imaging);
       let sky=p.effectiveSettings(next.sky),dss=q.effectiveSettings(next.dss),details=ABL.copy(next.details);
@@ -6032,6 +6063,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
          ABL.config(this.doc).constellationMonths=ABL.copy(value.constellationMonths);this.changed();this.refreshTree();
       }
       p.syncChartPreset();this.updateFinderActions();this.planningPage.refreshInput();
+      this.planningPage.syncDefaultView();
       if(imagingChanged&&this.planningPage.view.currentItem!==0)this.planningPage.sequence.refresh();
    };
    this.openConfiguration=tab=>{
