@@ -61,7 +61,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | --- | --- | --- | --- | --- |
 | Inspect image quality | [TG Field Mosaic](#tg-field-mosaic) | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
 | Compare corners | [TG Corner Mosaic](#tg-corner-mosaic) | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
-| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.57.2 | Manages Stellarium targets and imaging records, displays finder charts and DSS previews, and schedules observing windows and filter sequences. | 2026&#8209;12&#8209;12 |
+| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.57.2 | Organizes Stellarium lists, matches targets to images, and plans filter sequences around visibility, twilight and meridian flips. | 2026&#8209;12&#8209;12 |
 | Reduce stars | [BBStarReduction](#bbstarreduction) | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | Select colors | [TG Hue Range Mask](#tg-hue-range-mask) | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | 2026&#8209;11&#8209;10 |
 | Isolate emission | [CSTG](#cstg) | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
@@ -73,7 +73,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | Protect or remove diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.84.3 | Ranks WBPP lights, tests SNR-limited rejection, masks trails and border obstructions, and compares reviewed masters by blink and object SNR. | 2026&#8209;12&#8209;12 |
+| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.84.3 | Ranks WBPP lights, tests rejection limits, recovers lights with edge obstructions, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;12 |
 | Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
 Versions follow the declarations in the repository source.
@@ -118,13 +118,13 @@ Combines the **four image corners and an optional center crop** into one inspect
 
 **Version:** 0.57.2 · **Last update:** 2026-12-12
 
-Organize imaging targets, explore the sky, and plan **when and what to image**.
+Plan an imaging night and use your images to keep your target lists up to date.
 
-- **Target management:** import, merge, and export Stellarium lists; record imaging dates, filters, and notes; look up objects in local catalogs or SIMBAD; find targets with filters, multi-level sorting, and saved views.
-- **Sky exploration** — Explore local Gaia DR4 stars, nebula outlines and DSS images. Mark sky positions with custom labels and export finder charts to SVG or PDF.
-- **Image review** — Plate-solve with local Gaia data, see targets on linear or stretched images, display the footprint and record imaging dates.
-- **Night planning** — Rank targets by usable time, inspect transit and airmass on interactive altitude graphs, and export plans as CSV or PDF. Chart and plan PDFs can embed complete fonts for editing.
-- **Imaging sequences** — Plan broadband or narrowband filter rounds around twilight and meridian flips. Review the schedule in a table or on the **Altitude + filters** timeline.
+- **Manage targets.** Import, merge and export Stellarium lists. Look up objects locally or through SIMBAD, track imaging dates, filters and notes, and save filtered, sorted views.
+- **Explore the sky.** Customize finder charts with local Gaia stars (including DR4), nebula outlines and editable labels. Inspect DSS previews and export charts as SVG or PDF.
+- **Review images.** Use an existing plate solution or run PixInsight’s ImageSolver with local Gaia data. Match objects in linear or stretched images, plot the image footprint, add catalog suggestions and apply the image date to selected targets.
+- **Choose a target.** Rank targets by usable time using site profiles, custom horizons and Moon limits. Inspect transit and airmass on interactive altitude plots. Export plans as CSV or PDF. Embed full fonts in chart and plan PDFs for editing.
+- **Schedule exposures.** Set broadband or narrowband filter ratios and twilight priorities. Review filter blocks, waits and estimated meridian flips in the schedule or on the **Altitude + filters** timeline.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/AstroBucketList.js) · [Guide](TGScripts_repository/doc/scripts/AstroBucketList/AstroBucketList.html) · [PiDoc source](TGScripts_docu/pidoc/AstroBucketList.pidoc)
 
@@ -358,14 +358,13 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 **Version:** 0.84.3 · **Last update:** 2026-12-12
 
-Choose which light frames to keep after a WeightedBatchPreprocessing (WBPP) run. The **WBPP report** lists automatic exclusions and their reasons, including lights dropped before registration.
+Review a completed WeightedBatchPreprocessing (WBPP) run and compare how different frame selections affect the master. The **WBPP report** explains exclusions, including lights rejected before registration.
 
-- **Rank subframes** by sharpness, star shape, sky quality and guiding. Compare four rankings (R1–R4) and explore correlations between measurements.
-- **Inspect field and corners** with adaptive measurements, blink comparisons and adjustable 2 × 2 corner mosaics. Optional preview gradient removal and trail flags help reveal defects.
-- **Assess sky conditions** with sky brightness, transparency and cloud-extinction indicators. Use recorded site coordinates or saved observing-site profiles.
-- **Test how many frames to keep** with trial stacks, an SNR target, a minimum count and a drawn object ROI. Apply rejection recommendations and move or restore rejected originals.
-- **Recover border-obstructed lights** before measurement. Blink raw or aligned lights against the WBPP master or the highest-ranked retained subframe. Approve a mask or undo preparation for an individual light. Recovered KPIs appear in magenta and stay out of group statistics and rankings.
-- **Repair trails and compare masters:** mask detected or manually traced trails in separate copies. After WBPP import, integrate retained lights with PixInsight's ImageIntegration using the saved WBPP settings. Blink reviewed masters against the original and compare their object SNR in a sortable version table.
+- **Recover rejected lights.** After WBPP import, blink rejected monochrome lights before measurement. Inspect the proposed border mask on each aligned copy and approve or undo its recovery. Duplicate checks help prevent counting an exposure twice.
+- **Rank subframes.** Compare four rankings (R1–R4) and explore correlations in sharpness, star shape, guiding and sky quality. Track sky brightness and transparency. Use site coordinates from image headers or saved profiles to estimate cloud extinction.
+- **Inspect the field and corners.** Blink frames or 2 × 2 corner mosaics against the master or the best retained frame for the active ranking. Adaptive corner measurements, preview gradient removal and trail flags help reveal defects.
+- **Test rejection limits.** Compare trial stacks to find how many frames meet your SNR and minimum count limits. Measure SNR across the field or in a region drawn on the master. Move or restore rejected originals. Recovered frames stay out of rankings and rejection recommendations.
+- **Compare masters.** Mask trails automatically or by hand on separate copies. After WBPP import, integrate retained lights and approved recoveries with the saved ImageIntegration settings. Blink each version against the original and compare object SNR across versions.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/SubframeQualityReview.js) · [User guide](TGScripts_repository/doc/scripts/SubframeQualityReview/SubframeQualityReview.html)
 
@@ -448,8 +447,7 @@ The green line marks 29 retained frames. This trial keeps 95.5% of the best test
 
 ![Rejection recommendation with object ROI, SNR and Score curves, and a table of tested counts](TGScripts_repository/doc/scripts/SubframeQualityReview/images/SubframeQualityReview_rejection_recommendation.jpg)
 
-Select a retained light with at least one detection in the Trails column to enable the brush. Preview automatic trail removal with an estimated width for each band, or draw a band manually, then confirm to save a separate repaired XISF. Blink compares it with the original. The other retained exposures supply those pixels during integration. After WBPP import, **Integrate retained lights** (∑) writes a new master in the WBPP master folder using the saved ImageIntegration settings. Enabled recipe inputs are selected by default. Retained lights absent from the recipe can be added explicitly. To compare rejection decisions or trail repairs, open **Blink masters** and choose a version by its frame counts and creation time. Draw an object ROI to see the change in SNR. Open **Compare SNR** to sort reviewed versions and double-click one to blink it. Each original WBPP master shares its ROI with **Recommend rejection**.
-
+The current version also lets you compare the effect of trail masks and recovered lights. In **Blink masters**, draw a region on the original master and use **Compare SNR** to compare the same region across reviewed versions.
 
 </details>
 

@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1723:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="93b5b13e3618b1427675a2ce8b9187830224b089" type="script" releaseDate="20261211214441">
+      <package fileName="TGScripts_repository.tar.gz" sha1="cc9d5d7a0ebf0f7eb53c6f885879eef44fb45cd0" type="script" releaseDate="20261212225123">
          <title>
-            TGScripts - SubframeQualityReview 0.83.1 and Astro Bucket List 0.49.4
+            TGScripts - SubframeQualityReview 0.84.3 and Astro Bucket List 0.57.2
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview and Astro Bucket List now use the signed PJSR astrometry libraries in PixInsight 1.9.6 build 1723 and later. The new Rejected originals tab lets you recover lights with edge obstructions before measurement. Inspect the mask and blink calibrated copies against the WBPP master. Approved copies can contribute to integration without affecting group statistics, rankings or rejection recommendations.
+               SubframeQualityReview lets you blink rejected lights before recovery, undo preparation and integrate approved, measured copies. It detects duplicate exposures across FITS and XISF files. Astro Bucket List adds plate solving and interactive image review, Gaia DR4 finder charts with editable labels, and observing plans that account for meridian flips. PDF export now supports full font embedding.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-11T21:48:34.842Z" encoding="Base64">fg8cX8RnAkE+5b7MABsN1rzQ58IGLXDTCkTfsIdJm3TAjIY/DOKlr/hfvTuEoK1oBgvrjEcCFJL7y5m9ABecDA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-12T22:53:24.675Z" encoding="Base64">sQwhcGgh0QwQZKFRDVK3BVIfuYt9AznJU6szRbpEz7fp3VBi+pQhvs+WEXwCdqBOTQSa3ZuPI+gD6QdQHGyRDA==</Signature>
