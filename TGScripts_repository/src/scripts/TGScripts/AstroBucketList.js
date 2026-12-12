@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.49.5 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.50.0 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.49.5. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.50.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.49.5 — portable data model and astronomy functions.
+/* Astro Bucket List 0.50.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.49.5', EXT = '_astroBucketList';
+   const VERSION = '0.50.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1362,6 +1362,10 @@ var ABL = (function () {
       if(active||!outlines.length)throw Error('The contour file has no complete outlines or ends inside a contour.');
       return outlines;
    }
+   // Keys are saved in settings and chart presets. Order the alternatives by
+   // Gaia generation first, then prefer synthetic visual magnitudes within it.
+   const STAR_CATALOGS={auto:'Automatic',dr4bvr:'Gaia DR4 BVR',dr4:'Gaia DR4',dr4sp:'Gaia DR4/SP',
+      dr3bvr:'Gaia DR3 BVR',dr3:'Gaia DR3',dr3sp:'Gaia DR3/SP',edr3:'Gaia EDR3',dr2:'Gaia DR2',bundled:'Bundled only'};
    // These preferences affect the drawing only. One normalization path also
    // upgrades older saved preferences and supplies complete cache keys.
    function chartAppearance(options={}) {
@@ -1369,6 +1373,9 @@ var ABL = (function () {
          milkyWay:options.milkyWay!==false,
          milkyWayStrength:Number.isFinite(options.milkyWayStrength)&&options.milkyWayStrength>=5&&options.milkyWayStrength<=30?options.milkyWayStrength:10,
          starColors:options.starColors===true,starDensity:['sparse','normal','dense'].includes(options.starDensity)?options.starDensity:'normal',
+         starCatalog:typeof options.starCatalog==='string'&&own(STAR_CATALOGS,options.starCatalog)?options.starCatalog:'auto',
+         autoStarLimit:options.autoStarLimit!==false,
+         starMagnitude:Number.isFinite(options.starMagnitude)&&options.starMagnitude>=0&&options.starMagnitude<=19.5?options.starMagnitude:12,
          starSize:Number.isFinite(options.starSize)&&options.starSize>=50&&options.starSize<=200?options.starSize:100};
    }
    // Normalize display-only options once for rendering and the session cache.
@@ -1850,14 +1857,14 @@ var ABL = (function () {
       arcmin=dssField(o,arcmin);
       return 'https://archive.stsci.edu/cgi-bin/dss_search?v=poss2ukstu_red&r='+p.ra.toFixed(8)+'&d='+p.dec.toFixed(8)+'&e=J2000&h='+arcmin+'&w='+arcmin+'&f=gif&c=none';
    }
-   return {VERSION,EXT,MONTHS,own,plain,copy,text,uuid,today,stamp,norm,html,coordinate,formatRA,formatDec,position,constellation,normalizeConstellation,
+   return {VERSION,EXT,MONTHS,STAR_CATALOGS,own,plain,copy,text,uuid,today,stamp,norm,html,coordinate,formatRA,formatDec,position,constellation,normalizeConstellation,
       monthKey,meta,config,refs,catalogIdentifier,setStellariumLabel,same,newDocument,normalizeDocument,parseDocument,parseListImport,addList,deleteList,removeFromList,deleteObject,transferObjects,importDocuments,importListChoices,importListDestination,importObjectsAsList,exportDocument,exportObjects,setState,duplicateMatches,validateNewObject,addObject,replaceObject,
       objectType,objectTypeChoices,reevaluateObjectType,cleanNotes,cleanDocumentNotes,commentText,informationText,fetchedCatalogInformation,catalogInformation,consolidateObjectInformation,consolidateDocumentInformation,setCatalogInformation,filterInfo,BAND_LABELS,bandFilters,targetBand,setTargetBand,objectHeading,validSize,parseAngularSize,catalogSize,angularSize,sizeText,manualSize,chartFraming,defaultSkyCoverage,defaultInsetCoverage,parseOutlines,chartAppearance,chartDetails,chartObjectDetails,refreshCatalog,record,records,adjacentMonths,filter,sortedRecords,validDate,validateObject,parseSimbad,lookupLocal,dssField,finderURL};
 })();
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.49.5 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.50.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1865,7 +1872,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.49.5"
+#define VERSION "0.50.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -1888,25 +1895,57 @@ var ABL = (function () {
 #undef VERSION
 #undef TITLE
 
-// Query Gaia's configured database service without changing its file list or
-// preferences. BestAvailable covers the full astrometric releases; DR3/SP is
-// checked separately for installations that only have the spectral subset.
-function ablLocalChartCatalog(makeServer=()=>new Gaia){
-   if(typeof Gaia==='undefined')return null;
-   for(let release of [Gaia.DataRelease_BestAvailable,Gaia.DataRelease_3_SP]){
-      let server=makeServer();server.command='get-info';server.dataRelease=release;server.verbosity=0;server.generateTextOutput=false;
-      if(!server.executeGlobal()||!server.isValid)continue;
-      let catalog;
-      switch(server.outputDataRelease){
-      case Gaia.DataRelease_3:catalog=new GaiaDR3XPSDCatalog;break;
-      case Gaia.DataRelease_E3:catalog=new GaiaEDR3XPSDCatalog;break;
-      case Gaia.DataRelease_2:catalog=new GaiaDR2XPSDCatalog;break;
-      case Gaia.DataRelease_3_SP:catalog=new GaiaDR3SPXPSDCatalog;break;
-      default:continue;
+// Gaia's BestAvailable omits synthetic BVR and spectral catalogs. Probe the
+// running instance in preference order without changing its database files.
+// The native adapters provide the correct epochs, B/V/R or G/BP/RP fields
+// and proper motions. Only create a catalog for the first available release.
+function ablLocalChartCatalog(makeServer=()=>new Gaia,preferred='auto'){
+   if(preferred==='bundled'||typeof Gaia==='undefined')return null;
+   const sources={
+      dr4bvr:[Gaia.DataRelease_4_BVR,GaiaDR4BVRXPSDCatalog],dr4:[Gaia.DataRelease_4,GaiaDR4XPSDCatalog],
+      dr4sp:[Gaia.DataRelease_4_SP,GaiaDR4SPXPSDCatalog],dr3bvr:[Gaia.DataRelease_3_BVR,GaiaDR3BVRXPSDCatalog],
+      dr3:[Gaia.DataRelease_3,GaiaDR3XPSDCatalog],dr3sp:[Gaia.DataRelease_3_SP,GaiaDR3SPXPSDCatalog],
+      edr3:[Gaia.DataRelease_E3,GaiaEDR3XPSDCatalog],dr2:[Gaia.DataRelease_2,GaiaDR2XPSDCatalog]
+   };
+   for(const key of new Set([preferred,...Object.keys(ABL.STAR_CATALOGS)])){
+      if(!ABL.own(sources,key))continue;
+      const [release,CatalogType]=sources[key];
+      if(release===undefined)continue;
+      const server=makeServer();
+      server.command='get-info';server.dataRelease=release;server.verbosity=0;server.generateTextOutput=false;
+      try{
+         if(!server.executeGlobal()||!server.isValid||server.outputDataRelease!==release)continue;
+      }catch(e){
+         if(console.abortRequested||/abort/i.test(String(e)))throw e;
+         continue;
       }
+      const catalog=new CatalogType;
+      catalog.ablKey=key;
+      catalog.ablBand=catalog.magnitudeFilter==='Vmag'?'V':'G';
+      if(Number.isFinite(server.databaseMagnitudeHigh)&&server.databaseMagnitudeHigh>0)
+         catalog.magMax=Math.min(catalog.magMax,server.databaseMagnitudeHigh);
       return catalog;
    }
    return null;
+}
+
+// Each map has its own limit. For manual limits, allow full depth to 1°
+// and brighten the ceiling by six magnitudes per tenfold increase in width.
+// This avoids all-sky Gaia queries at a depth intended for a close-up.
+function ablChartStarLimit(details,degrees,local){
+   let limit=details.starMagnitude;
+   if(details.autoStarLimit)
+      limit=Math.max(5.5,6.7-3*Math.log10(degrees/30))+({sparse:-1,normal:0,dense:1}[details.starDensity]);
+   else if(local&&degrees>1)
+      limit=Math.min(limit,Math.floor(10*(19.5-6*Math.log10(degrees)))/10);
+   return Math.min(limit,local?.magMax??19.5);
+}
+function ablStarSourceText(chart,showFallback=true){
+   const key=chart.starSource,preferred=chart.details.starCatalog;
+   const fallback=showFallback&&preferred!=='auto'&&preferred!==key?ABL.STAR_CATALOGS[preferred]+' unavailable → ':'';
+   const capped=showFallback&&!chart.details.autoStarLimit&&chart.starLimit<chart.details.starMagnitude;
+   return fallback+(key==='bundled'?'Bundled stars':ABL.STAR_CATALOGS[key])+' · '+(chart.starBand||'mag')+' ≤ '+chart.starLimit.toFixed(1)
+      +(capped?' (requested '+chart.details.starMagnitude.toFixed(1)+')':'');
 }
 
 // Place constellation names in the visible part of their IAU regions. The
@@ -2191,7 +2230,8 @@ class ABLSkyChartEngine extends SkyChartEngine {
             if(layer.isStarLayer){
                let name=details.starNames&&layer.catalog instanceof NamedStarsCatalog?String(o['Common name']||o.name||''):'';
                if(name&&layer.catalog.translateGreekLetters)name=layer.catalog.translateGreekLetters(name);
-               o['ABL star label']=[name,details.starMagnitudes&&Number.isFinite(o.magnitude)?'mag '+o.magnitude.toFixed(1):''].filter(Boolean).join(' · ');
+               const band=layer.catalog.ablBand||'mag';
+               o['ABL star label']=[name,details.starMagnitudes&&Number.isFinite(o.magnitude)?band+' '+o.magnitude.toFixed(1):''].filter(Boolean).join(' · ');
             }else{
                o['ABL type']=o.Type||ChartSymbols.TypeNames[o.chartType]||'';
                o['ABL details']=ABL.chartObjectDetails(Object.assign({},o,{Type:''}));
@@ -2237,7 +2277,11 @@ function ablChartPicks(engine,object,targets,centerPick=null){
       if(p&&p.x>=0&&p.y>=0&&p.x<=metadata.width&&p.y<=metadata.height&&(pick.designation||pick.name))
          hits.push(Object.assign(pick,{x:p.x+frame.x0,y:p.y+frame.y0,priority}));
    };
-   for(let star of engine.chartStars)add(ablChartPick(star.record,star.layer.catalog.name,true),star,0);
+   for(let star of engine.chartStars){
+      const catalog=star.layer.catalog,pick=ablChartPick(star.record,catalog.name,true);
+      if(catalog.ablBand)pick.magBand=catalog.ablBand;
+      add(pick,star,0);
+   }
    for(let layer of engine.layers)if(layer.visible&&layer instanceof ABLChartCatalogLayer&&!layer.isStarLayer&&layer.gprops.showMarkers){
       let records=layer.GetObjects();if(!records||layer.maxObjects>=0&&records.length>layer.maxObjects)continue;
       for(let o of records)if(o){
@@ -2306,12 +2350,12 @@ function ablChartPickMatches(doc,hit){
 function ablChartPickText(hit){
    if(!hit)return '';
    return [hit.designation?ABL.objectHeading(hit.designation,hit.name):hit.name,hit.type,'Size: '+ABL.sizeText(hit.size),
-      Number.isFinite(hit.magnitude)?'mag '+Number(hit.magnitude.toFixed(2)):'Magnitude unavailable'].filter(Boolean).join(' · ');
+      Number.isFinite(hit.magnitude)?(hit.magBand||'mag')+' '+Number(hit.magnitude.toFixed(2)):'Magnitude unavailable'].filter(Boolean).join(' · ');
 }
 
 // The same recording supplies the embedded preview, the image and both vector
 // formats. No temporary image window or rasterized star field is needed.
-function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={}){
+function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={},local=ablLocalChartCatalog(undefined,options.starCatalog)){
    const mapOnly=options._mapOnly===true,position=ABL.position(object),width=mapOnly?600:1440,height=mapOnly?600:780,header=80;
    if(!mapOnly){TGFileProtection.assertOutsideInstallation(path,'Finder chart image');if(File.exists(path)||File.directoryExists(path))throw Error('The temporary chart path is already occupied.');}
    const targets=Array.isArray(options.tableTargets)?options.tableTargets:null;
@@ -2328,9 +2372,7 @@ function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={}){
    engine.pageMargin=2;engine.showLegend=false;engine.observationTime=2451545.0;engine.starColors=details.starColors;
    engine.backgroundColor=style.band;engine.mapBackgroundColor=style.sky;engine.frameColor=style.ink;engine.leaderLineColor=style.secondary;
    engine.starMinSize=2.5*details.starSize/100;engine.starMaxSize=18*details.starSize/100;engine.starHalos=true;engine.starHalo=1.8*details.starSize/100;engine.haloMapColor=true;engine.starOutlines=false;
-   // Normal preserves the established depth. Sparse/Dense shift the limiting
-   // magnitude by one; availability still depends on the local star catalog.
-   engine.autoStarLimit=false;engine.starLimitMagnitude=Math.min(15,Math.max(5.5,6.7-3*Math.log10(skyDegrees/30))+({sparse:-1,normal:0,dense:1}[details.starDensity]));
+   engine.autoStarLimit=false;engine.starLimitMagnitude=ablChartStarLimit(details,skyDegrees,local);
    // Per-catalog limits are authoritative, including No limit. Do not impose
    // a second, hidden magnitude cutoff through the engine's global default.
    engine.autoDSOLimit=false;engine.dsoLimitMagnitude=99;engine.dsoMinSize=7;engine.labelReductionFactor=.85;
@@ -2353,22 +2395,31 @@ function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={}){
       layer.gprops.labelFace=style.face;layer.gprops.labelSize=details.objectDetails?16:19;layer.gprops.labelColor=style.objectLabel;layer.gprops.lineWidth=1.4;
       catalogLayers.push(layer);engine.layers.push(layer);
    }
-   let local=ablLocalChartCatalog(),starLayers=[];
+   let starLayers=[];
    for(let catalog of [new NamedStarsCatalog].concat(local?[local]:[])){
       let layer=new ABLChartCatalogLayer(catalog);layer.visible=true;layer.gprops.lineColor=style.star;layer.gprops.labelColor=style.secondary;layer.gprops.labelFace=style.face;layer.gprops.labelSize=17;
       layer.gprops.showLabels=details.starNames||details.starMagnitudes;layer.gprops.labelFields=['','','','','ABL star label','','',''];starLayers.push(layer);engine.layers.push(layer);
    }
    if(details.contours&&details.contourPath){if(!File.exists(details.contourPath))throw Error('The selected Stellarium outline file is unavailable. Choose another file or Use bundled in Configuration.');engine.ablOutlineData=options.outlineData||ABL.parseOutlines(File.readTextFile(details.contourPath));}
+   // Close fields need room for arcminutes and seconds at both sides. Fit
+   // the actual grid text before drawing so it cannot spill into the inset.
+   // Group charts keep the geometry used to fit all numbered targets.
+   if(!targets&&skyDegrees<=20){
+      engine.UpdateGeometry();
+      const gap=Math.max(engine.SideGridLabelsWidth(3)-engine.frame.x0,engine.SideGridLabelsWidth(1)-(engine.width-engine.frame.x1));
+      if(gap>0)engine.pageMargin+=Math.ceil(gap+2)/SkyChartEngine.PX_PER_MM;
+   }
    let map=engine.BuildChart(),targetMarkers=[],picks=ablChartPicks(engine,object,targets,options.centerPick);
    if(targets){map.pushState();try{map.translateTransformation(engine.frame.x0,engine.frame.y0);targetMarkers=ablDrawTableTargets(map,engine.metadata,targets,style);}finally{map.popState();}}
    let result={style:style.key,styleName:style.name,projection,projectionName:projection==='gnomonic'?'Gnomonic':'Stereographic',
       milkyWay,milkyWayAvailable,starLimit:engine.chartStarLimit,starColors:engine.starColors,starSize:details.starSize,
+      starSource:local?.ablKey??'bundled',starBand:local?.ablBand||'',
       coloredStars:engine.chartStars.filter(s=>Number.isFinite(s.record.chartBV)).length,borders:showBorders,catalog:local?'Local '+local.name+' and bundled stars':'Bundled named and bright stars',localGaia:!!local,
       stars:engine.chartStats.stars,objectCount:engine.chartStats.deepSky,labelCount:engine.ablLabelCount,starLabelCount:starLayers.reduce((n,l)=>n+(l.labelObjects?l.labelObjects.size:0),0),
       contourCount:(engine.ablContours?engine.ablContours.count:0)+engine.ablOutlineCount,contourSource:details.contourPath?'Stellarium file':'PixInsight local databases',details,targetMarkers,tableTargetCount:targets?targets.length:0,
       catalogs:catalogLayers.map(l=>l.catalog.name),catalogOptions:choices,constellations:constellationLayer.visibleNames,background:style.band};
    if(mapOnly)return Object.assign(result,{recording:map,picks});
-   let inset=details.inset?ablSkyChart(object,fieldArcmin,details.insetDegrees,'',Object.assign({},options,{inset:false,_mapOnly:true})):null;
+   let inset=details.inset?ablSkyChart(object,fieldArcmin,details.insetDegrees,'',Object.assign({},options,{inset:false,_mapOnly:true}),local):null;
    let title=ABL.catalogIdentifier(object)||'Target',keyFont=new Font(style.face,20,'px'),key=targets?ablTableChartKey(targets,keyFont,details):null;
    let legendFont=new Font(style.face,17,'px'),items=engine.SymbolLegendItems(),legendHeight=28,legend=engine.SymbolLegendLayout(items,legendFont,legendHeight);
    while(legend.width>width-48&&legendHeight<168){legendHeight+=28;legend=engine.SymbolLegendLayout(items,legendFont,legendHeight);}
@@ -2387,6 +2438,7 @@ function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={}){
    g.drawText(24,y+32,'RA  '+ABL.formatRA(position.ra)+'     Dec  '+ABL.formatDec(position.dec));
    if(showBorders){g.pen=new Pen(style.border,1.5,PenStyle.Dash);g.drawLine(700,y+26,744,y+26);g.pen=new Pen(style.ink);g.font=new Font(style.face,17,'px');g.drawText(754,y+32,'Constellation borders');}
    g.font=new Font(style.face,18,'px');g.drawText(24,y+68,targets?'Numbered rings = table objects · Other symbols = catalog context':'Crosshair = target · Symbols show catalog object types');
+   g.drawText(700,y+68,ablStarSourceText(result,false));
    let barDegrees=skyDegrees/5,barPixels=ablChartPlaneWidth(barDegrees,projection)/(engine.metadata.resolution*Math.PI/180),x=width-30-barPixels;
    g.drawLine(x,y+63,width-30,y+63);g.drawLine(x,y+57,x,y+69);g.drawLine(width-30,y+57,width-30,y+69);
    let scaleText=barDegrees>=1?Number(barDegrees.toPrecision(3))+'°':Number((barDegrees*60).toPrecision(3))+'′';g.drawText(x,y+43,scaleText+' at center');
@@ -2396,13 +2448,15 @@ function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={}){
       g.pushState();g.translateTransformation(x,header);inset.recording.paint(g);g.popState();let cx=x+300,cy=header+300;g.pen=new Pen(style.accent,2);g.drawLine(cx-16,cy,cx-6,cy);g.drawLine(cx+6,cy,cx+16,cy);g.drawLine(cx,cy-16,cx,cy-6);g.drawLine(cx,cy+6,cx,cy+16);
       g.pen=new Pen(style.ink);g.font=new Font(style.face,20,'px');g.drawText(x,header+638,'Apparent size: '+ABL.sizeText(ABL.angularSize(object)));
       let label='Object type: '+ABL.objectType(object);while(label.length>1&&g.font.width(label)>590)label=label.slice(0,-1);if(label!=='Object type: '+ABL.objectType(object))label+='…';g.drawText(x,header+670,label);
-      g.pen=new Pen(style.secondary);g.font=new Font(style.face,18,'px');g.drawText(x,header+707,'Same target · independently projected close-up');g.drawText(x,header+739,inset.objectCount+' catalog objects · '+inset.starLabelCount+' star labels');if(details.contours)g.drawText(x,header+771,inset.contourCount+' local nebula contours');
+      g.pen=new Pen(style.secondary);g.font=new Font(style.face,18,'px');g.drawText(x,header+707,'Same target · independently projected close-up');
+      g.drawText(x,header+739,'Catalog objects: '+inset.objectCount+' · Star labels: '+inset.starLabelCount+' · '+(inset.starBand||'mag')+' ≤ '+inset.starLimit.toFixed(1));
+      if(details.contours)g.drawText(x,header+771,'Local nebula contours: '+inset.contourCount);
    }
    let bitmap=new Bitmap(recording.width,recording.height),graphics=new Graphics(bitmap);
    try{recording.paint(graphics);}finally{graphics.end();}
    try{TGFileProtection.assertOutsideInstallation(path,'Finder chart image');if(File.exists(path)||File.directoryExists(path))throw Error('The temporary chart path is already occupied.');bitmap.save(path);}finally{bitmap.clear();}
    picks=ablOffsetChartPicks(picks,0,header);if(inset)picks.push(...ablOffsetChartPicks(inset.picks,width+20,header));
-   return Object.assign(result,{path,recording,title,picks,interactionBytes:JSON.stringify(picks).length*2,inset:inset?{coverage:details.insetDegrees,projection:inset.projection,stars:inset.stars,objectCount:inset.objectCount,starLabelCount:inset.starLabelCount,contourCount:inset.contourCount}:null});
+   return Object.assign(result,{path,recording,title,picks,interactionBytes:JSON.stringify(picks).length*2,inset:inset?{coverage:details.insetDegrees,projection:inset.projection,stars:inset.stars,starLimit:inset.starLimit,objectCount:inset.objectCount,starLabelCount:inset.starLabelCount,contourCount:inset.contourCount}:null});
 }
 
 // Export a complete vector drawing, not a bitmap embedded in a document.
@@ -2442,7 +2496,7 @@ function ablExportChart(chart,path){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.49.5';
+const ABL_VERSION='0.50.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3187,7 +3241,7 @@ function ablLoadChartPresets(text){
 function ablNavigationPick(hit){
    if(!hit||!ablChartTargetPosition(hit))throw Error('Choose a chart object with valid J2000 coordinates.');
    return {designation:hit.designation||'',name:hit.name||hit.designation||'',type:hit.type||'',ra:hit.ra,dec:hit.dec,
-      size:hit.size?ABL.copy(hit.size):null,magnitude:Number.isFinite(hit.magnitude)?hit.magnitude:null,
+      size:hit.size?ABL.copy(hit.size):null,magnitude:Number.isFinite(hit.magnitude)?hit.magnitude:null,magBand:hit.magBand,
       aliases:Array.isArray(hit.aliases)?hit.aliases.slice():[],catalog:hit.catalog||'',objectId:hit.objectId||''};
 }
 function ablNavigationIdentity(object,group,centerPick){
@@ -4975,25 +5029,36 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.projection.toolTip='Automatic uses Gnomonic up to 20° and Stereographic above 20° to reduce stretching in wide views. The close-up is chosen independently. Manual choices apply to both. Sky coverage remains the actual horizontal angular width.';
    this.appearanceColumn=new Control(this.finderGroup);this.appearanceColumn.sizer=new VerticalSizer;this.appearanceColumn.sizer.spacing=6;
    const appearance=manager.previewPreferences.sky;
+   this.starCatalog=new ComboBox(this.finderGroup);this.starCatalog.values=Object.keys(ABL.STAR_CATALOGS);
+   for(const key of this.starCatalog.values)this.starCatalog.addItem(ABL.STAR_CATALOGS[key]);
+   this.starCatalog.currentItem=this.starCatalog.values.indexOf(appearance.starCatalog);
+   this.starCatalog.toolTip='Automatic tries Gaia DR4 BVR, DR4 and DR4/SP before older catalogs. An unavailable choice falls back to Automatic. Bundled only uses named and bright stars without querying Gaia. The chart reports the source used.';
+   this.autoStarLimit=new CheckBox(this.finderGroup);this.autoStarLimit.text='Automatic limit';this.autoStarLimit.checked=appearance.autoStarLimit;
+   this.starMagnitude=widthEdit(this.finderGroup,'Faintest star (mag):',0,appearance.starMagnitude);
+   this.starMagnitude.setRange(0,19.5);this.starMagnitude.setPrecision(1);
+   this.autoStarLimit.toolTip=this.starMagnitude.toolTip='Automatic adjusts to field width and star density. Clear to choose a limit from 0 to 19.5. Higher values show fainter stars. Wide fields and catalog depth can reduce the limit shown on each map.';
    this.milkyWay=new CheckBox(this.appearanceColumn);this.milkyWay.text='Milky Way shading';this.milkyWay.checked=appearance.milkyWay;this.milkyWay.enabled=ablMilkyWayAvailable();
    this.milkyWay.toolTip='Shade integrated-starlight contours from PixInsight’s local MilkyWay database. Enabled by default. No download is made. When the database is unavailable, charts omit shading and retain your preference. All details also toggles this layer.';
    this.milkyWayStrength=new NumericEdit(this.appearanceColumn);this.milkyWayStrength.label.text='Shading strength (%):';this.milkyWayStrength.setRange(5,30);this.milkyWayStrength.setPrecision(0);this.milkyWayStrength.setValue(appearance.milkyWayStrength);
    this.milkyWayStrength.toolTip='Opacity added by each Milky Way brightness contour, from 5 to 30 percent. Overlapping levels build up the shading; 10 percent is the default.';
    this.starDensity=new ComboBox(this.appearanceColumn);this.starDensity.values=['sparse','normal','dense'];for(let name of ['Sparse','Normal','Dense'])this.starDensity.addItem(name);
    this.starDensity.currentItem=this.starDensity.values.indexOf(appearance.starDensity);
-   this.starDensity.toolTip='Normal adjusts the star magnitude limit to the sky coverage. Sparse uses a limit one magnitude brighter; Dense goes one magnitude fainter, up to magnitude 15. Local catalog coverage limits which stars can appear. This is independent of label density and deep-sky catalog limits.';
+   this.starDensity.toolTip='With Automatic limit enabled, Normal adjusts to sky coverage. Sparse goes one magnitude brighter and Dense one magnitude fainter. Label density and deep-sky limits are independent.';
    this.starSize=new NumericEdit(this.appearanceColumn);this.starSize.label.text='Star size (%):';this.starSize.setRange(50,200);this.starSize.setPrecision(0);this.starSize.setValue(appearance.starSize);
    this.starSize.toolTip='Scale magnitude-dependent star symbols and their halos from 50 to 200 percent. This does not change the star count, field coverage or deep-sky object sizes.';
    for(let edit of [this.milkyWayStrength,this.starSize]){edit.label.setFixedWidth(this.font.width('Shading strength (%):')+this.logicalPixelsToPhysical(8));edit.sizer.spacing=6;edit.fixed=true;edit.autoEditWidth=false;edit.edit.setFixedWidth(this.logicalPixelsToPhysical(65));}
    this.starColors=new CheckBox(this.appearanceColumn);this.starColors.text='Use catalog star colors';this.starColors.checked=appearance.starColors;
-   this.starColors.toolTip='Use available catalog color indices. Stars without color data keep the chart style’s neutral color. Off by default, including black stars in Observing Atlas. This is a schematic color rendering, not a calibrated photograph.';
+   this.starColors.toolTip='Use B−V from synthetic BVR catalogs or the available stellar color indices. Stars without color data keep the chart style’s neutral color. Off by default.';
    let densityRow=new HorizontalSizer;densityRow.spacing=6;let densityLabel=new Label(this.appearanceColumn);densityLabel.text='Star density:';densityLabel.setFixedWidth(this.starSize.label.width);densityLabel.textAlignment=TextAlignment.Right|TextAlignment.VertCenter;this.starDensity.setFixedWidth(this.logicalPixelsToPhysical(110));densityRow.add(densityLabel);densityRow.add(this.starDensity);densityRow.addStretch();
    this.milkyWayHint=new Label(this.appearanceColumn);this.milkyWayHint.text=this.milkyWay.enabled?'Local MilkyWay database available':'MilkyWay database unavailable — shading omitted';this.milkyWayHint.wordWrapping=true;this.milkyWayHint.setFixedWidth(this.logicalPixelsToPhysical(285));
    for(let control of [this.milkyWay,this.milkyWayStrength,this.milkyWayHint])this.appearanceColumn.sizer.add(control);this.appearanceColumn.sizer.addSpacing(6);this.appearanceColumn.sizer.add(densityRow);this.appearanceColumn.sizer.add(this.starSize);this.appearanceColumn.sizer.add(this.starColors);this.appearanceColumn.sizer.addStretch();
-   this.previewValues=()=>({sky:{projection:this.projection.values[this.projection.currentItem],milkyWay:this.milkyWay.checked,milkyWayStrength:this.milkyWayStrength.value,starColors:this.starColors.checked,starDensity:this.starDensity.values[this.starDensity.currentItem],starSize:this.starSize.value,coverage:this.skyCoverage.value,fitObjectSize:this.skyFit.checked,style:this.styleSelect.values[this.styleSelect.currentItem],labelDensity:this.labelDensity.values[this.labelDensity.currentItem],inset:this.inset.checked,insetDegrees:this.insetField.value},dss:{coverage:this.surveyField.value,fitObjectSize:this.dssFit.checked}});
+   this.previewValues=()=>({sky:{projection:this.projection.values[this.projection.currentItem],milkyWay:this.milkyWay.checked,milkyWayStrength:this.milkyWayStrength.value,
+      starCatalog:this.starCatalog.values[this.starCatalog.currentItem],autoStarLimit:this.autoStarLimit.checked,starMagnitude:this.starMagnitude.value,
+      starColors:this.starColors.checked,starDensity:this.starDensity.values[this.starDensity.currentItem],starSize:this.starSize.value,coverage:this.skyCoverage.value,fitObjectSize:this.skyFit.checked,style:this.styleSelect.values[this.styleSelect.currentItem],labelDensity:this.labelDensity.values[this.labelDensity.currentItem],inset:this.inset.checked,insetDegrees:this.insetField.value},dss:{coverage:this.surveyField.value,fitObjectSize:this.dssFit.checked}});
    this.coverageHint=new Label(this.dssTab);this.coverageHint.wordWrapping=true;this.coverageHint.setFixedWidth(this.logicalPixelsToPhysical(510));
    this.updating=false;
    this.updateFraming=()=>{
+      this.starDensity.enabled=this.autoStarLimit.checked;this.starMagnitude.enabled=!this.autoStarLimit.checked;
       this.milkyWayStrength.enabled=this.milkyWay.enabled&&this.milkyWay.checked;this.skyCoverage.enabled=!this.skyFit.checked;this.surveyField.enabled=!this.dssFit.checked;this.insetField.enabled=this.inset.checked;
       let size=manager.dssPage.object?ABL.angularSize(manager.dssPage.object):null;
       this.coverageHint.text='Settings apply to all targets and are remembered between launches. With fitting enabled, the widths shown are used when object size is unknown.'+(size&&size.majorArcmin>120?' The current DSS target uses the 120′ maximum.':'');
@@ -5003,7 +5068,9 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    // Reserve the same checkbox and label columns on every row. Fixed-width
    // choices align with the numeric fields without expanding across the group.
    const choiceRow=(caption,control)=>{control.setFixedWidth(this.logicalPixelsToPhysical(150));let label=new Label(this.finderGroup);label.text=caption;label.textAlignment=TextAlignment.Right|TextAlignment.VertCenter;label.setFixedWidth(labelWidth);let row=new HorizontalSizer;row.spacing=6;row.addSpacing(optionWidth+this.logicalPixelsToPhysical(12));row.add(label);row.add(control);row.addStretch();return row;};
-   let geometry=new VerticalSizer;geometry.spacing=6;geometry.add(pair(this.skyFit,this.skyCoverage));geometry.add(pair(this.inset,this.insetField));geometry.add(choiceRow('Projection:',this.projection));geometry.addStretch();geometry.add(choiceRow('Chart style:',this.styleSelect));geometry.add(choiceRow('Label density:',this.labelDensity));
+   let geometry=new VerticalSizer;geometry.spacing=6;geometry.add(pair(this.skyFit,this.skyCoverage));geometry.add(pair(this.inset,this.insetField));
+   geometry.add(choiceRow('Projection:',this.projection));geometry.add(choiceRow('Star catalog:',this.starCatalog));geometry.add(pair(this.autoStarLimit,this.starMagnitude));
+   geometry.addStretch();geometry.add(choiceRow('Chart style:',this.styleSelect));geometry.add(choiceRow('Label density:',this.labelDensity));
    let finderColumns=new HorizontalSizer;finderColumns.spacing=24;finderColumns.add(geometry);finderColumns.add(this.appearanceColumn);finderColumns.addStretch();this.finderGroup.sizer.add(finderColumns);
    this.dssGroup.sizer.add(pair(this.dssFit,this.surveyField));this.updateFraming();
    this.outlineGroup=ablGroup(this.finderTab,'Nebula outlines');this.outlineLabel=new Label(this.outlineGroup);this.outlineLabel.text='Outline source:';
@@ -5053,9 +5120,9 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
       if(chart.contourPath&&state.status!=='loaded')throw Error('Cannot load chart preset “'+name+'”: '+state.error+' Current settings were retained. Choose an available outline source and save the preset again.');
       this.loadingChart=true;
       try{
-         for(let [key,control]of [['coverage',this.skyCoverage],['insetDegrees',this.insetField],['milkyWayStrength',this.milkyWayStrength],['starSize',this.starSize]])control.setValue(chart.sky[key]);
-         for(let [key,control]of [['fitObjectSize',this.skyFit],['inset',this.inset],['milkyWay',this.milkyWay],['starColors',this.starColors]])control.checked=chart.sky[key];
-         for(let [key,control]of [['style',this.styleSelect],['labelDensity',this.labelDensity],['projection',this.projection],['starDensity',this.starDensity]])control.currentItem=control.values.indexOf(chart.sky[key]);
+         for(let [key,control]of [['coverage',this.skyCoverage],['insetDegrees',this.insetField],['milkyWayStrength',this.milkyWayStrength],['starSize',this.starSize],['starMagnitude',this.starMagnitude]])control.setValue(chart.sky[key]);
+         for(let [key,control]of [['fitObjectSize',this.skyFit],['inset',this.inset],['milkyWay',this.milkyWay],['starColors',this.starColors],['autoStarLimit',this.autoStarLimit]])control.checked=chart.sky[key];
+         for(let [key,control]of [['style',this.styleSelect],['labelDensity',this.labelDensity],['projection',this.projection],['starDensity',this.starDensity],['starCatalog',this.starCatalog]])control.currentItem=control.values.indexOf(chart.sky[key]);
          this.outlinePath=chart.contourPath;this.outlineState=state;this.outlineLevel.currentItem=chart.outlineLevel;this.updateOutlineStatus();
          for(let entry of this.detailsEditor.catalogEntries)if(!entry.available&&chart.details.catalogs[entry.key].enabled)unavailable.push(entry.label);
          if(chart.details.contours&&!ablContoursAvailable(state))unavailable.push('nebula outlines');
@@ -5090,9 +5157,9 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.presetHint=new Label(this.finderTab);this.presetHint.text='A preset is a named copy of the Finder settings below. Apply saves all changes; Cancel discards them.';
    this.presetHint.wordWrapping=true;this.presetHint.setFixedWidth(this.logicalPixelsToPhysical(700));
    this.detailsEditor.onChanged=()=>this.syncChartPreset();
-   for(let control of [this.skyFit,this.inset,this.milkyWay,this.starColors])control.onCheck=()=>this.syncChartPreset();
-   for(let control of [this.skyCoverage,this.insetField,this.milkyWayStrength,this.starSize])control.onValueUpdated=()=>this.syncChartPreset();
-   for(let control of [this.styleSelect,this.labelDensity,this.projection,this.starDensity,this.outlineLevel])control.onItemSelected=()=>this.syncChartPreset();
+   for(let control of [this.skyFit,this.inset,this.milkyWay,this.starColors,this.autoStarLimit])control.onCheck=()=>this.syncChartPreset();
+   for(let control of [this.skyCoverage,this.insetField,this.milkyWayStrength,this.starSize,this.starMagnitude])control.onValueUpdated=()=>this.syncChartPreset();
+   for(let control of [this.styleSelect,this.labelDensity,this.projection,this.starDensity,this.starCatalog,this.outlineLevel])control.onItemSelected=()=>this.syncChartPreset();
    this.refreshChartPresets();this.updateFraming();
    this.usableOnly=new CheckBox(this.observingTab);
    this.usableOnly.text='Usable targets only';
@@ -5505,13 +5572,14 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
       let restore=this.pendingView;this.clearPreview();this.bitmap=bitmap;this.loadedPath=path;this.loadedField=field;
       if(sky&&response.recording instanceof ChartRecording){this.vectorChart=response;this.hitIndex=new ABLChartHitIndex(response.picks);this.vectorTiles.use(response.recording,response.background);}
       this.restoreViewport(restore);this.chart.update();
-      this.previewState='ready';this.renderSummary=sky?ablChartStyle(this.settings.style).name+' · '+field+'° coverage · target at crosshair · '+(response.catalog||'local catalogs')+(Number.isFinite(response.objectCount)?' · '+response.objectCount+' catalog objects':''):'DSS2 Red · '+field+' × '+field+' arcmin · target at crosshair';
-      if(this.tableGroup)this.renderSummary=ablChartStyle(this.settings.style).name+' · '+field+'° coverage · '+this.tableGroup.targets.filter(ablChartTargetPosition).length+' numbered table objects · '+(response.catalog||'local catalogs');
+      const source=sky&&response.starSource?ablStarSourceText(response):response.catalog||'local catalogs';
+      this.previewState='ready';this.renderSummary=sky?ablChartStyle(this.settings.style).name+' · '+field+'° coverage · target at crosshair · '+source+(Number.isFinite(response.objectCount)?' · '+response.objectCount+' catalog objects':''):'DSS2 Red · '+field+' × '+field+' arcmin · target at crosshair';
+      if(this.tableGroup)this.renderSummary=ablChartStyle(this.settings.style).name+' · '+field+'° coverage · '+this.tableGroup.targets.filter(ablChartTargetPosition).length+' numbered table objects · '+source;
       if(sky&&response.projectionName)this.renderSummary+=' · '+response.projectionName;
       if(sky&&response.milkyWay)this.renderSummary+=' · Milky Way shading';
       else if(sky&&this.settings.milkyWay&&response.milkyWayAvailable===false)this.renderSummary+=' · Milky Way database unavailable';
       if(sky&&this.details.contours)this.renderSummary+=' · '+(response.contourCount||0)+' nebula contours';
-      if(sky&&response.inset)this.renderSummary+=' · close-up '+response.inset.coverage+'°';
+      if(sky&&response.inset)this.renderSummary+=' · close-up '+response.inset.coverage+'°'+(Number.isFinite(response.inset.starLimit)?' to '+(response.starBand||'mag')+' '+response.inset.starLimit.toFixed(1):'');
       this.updateInfo();manager.updateMinimumSize();
    }catch(e){this.previewError=String(e.message||e);this.previewState='error';this.retryButton.visible=true;this.updateInfo();manager.updateMinimumSize();}finally{this.rendering=false;this.updateNavigationControls();if(manager.updateImageAction)manager.updateImageAction();}
    };
@@ -5811,11 +5879,12 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       }
       // Include every display option and contour contents. Editing a local
       // contour file cannot silently reuse a stale preview.
-      let cacheDetails=Object.assign({},details,{contourPath:details.contours?details.contourPath:'',insetDegrees:details.inset?details.insetDegrees:2});
+      const local=ablLocalChartCatalog(undefined,details.starCatalog);
+      let cacheDetails=Object.assign({},details,{starSource:local?.ablKey,depth:local?.magMax,contourPath:details.contours?details.contourPath:'',insetDegrees:details.inset?details.insetDegrees:2});
       let key='sky:'+JSON.stringify([ABL.position(o),o.designation||o.name,o.name,o.nameI18n,ABL.meta(o).displayName,ABL.meta(o).objectId,ABL.meta(o).aliases,ABL.angularSize(o),ABL.objectType(o),field,sky,ablChartCatalogOptions(chartOptions),ablChartStyle(chartOptions.style).key,chartOptions.borders!==false,cacheDetails,details.milkyWay?ablMilkyWayAvailable():false,outlineText,chartOptions.tableTargets||null,chartOptions.centerPick||null]);
       if(this.chartCache.has(key)&&File.exists(this.chartCache.get(key).path))return this.chartCache.get(key);
       let file=File.systemTempDirectory+'/AstroBucketList-'+ABL.uuid().slice(1,-1)+'.png';this.chartFiles.push(file);
-      let result=ablSkyChart(o,field,sky,file,Object.assign({},chartOptions,{outlineData:details.contours&&details.contourPath?ABL.parseOutlines(outlineText):[]}));this.chartCache.set(key,result);
+      let result=ablSkyChart(o,field,sky,file,Object.assign({},chartOptions,{outlineData:details.contours&&details.contourPath?ABL.parseOutlines(outlineText):[]}),local);this.chartCache.set(key,result);
       // Vector recordings are larger than bitmap-cache metadata. Bound their
       // retained memory; an evicted chart can be rebuilt from the same inputs.
       let charts=Array.from(this.chartCache).filter(e=>e[0].startsWith('sky:')),bytes=charts.reduce((n,e)=>n+(e[1].recording?e[1].recording.bytes:0)+(e[1].interactionBytes||0),0);

@@ -1,4 +1,4 @@
-Astro Bucket List 0.49.5
+Astro Bucket List 0.50.0
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -371,7 +371,7 @@ are unchanged. All objects displays each target once across list memberships. Co
 saved imaging notes; use Edit object to change them. Generated month/constellation headings containing source-line references are
 removed from comments throughout the table, editor, object details and exports.
 The lower-right Configuration gear opens a separate window. Its Finder chart
-tab contains Sky coverage, Fit object size, Chart style, Label density and
+tab includes Star catalog, Automatic limit, Star density, Chart style and
 Close-up inset with its width. Its DSS survey image tab contains Survey field
 and its own Fit object size checkbox. Its Nebula outlines group selects the
 bundled outline brightness level or a custom Stellarium file. Configuration
@@ -656,7 +656,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.49.5.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.50.0.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
@@ -683,9 +683,17 @@ of Gaia DR3 integrated-starlight contours. No download or configuration change
 is made. Missing data disables the controls and is reported in the chart while
 retaining the preference. Shading strength is 5–30% per overlapping brightness
 level (default 10%). This schematic background is independent of nebula outlines.
-Star density offers Sparse, Normal and Dense; the alternatives to
-Normal shift the magnitude limit by one magnitude brighter or fainter. The
-faintest limit is magnitude 15, subject to available local catalog stars.
+Under Configuration > Finder chart, Star catalog defaults to Automatic.
+It checks the running PixInsight instance for Gaia DR4 BVR, DR4 and DR4/SP,
+then DR3 BVR, DR3, DR3/SP, EDR3 and DR2. Choose a catalog to override this
+order. An unavailable choice falls back to Automatic for the current chart.
+Bundled only skips Gaia. The chart shows the source and effective limit.
+Automatic limit adapts to field width. Sparse and Dense shift the Normal
+limit one magnitude brighter or fainter. Clear Automatic limit to choose
+Faintest star from 0 to 19.5. Wide fields and catalog depth can reduce the
+limit. A close-up can reach fainter stars than the overview.
+Synthetic BVR catalogs use V magnitudes and B−V colors. Other Gaia layers
+use G magnitudes and estimate colors from BP and RP when available.
 Star size scales symbols and halos from 50–200% (default 100%) without changing
 counts or coverage. Catalog star colors are optional and off by default. Stars
 without color indices keep their neutral style color; Observing Atlas normally
