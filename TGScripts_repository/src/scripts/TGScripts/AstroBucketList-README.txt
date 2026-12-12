@@ -1,4 +1,4 @@
-Astro Bucket List 0.56.2
+Astro Bucket List 0.57.0
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -144,6 +144,8 @@ It uses UTF-8 and protects formula-like labels for spreadsheet use. PDF wraps
 text and repeats context on each page; the limit is 200 pages. PDF times are
 explicitly local, with calendar dates on peaks and windows to show midnight crossings. Narrow filters
 or use CSV for larger plans. Review location details before sharing.
+For editable PDF text, see Configuration > General > PDF export. The same
+font settings apply to Finder charts and observing plans.
 The chooser asks before replacing a file. Cancel writes nothing. Export does
 not change the collection. CSV is generated in memory; PDF uses a temporary
 AstroBucketList-plan- file in the system temporary directory, removed afterwards.
@@ -609,12 +611,23 @@ PDF contains the same vector drawing on one page. Documents are 297 mm wide,
 with height matching the chart; use Fit to page for other print-paper sizes.
 The existing information block reports the saved filename. Export and Cancel
 leave collection data unchanged. DSS retains its Open as image workflow.
-For further text editing, enable Embed complete fonts in PDF under Configuration
-> Finder chart. This preference is off by default and stored in previewPreferences.
-PixInsight checks local bundled and system fonts for compatible glyphs and
-permission to embed editable fonts. Unsuitable fonts stay as subsets. The export
-status reports how many complete fonts were embedded. Files can be larger.
-This option applies only to Finder chart PDFs.
+
+PDF export for Finder charts and observing plans
+
+The default PDF includes just the characters used on the page. For editing
+in a compatible PDF editor, open Configuration > General > PDF export and
+enable Embed complete fonts in PDF. This can increase file size.
+If the export status shows only some fonts embedded in full, also select
+Use Liberation fonts for editing and export again. This renders the PDF
+with Liberation Sans or Liberation Serif. The preview, SVG and CSV stay
+unchanged. Both choices are saved in AstroBucketList/previewPreferences.
+PixInsight checks its bundled fonts and local system and user fonts. It
+embeds a full font only if the glyphs match and the license permits editable
+embedding. Other fonts keep their subsets. The export status shows the
+number of complete fonts embedded. If conversion fails, the original
+printable PDF is saved.
+
+Finder chart export files
 PDF export uses a temporary AstroBucketList-export file in the system temporary
 directory. Safe replacement uses verified .tgscripts-write and recovery files
 beside the selected destination; successful exports remove them. Failures report
@@ -672,7 +685,7 @@ density controls are aligned below the geometric settings. Apply commits the
 proposal and redraws affected previews; Cancel retains current settings, presets
 and the loaded chart. Unchanged Apply reuses the image. Previews pause while the
 window is open. The DSS survey image tab in Configuration contains survey framing;
-General contains the startup preference and constellation-month assignments.
+General contains startup, constellation-month assignments and PDF export.
 Choose Chart style: Modern Editorial uses a dark sky, sans-serif labels and
 a cool accent; Vintage Atlas uses ivory paper, sepia markings, serif labels
 and fine double rules; Observing Atlas uses white paper, black stars with halos
@@ -747,7 +760,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.56.2.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.57.0.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

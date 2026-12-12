@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.56.2 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.57.0 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.56.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.57.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.56.2 — portable data model and astronomy functions.
+/* Astro Bucket List 0.57.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.56.2', EXT = '_astroBucketList';
+   const VERSION = '0.57.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1864,7 +1864,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.56.2 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.57.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1872,7 +1872,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.56.2"
+#define VERSION "0.57.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -1902,8 +1902,8 @@ const PDFCompleteFonts=(function(FontEmbedding){
    return PDFCompleteFonts;
 })(class extends FontEmbedding {
    static find(name){
-      const m=/^DejaVu(Sans|Serif)-([012])-(400|700)$/.exec(name);
-      return m?FontEmbedding.find('DejaVu '+m[1],Number(m[3]),m[2]!=='0'):FontEmbedding.find(name);
+      const m=/^(DejaVu|Liberation)(Sans|Serif)-([012])-(400|700)$/.exec(name);
+      return m?FontEmbedding.find(m[1]+' '+m[2],Number(m[4]),m[3]!=='0'):FontEmbedding.find(name);
    }
 });
 #undef RELEASE_YEAR
@@ -2626,6 +2626,67 @@ function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={},local=ablLoca
    return Object.assign(result,{path,recording,title,picks,interactionBytes,inset:inset?{coverage:details.insetDegrees,projection:inset.projection,stars:inset.stars,starLimit:inset.starLimit,objectCount:inset.objectCount,starLabelCount:inset.starLabelCount,contourCount:inset.contourCount}:null});
 }
 
+// Both PDF writers use the same local font policy. Rendering in Liberation
+// is explicit, since switching families can change the appearance of text.
+function ablPDFOptions(preferences){
+   return {completeFonts:preferences.pdfCompleteFonts,liberation:preferences.pdfCompleteFonts&&preferences.pdfUseLiberation};
+}
+function ablPDFBytes(temporary,options){
+   const bytes=File.readFile(temporary);
+   // Inspect only the header and end marker, without copying a long report.
+   const complete=data=>{
+      if(data.length<10||String.fromCharCode(data[0],data[1],data[2],data[3],data[4])!=='%PDF-')return false;
+      let tail='';
+      for(let i=Math.max(0,data.length-32);i<data.length;++i)tail+=String.fromCharCode(data[i]);
+      return /%%EOF\s*$/.test(tail);
+   };
+   if(!complete(bytes))throw Error('The PDF renderer did not produce a complete document.');
+   if(!options.completeFonts)return bytes;
+   // Let PixInsight verify editable embedding rights and glyph compatibility
+   // for each face. An unsuccessful conversion must leave a printable PDF.
+   try{
+      const fonts=[],data=PDFCompleteFonts.embed(bytes.toUint8Array(),fonts);
+      const count=fonts.filter(font=>font.path&&!font.error).length;
+      if(!fonts.length)throw Error('No embeddable fonts detected.');
+      if(count&&!complete(data))throw Error('Incomplete PDF after font embedding.');
+      options.report='Complete fonts embedded '+count+'/'+fonts.length;
+      if(count<fonts.length)options.report+=' · Remaining fonts kept as subsets'+(options.liberation?'':' · Try Liberation fonts');
+      for(let font of fonts)if(font.error)console.warningln('Kept PDF subset for '+font.name+' — '+font.error);
+      if(count)return new ByteArray(data);
+   }catch(e){options.report='Kept font subsets · '+String(e.message||e);}
+   return bytes;
+}
+
+// Replay only the PDF text in the alternative family. Keep the recorded
+// baseline and advance so labels, leaders and keys stay aligned, even in a
+// nested close-up. The preview, SVG and stored label positions are untouched.
+function ablPDFChartGraphics(g){
+   const drawText=(x,y,text)=>{
+      const source=g.font;
+      if(!/^DejaVu (Sans|Serif)$/.test(source.family))return g.drawText(x,y,text);
+      const font=new Font(source);
+      font.family=source.family.replace('DejaVu','Liberation');
+      if(Array.from(text).some(ch=>!font.isCharDefined(ch)&&source.isCharDefined(ch)))return g.drawText(x,y,text);
+      const width=font.width(text),original=source.width(text);
+      g.pushState();
+      try{
+         g.font=font;
+         g.translateTransformation(x,y);
+         if(width>0&&original>0)g.scaleTransformation(original/width,1);
+         g.drawText(0,0,text);
+      }finally{g.popState();}
+   };
+   // ChartRecording also replays pen, font and transformation changes.
+   // Forward those directly to the native Graphics instance.
+   return new Proxy({},{
+      get(_,key){
+         if(key==='drawText')return drawText;
+         const value=g[key];return typeof value==='function'?value.bind(g):value;
+      },
+      set(_,key,value){g[key]=value;return true;}
+   });
+}
+
 // Export a complete vector drawing, not a bitmap embedded in a document.
 // Documents are 297 mm wide and retain the preview's aspect ratio, including
 // an inset or a long object key. Print dialogs can fit them to another page.
@@ -2650,20 +2711,13 @@ function ablExportChart(chart,path,options={}){
          // Limit the PDF object's lifetime to rendering. Read it only after
          // the graphics context has ended and finalized the document.
          let pdf=new PDF(temporary);pdf.pageSize=new Rect(0,0,Math.min(widthMM,heightMM),Math.max(widthMM,heightMM));pdf.landscape=widthMM>heightMM;pdf.margins=new Rect(0,0,0,0);pdf.resolution=300;pdf.title=title;pdf.creator='Astro Bucket List '+ABL_VERSION+' / PixInsight';
-         let graphics=new Graphics(pdf);try{let scale=widthMM/25.4*300/recording.width;graphics.scaleTransformation(scale,scale);recording.paint(graphics);}finally{graphics.end();}
-         bytes=File.readFile(temporary);if(bytes.length<8||bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70)throw Error('The PDF renderer did not produce a complete document.');
-         if(options.completeFonts){
-            // PixInsight checks glyph compatibility and editable embedding
-            // permissions for each local font. Keep the original on failure.
-            let fonts=[];
-            try{
-               const data=PDFCompleteFonts.embed(bytes.toUint8Array(),fonts);
-               const count=fonts.filter(font=>font.path&&!font.error).length;
-               options.report='Complete fonts embedded '+count+'/'+fonts.length+(count<fonts.length?' · Remaining fonts kept as subsets':'');
-               for(let font of fonts)if(font.error)console.warningln('Kept PDF subset for '+font.name+' — '+font.error);
-               if(count)bytes=new ByteArray(data);
-            }catch(e){options.report='Kept font subsets · '+String(e.message||e);}
-         }
+         let graphics=new Graphics(pdf);
+         try{
+            const scale=widthMM/25.4*300/recording.width;
+            graphics.scaleTransformation(scale,scale);
+            recording.paint(options.completeFonts&&options.liberation?ablPDFChartGraphics(graphics):graphics);
+         }finally{graphics.end();}
+         bytes=ablPDFBytes(temporary,options);
       }
       // The shared writer verifies staged bytes, preserves an existing file
       // during replacement and reports a recovery path if restoration fails.
@@ -2675,7 +2729,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.56.2';
+const ABL_VERSION='0.57.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -3352,11 +3406,12 @@ function ablPlanningViewCombo(parent,key='altitude'){
 function ablLoadPreviewPreferences(text,style='modern-editorial'){
    let defaults={sky:Object.assign({coverage:45,fitObjectSize:false,style:ablChartStyle(style).key,labelDensity:'normal',inset:false,insetDegrees:2},ABL.chartAppearance()),dss:{coverage:30,fitObjectSize:true},details:ablChartDetailSettings(),planningUsableOnly:true,minimumUsableMinutes:ABL_DEFAULT_USABLE_MINUTES},saved;
    defaults.planningDefaultView='altitude';
-   defaults.pdfCompleteFonts=false;
+   defaults.pdfCompleteFonts=false;defaults.pdfUseLiberation=false;
    defaults.imaging=ablImagingPreferences();
    try{saved=JSON.parse(text);}catch(e){return defaults;}
    defaults.imaging=ablImagingPreferences(saved?.imaging);
    defaults.pdfCompleteFonts=saved?.pdfCompleteFonts===true;
+   defaults.pdfUseLiberation=saved?.pdfUseLiberation===true;
    for(let key of ['sky','dss']){let value=saved?.[key],target=defaults[key];if(!value||typeof value!=='object')continue;
       if(Number.isFinite(value.coverage)&&value.coverage>=(key==='sky'?.1:5)&&value.coverage<=120)target.coverage=value.coverage;
       if(typeof value.fitObjectSize==='boolean')target.fitObjectSize=value.fitObjectSize;
@@ -3656,7 +3711,7 @@ function ablPlanningCSV(night,rows){
    for(let r of rows){let c=ABL.position(r.record.object);lines.push([r.record.designation,r.record.name,c.ra,c.dec,period.date,p.siteName,p.latitude,p.longitude,p.height,p.utcOffset,p.minAltitude,p.sunAltitude,r.moonLimit,p.horizonEnabled?'yes':'no',p.horizonSource,r.peak?.value??'',r.peak?ablPlanningTimestamp(r.peak.time,period):'',r.missing?'':r.above/3600000,r.missing?'':r.clear/3600000,r.missing?'':r.dark/3600000,r.missing?'':r.usable/3600000,r.best?ablPlanningTimestamp(r.best[0],period):'',r.best?ablPlanningTimestamp(r.best[1],period):'',r.windows.map(w=>w.map(t=>ablPlanningTimestamp(t,period)).join(' / ')).join('; '),r.windows.map(w=>w.map(t=>new Date(Math.round(t/60000)*60000).toISOString()).join(' / ')).join('; '),r.moonMinimum??'',r.status,ABL.BAND_LABELS[r.band],night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES].map(cell).join(','));}
    return '\uFEFF'+lines.join('\r\n')+'\r\n';
 }
-function ablWritePlanPDF(night,rows,path,scope){
+function ablWritePlanPDF(night,rows,path,scope,options={}){
    // Native PDF rendering keeps the report inside PixInsight. A verified
    // temporary PDF is handed to the same replacement writer as chart exports.
    let temporary=File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-plan-','.pdf');
@@ -3664,7 +3719,8 @@ function ablWritePlanPDF(night,rows,path,scope){
    if(File.exists(temporary)||File.directoryExists(temporary))throw Error('Temporary plan path is occupied.');
    try{
       let pdf=new PDF(temporary);pdf.pageSize=new Rect(0,0,210,297);pdf.landscape=true;pdf.margins=new Rect(0,0,0,0);pdf.resolution=72;pdf.title='Observing plan - '+night.period.date;pdf.creator='Astro Bucket List '+ABL_VERSION+' / PixInsight';
-      let g=new Graphics(pdf),body=new Font('DejaVu Sans',9,'px'),bold=new Font('DejaVu Sans',11,'px'),title=new Font('DejaVu Sans',18,'px');bold.bold=true;title.bold=true;
+      const face=options.completeFonts&&options.liberation?'Liberation Sans':'DejaVu Sans';
+      let g=new Graphics(pdf),body=new Font(face,9,'px'),bold=new Font(face,11,'px'),title=new Font(face,18,'px');bold.bold=true;title.bold=true;
       let y=0,page=0,p=night.preferences,width=297/25.4*72,left=36,right=width-36,bottom=210/25.4*72-45;
       const wrap=(text,font)=>{let lines=[],line='';for(let word of String(text).replace(/[\r\n\t]+/g,' ').split(' ')){
          if(font.width(line+(line?' ':'')+word)<=right-left){line+=(line?' ':'')+word;continue;}
@@ -3673,7 +3729,8 @@ function ablWritePlanPDF(night,rows,path,scope){
       const newPage=()=>{
          if(page>=200)throw Error('The report exceeds 200 pages. Narrow the table filters or export CSV.');
          if(page)pdf.newPage();++page;g.pen=new Pen(0xff203344);g.font=title;g.drawText(left,42,'Observing plan');
-         g.font=body;g.pen=new Pen(0xff465866);g.drawText(left,61,night.period.date+' / '+ablPlanningLocalISO(night.period.end,night.period).slice(0,10)+'  |  '+ablPlanningTimeContext(night.period)+'  |  '+rows.length+' targets  |  '+scope);
+         const count=rows.length===1?'1 target':rows.length+' targets';
+         g.font=body;g.pen=new Pen(0xff465866);g.drawText(left,61,night.period.date+' / '+ablPlanningLocalISO(night.period.end,night.period).slice(0,10)+'  |  '+ablPlanningTimeContext(night.period)+'  |  '+count+'  |  '+scope);
          let site=p.siteName+'  |  '+p.latitude.toFixed(4)+'°, '+p.longitude.toFixed(4)+'°  |  '+p.height+' m',headerY=76;
          for(let line of wrap(site,body)){g.drawText(left,headerY,line);headerY+=15;}
          let limits='Altitude ≥ '+p.minAltitude+'°  |  Sun ≤ '+p.sunAltitude+'°  |  '+ablSiteMoonLimitText(p)+'  |  Minimum usable '+ablMinimumTimeText(night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES)+'  |  Horizon '+(p.horizonEnabled?'enabled: '+(p.horizonSource||'Manual profile'):'off');
@@ -3691,16 +3748,16 @@ function ablWritePlanPDF(night,rows,path,scope){
             g.pen=new Pen(0xffd6dfe5);g.drawLine(left,y+2,right,y+2);y+=22;
          }
       }finally{g.end();}
-      let bytes=File.readFile(temporary);if(bytes.length<8||bytes[0]!==37||bytes[1]!==80||bytes[2]!==68||bytes[3]!==70)throw Error('The PDF renderer did not produce a complete plan.');
+      const bytes=ablPDFBytes(temporary,options);
       TGFileProtection.writeFile(path,bytes,'Observing plan export');
    }finally{if(File.exists(temporary))try{TGFileProtection.removeFile(temporary,'Temporary observing plan');}catch(e){console.warningln('Temporary plan remains at '+temporary+': '+e);}}
 }
-function ablExportPlan(night,rows,path,scope='All results'){
+function ablExportPlan(night,rows,path,scope='All results',options={}){
    if(!night||!rows.length)throw Error('Finish planning and select at least one result to export.');
    path=TGFileProtection.assertOutsideInstallation(path,'Observing plan export');
    let ext=File.extractExtension(path).toLowerCase();
    if(ext==='.csv')TGFileProtection.writeTextFile(path,ablPlanningCSV(night,rows),'Observing plan export');
-   else if(ext==='.pdf')ablWritePlanPDF(night,rows,path,scope);
+   else if(ext==='.pdf')ablWritePlanPDF(night,rows,path,scope,options);
    else throw Error('Choose a filename ending in .csv or .pdf.');
    return path;
 }
@@ -5067,9 +5124,11 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.exportPlan=()=>{
       this.refreshInput();let rows=this.exportRows();if(!rows.length)return false;let night=this.night,key=this.completedKey,minimum=night.minimumUsableMinutes,path=this.chooseExportPath();if(!path)return false;
       this.refreshInput();if(this.completedKey!==key||this.night!==night||night.minimumUsableMinutes!==minimum)throw Error('The plan changed. Review the current results before exporting.');
-      ablBusy(manager,'Exporting observing plan…',()=>ablExportPlan(night,rows,path,this.exportScope.itemText(this.exportScope.currentItem)),false);showMessage('Plan exported: '+path);return true;
+      const options=ablPDFOptions(manager.previewPreferences);
+      ablBusy(manager,'Exporting observing plan…',()=>ablExportPlan(night,rows,path,this.exportScope.itemText(this.exportScope.currentItem),options),false);
+      showMessage('Plan exported: '+path+(options.report?' · '+options.report:''));return true;
    };
-   this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),'Export the chosen results in the visible ranking as CSV or a printable PDF. Exports include site coordinates, the night, limits and all usable windows. Ctrl/Shift-click planning rows for a selection.');this.exportButton.enabled=false;
+   this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),'Export ranked results as CSV or PDF, including the site coordinates, night, limits and usable windows. Ctrl/Shift-click to select rows. For editable PDF text, see Configuration → General → PDF export.');this.exportButton.enabled=false;
    this.addPlanToList=()=>{
       this.refreshInput();let ids=this.exportRows().map(r=>r.record.id);if(!ids.length)return false;
       let d=new ABLListTransferDialog(manager,'add',ids);d.destination.currentItem=1;d.destination.onItemSelected();d.nameEdit.text='Observing night '+this.date;
@@ -5559,6 +5618,16 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.startupHint=new Label(this.startupGroup);this.startupHint.wordWrapping=true;this.startupHint.setFixedWidth(this.logicalPixelsToPhysical(510));
    this.startupHint.text='Off starts with an empty collection. On reopens the last opened or saved file. Turning this off clears the remembered path, leaving the current collection open.';
    this.startupGroup.sizer.add(this.rememberCollection);this.startupGroup.sizer.add(this.startupHint);
+   this.pdfGroup=ablGroup(this.generalTab,'PDF export');
+   this.pdfCompleteFonts=new CheckBox(this.pdfGroup);this.pdfCompleteFonts.text='Embed complete fonts in PDF';this.pdfCompleteFonts.checked=manager.previewPreferences.pdfCompleteFonts;
+   this.pdfCompleteFonts.toolTip='Include additional characters for editing text later. Only matching fonts that permit editable embedding are included in full. This can increase file size.';
+   this.pdfUseLiberation=new CheckBox(this.pdfGroup);this.pdfUseLiberation.text='Use Liberation fonts for editing';this.pdfUseLiberation.checked=manager.previewPreferences.pdfUseLiberation;
+   this.pdfUseLiberation.toolTip='Render PDF text in Liberation Sans or Liberation Serif when the original fonts are difficult to embed. This changes the lettering in the PDF only. The same embedding checks apply.';
+   this.pdfCompleteFonts.onCheck=checked=>{this.pdfUseLiberation.enabled=checked;};
+   this.pdfUseLiberation.enabled=this.pdfCompleteFonts.checked;
+   const pdfHint=new Label(this.pdfGroup);pdfHint.text='Applies to Finder charts and observing plans. Embed complete fonts to edit text later.';
+   const pdfFamily=new HorizontalSizer;pdfFamily.addSpacing(this.logicalPixelsToPhysical(18));pdfFamily.add(this.pdfUseLiberation);pdfFamily.addStretch();
+   this.pdfGroup.sizer.add(pdfHint);this.pdfGroup.sizer.add(this.pdfCompleteFonts);this.pdfGroup.sizer.add(pdfFamily);
    this.finderGroup=ablGroup(this.finderTab,'Appearance and coverage');this.dssGroup=ablGroup(this.dssTab,'DSS survey image');
    const optionWidth=this.logicalPixelsToPhysical(118),labelWidth=this.font.width('Survey field (arcmin):')+this.logicalPixelsToPhysical(8);
    const widthEdit=(group,label,min,value)=>{let edit=new NumericEdit(group);edit.label.text=label;edit.label.setFixedWidth(labelWidth);edit.sizer.spacing=6;edit.fixed=true;edit.autoEditWidth=false;edit.setRange(min,120);edit.setPrecision(2);edit.setValue(value);edit.edit.setFixedWidth(this.logicalPixelsToPhysical(85));return edit;};
@@ -5607,12 +5676,10 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.starSize.toolTip='Scale magnitude-dependent star symbols and their halos from 50 to 200 percent. This does not change the star count, field coverage or deep-sky object sizes.';
    for(let edit of [this.milkyWayStrength,this.starSize]){edit.label.setFixedWidth(this.font.width('Shading strength (%):')+this.logicalPixelsToPhysical(8));edit.sizer.spacing=6;edit.fixed=true;edit.autoEditWidth=false;edit.edit.setFixedWidth(this.logicalPixelsToPhysical(65));}
    this.starColors=new CheckBox(this.appearanceColumn);this.starColors.text='Use catalog star colors';this.starColors.checked=appearance.starColors;
-   this.pdfCompleteFonts=new CheckBox(this.appearanceColumn);this.pdfCompleteFonts.text='Embed complete fonts in PDF';this.pdfCompleteFonts.checked=manager.previewPreferences.pdfCompleteFonts;
-   this.pdfCompleteFonts.toolTip='For editing Finder chart text in a PDF editor. Uses matching local fonts that permit editable embedding. Other fonts keep their subsets. May increase file size.';
    this.starColors.toolTip='Use B−V from synthetic BVR catalogs or the available stellar color indices. Stars without color data keep the chart style’s neutral color. Off by default.';
    let densityRow=new HorizontalSizer;densityRow.spacing=6;let densityLabel=new Label(this.appearanceColumn);densityLabel.text='Star density:';densityLabel.setFixedWidth(this.starSize.label.width);densityLabel.textAlignment=TextAlignment.Right|TextAlignment.VertCenter;this.starDensity.setFixedWidth(this.logicalPixelsToPhysical(110));densityRow.add(densityLabel);densityRow.add(this.starDensity);densityRow.addStretch();
    this.milkyWayHint=new Label(this.appearanceColumn);this.milkyWayHint.text=this.milkyWay.enabled?'Local MilkyWay database available':'MilkyWay database unavailable — shading omitted';this.milkyWayHint.wordWrapping=true;this.milkyWayHint.setFixedWidth(this.logicalPixelsToPhysical(285));
-   for(let control of [this.milkyWay,this.milkyWayStrength,this.milkyWayHint])this.appearanceColumn.sizer.add(control);this.appearanceColumn.sizer.addSpacing(6);this.appearanceColumn.sizer.add(densityRow);this.appearanceColumn.sizer.add(this.starSize);this.appearanceColumn.sizer.add(this.starColors);this.appearanceColumn.sizer.add(this.pdfCompleteFonts);this.appearanceColumn.sizer.addStretch();
+   for(let control of [this.milkyWay,this.milkyWayStrength,this.milkyWayHint])this.appearanceColumn.sizer.add(control);this.appearanceColumn.sizer.addSpacing(6);this.appearanceColumn.sizer.add(densityRow);this.appearanceColumn.sizer.add(this.starSize);this.appearanceColumn.sizer.add(this.starColors);this.appearanceColumn.sizer.addStretch();
    this.previewValues=()=>({sky:{projection:this.projection.values[this.projection.currentItem],milkyWay:this.milkyWay.checked,milkyWayStrength:this.milkyWayStrength.value,
       starCatalog:this.starCatalog.values[this.starCatalog.currentItem],autoStarLimit:this.autoStarLimit.checked,starMagnitude:this.starMagnitude.value,
       starColors:this.starColors.checked,starDensity:this.starDensity.values[this.starDensity.currentItem],starSize:this.starSize.value,coverage:this.skyCoverage.value,fitObjectSize:this.skyFit.checked,style:this.styleSelect.values[this.styleSelect.currentItem],labelDensity:this.labelDensity.values[this.labelDensity.currentItem],inset:this.inset.checked,insetDegrees:this.insetField.value},dss:{coverage:this.surveyField.value,fitObjectSize:this.dssFit.checked}});
@@ -5890,7 +5957,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.observingHint.text=manager.observingSites.warning||'Apply saves all site profiles and selects the displayed site. Cancel discards changes to every profile. Horizons are stored as points, so the imported file is not needed afterwards. Check the fixed UTC offset for daylight saving time; weather and refraction are not modeled.';
    this.loadSite(this.activeSite);
 
-   this.values=()=>{this.commitSiteDraft();return Object.assign(this.previewValues(),{pdfCompleteFonts:this.pdfCompleteFonts.checked,planningUsableOnly:this.usableOnly.checked,minimumUsableMinutes:this.minimumUsableTime.value,observingSites:ABL.copy(this.observingSites),planning:this.planningValues(),details:this.detailsEditor.values(),chartPresets:ABL.copy(this.chartPresets),activeChartPreset:this.activeChartPreset,
+   this.values=()=>{this.commitSiteDraft();return Object.assign(this.previewValues(),{pdfCompleteFonts:this.pdfCompleteFonts.checked,pdfUseLiberation:this.pdfUseLiberation.checked,planningUsableOnly:this.usableOnly.checked,minimumUsableMinutes:this.minimumUsableTime.value,observingSites:ABL.copy(this.observingSites),planning:this.planningValues(),details:this.detailsEditor.values(),chartPresets:ABL.copy(this.chartPresets),activeChartPreset:this.activeChartPreset,
       planningDefaultView:ABL_PLANNING_VIEWS[this.defaultView.currentItem].key,imaging:this.imagingValues(),rememberCollection:this.rememberCollection.checked,contourPath:this.outlinePath,outlineLevel:this.outlineLevel.currentItem,constellationMonths:ABL.copy(ABL.config(this.doc).constellationMonths)});};
    this.applyButton=ablButton(this,'Apply',()=>{try{manager.validateConfiguration(this.values());this.ok();}catch(e){manager.error(e);}});this.applyButton.defaultButton=true;
    this.cancelButton=ablButton(this,'Cancel',()=>this.cancel());
@@ -5898,7 +5965,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    for(let tab of [this.finderTab,this.dssTab,this.generalTab,this.observingTab]){tab.sizer=new VerticalSizer;tab.sizer.margin=10;tab.sizer.spacing=8;}
    this.finderTab.sizer.add(presets);this.finderTab.sizer.add(this.presetHint);this.finderTab.sizer.add(this.finderGroup);this.finderTab.sizer.add(this.detailsEditor);this.finderTab.sizer.add(this.outlineGroup);this.finderTab.sizer.addStretch();
    this.dssTab.sizer.add(this.dssGroup);this.dssTab.sizer.add(this.coverageHint);this.dssTab.sizer.addStretch();
-   let months=new HorizontalSizer;months.add(this.monthsButton);months.addStretch();this.monthsGroup.sizer.add(months);this.generalTab.sizer.add(this.startupGroup);this.generalTab.sizer.add(this.monthsGroup);this.generalTab.sizer.addStretch();
+   let months=new HorizontalSizer;months.add(this.monthsButton);months.addStretch();this.monthsGroup.sizer.add(months);this.generalTab.sizer.add(this.startupGroup);this.generalTab.sizer.add(this.monthsGroup);this.generalTab.sizer.add(this.pdfGroup);this.generalTab.sizer.addStretch();
    this.observingTab.sizer.add(usableSettings);this.observingTab.sizer.add(sites);this.observingTab.sizer.add(siteSettings);this.observingTab.sizer.add(this.plotRangeGroup);this.observingTab.sizer.add(this.horizonGroup);this.observingTab.sizer.add(this.observingHint);this.observingTab.sizer.addStretch();
    this.tabs.currentPageIndex=manager.tabs.currentPageIndex===3?(manager.planningPage.view.currentItem!==0?4:3):manager.tabs.currentPageIndex===2?1:0;
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=10;this.sizer.add(this.tabs);this.sizer.add(buttons);this.adjustToContents();
@@ -7601,6 +7668,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       // Normalize property order so an unchanged Apply retains the preview.
       let next=ablLoadPreviewPreferences(JSON.stringify({sky:value.sky,dss:value.dss,details:value.details||p.details,
          pdfCompleteFonts:value.pdfCompleteFonts??this.previewPreferences.pdfCompleteFonts,
+         pdfUseLiberation:value.pdfUseLiberation??this.previewPreferences.pdfUseLiberation,
          planningDefaultView:value.planningDefaultView??this.previewPreferences.planningDefaultView,
          planningUsableOnly:value.planningUsableOnly??this.previewPreferences.planningUsableOnly,minimumUsableMinutes:value.minimumUsableMinutes??this.previewPreferences.minimumUsableMinutes}));
       next.imaging=ablImagingPreferences(value.imaging??this.previewPreferences.imaging);
@@ -7665,10 +7733,10 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.exportChart=()=>{
       let p=this.activePreview();if(!p||!p.sky||!p.vectorChart||p.previewState!=='ready'||p.rendering||p.disposed)return false;
       let path=this.chooseChartExportPath();if(!path)return false;
-      let exportOptions={completeFonts:this.previewPreferences.pdfCompleteFonts};
+      let exportOptions=ablPDFOptions(this.previewPreferences);
       ablBusy(this,'Exporting Finder chart…',()=>ablExportChart(p.vectorChart,path,exportOptions),false);p.exportPath=path;p.exportReport=exportOptions.report||'';p.updateInfo();return true;
    };
-   this.exportChartButton=ablTool(this,':/icons/document-save.png','Export Finder chart as SVG or PDF. Saves the complete displayed chart, including its close-up or object key, independently of preview zoom. Vector text and symbols remain sharp when enlarged. Available only for a loaded Finder chart.',()=>this.safe(()=>this.exportChart()));this.exportChartButton.enabled=false;
+   this.exportChartButton=ablTool(this,':/icons/document-save.png','Export the full Finder chart as SVG or PDF, including its close-up or object key, regardless of preview zoom. For editable PDF text, see Configuration → General → PDF export.',()=>this.safe(()=>this.exportChart()));this.exportChartButton.enabled=false;
    this.updateFinderActions=()=>{
       let p=this.finderPage,active=this.tabs.currentPageIndex===1&&!!p&&!p.disposed;
       this.allDetailsButton.enabled=active;
