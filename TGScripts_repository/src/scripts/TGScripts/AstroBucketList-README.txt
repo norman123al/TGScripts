@@ -1,4 +1,4 @@
-Astro Bucket List 0.50.0
+Astro Bucket List 0.51.0
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -514,6 +514,24 @@ Find and automatic target-band classification. Manual types survive catalog
 updates and saving/reopening. Use catalog type or clear the field to restore
 the latest catalog classification. Cancel keeps the stored type unchanged.
 
+EDIT FINDER CHART LABELS
+Enable Edit labels above the Finder chart. Drag a catalog label, or select
+it and choose Size or Hide below the chart. Each line can be edited separately.
+Move a label away from the object to draw a leader. Drag the gold dot to move
+its endpoint. Auto leader restores automatic placement. Zoom with the wheel
+and drag empty sky to pan. Turn Edit labels off to inspect objects again.
+
+Reset label restores the selected line. Reset all restores hidden labels and
+clears edits in both the overview and close-up for this target. Undo and Redo
+cover the last 32 changes until you switch targets. The grid, constellation
+names and numbered table markers have fixed labels.
+
+PixInsight saves edits locally under AstroBucketList/chartLabelEdits, keyed
+by target identifier and coordinates or by constellation for a filtered chart.
+Overview and close-up positions are independent. Edits apply across collections
+and chart presets. They leave the .sol file unchanged. Open as image, SVG and
+PDF include the edited labels. Editing uses the same temporary Finder PNGs.
+
 VECTOR FINDER CHART EXPORT
 The bottom document/save symbol exports a loaded Finder chart as SVG or PDF.
 Select the Finder tab and choose a filename ending in .svg or .pdf. The native
@@ -524,6 +542,12 @@ PDF contains the same vector drawing on one page. Documents are 297 mm wide,
 with height matching the chart; use Fit to page for other print-paper sizes.
 The existing information block reports the saved filename. Export and Cancel
 leave collection data unchanged. DSS retains its Open as image workflow.
+For further text editing, enable Embed complete fonts in PDF under Configuration
+> Finder chart. This preference is off by default and stored in previewPreferences.
+PixInsight checks local bundled and system fonts for compatible glyphs and
+permission to embed editable fonts. Unsuitable fonts stay as subsets. The export
+status reports how many complete fonts were embedded. Files can be larger.
+This option applies only to Finder chart PDFs.
 PDF export uses a temporary AstroBucketList-export file in the system temporary
 directory. Safe replacement uses verified .tgscripts-write and recovery files
 beside the selected destination; successful exports remove them. Failures report
@@ -656,7 +680,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.50.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.51.0.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
