@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.9." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.10." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.9. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.10. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -1342,7 +1342,7 @@
 <p>The script verifies the returned copy before moving the untouched exposure to a backup folder. A masked return carries the <span class="pidoc_code">SQRMASK</span> keyword. For both obstruction and trail masks, SQR writes whole-number FITS <span class="pidoc_code">GAIN</span> settings as integers so WBPP groups the repaired light with the original lights. Fractional gains are never rounded. A new WBPP run can change zero values during calibration or alignment. To exclude masked pixels directly, use <em>Integrate retained lights</em> with recovered lights enabled in the current review. Returning raw files does not edit a saved WBPP list.</p>
 <p>The script checks the complete plan before moving files. It verifies the original associations and file fingerprints, preserves each original's relative directory structure, and refuses occupied destinations except for the original paths explicitly chosen for trail replacement. The calibrated images, registered images, masters, and calibration originals are not moved.</p>
 <p>A move journal named SQR-moves followed by a timestamp and a .json extension is saved in the rejection destination. Keep it with the moved files so that you can undo the move later.</p>
-<p>To restore a moved original, select its row and click the Undo arrow beside <em>Move rejected originals</em>. The dialog preselects that file and shows its original path. Select additional files if needed, then click <em>Restore selected</em>. Undo returns rejected lights to their original folders and clears their rejection marks. For <em>Undo return</em>, it sets aside the returned copy and puts the untouched exposure back in <em>Rejected originals</em>. For a trail repair, <em>Set copy aside</em> moves the extra copy out of the original folder. <em>Undo overwrite</em> sets the masked file aside and restores the original from its backup.</p>
+<p>To restore a moved original, select its row and click the Undo arrow beside <em>Move rejected originals</em>. The dialog preselects that file and shows its original path. Select additional files if needed, then click <em>Restore selected</em>. Undo returns rejected lights to their original folders and clears their rejection marks. If you saved a trail copy before rejecting a light, restoring the original leaves that copy active. Use Undo again and choose <em>Set copy aside</em> before editing the repair or overwriting the original. For <em>Undo return</em>, it sets aside the returned copy and puts the untouched exposure back in <em>Rejected originals</em>. For a trail repair, <em>Set copy aside</em> moves the extra copy out of the original folder. <em>Undo overwrite</em> sets the masked file aside and restores the original from its backup.</p>
 <p>After reopening the script, select the WBPP output, original-light root and Rejected originals folder, or reuse a saved WBPP setup and its rejection folder. Click Undo to load the file list if needed. Choose the original SQR-moves journal from the rejection folder and select the files to restore. Select available checks all eligible files. Clear selection lets you choose individual files. Undo runs independently of image measurements.</p>
 <p>Undo checks each recorded file before restoring it. A changed file or an unexpected file at the original path blocks restoration. Already restored files are identified in the list. If restoration stops partway through, reopen the same move journal to restore the remaining eligible files. Each restoration also saves an SQR-undo journal in the rejection folder.</p>
 <p>Create the reviewed master from the retained registered lights with the <em>Integrate retained lights</em> button (∑). Moving rejected originals is optional.</p>
@@ -1442,7 +1442,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-13 22:20:49 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-13 22:40:11 UTC</p>
 </div>
 <br/>
 <br/>

@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.88.9 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.88.10 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.88.9';
+const SQR_VERSION='0.88.10';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2412,25 +2412,32 @@ function sqrRawTrailId(m){
    const k=m.keywords;
    return k?.SQRMASK==='T'&&(k.SQRTRAW==='COPY'||k.SQRTRAW==='REPLACE')?k.SQRTRID||'':'';
 }
-function sqrExistingTrailExport(row,raw=row.original){
+function sqrMatchingTrailCopy(row,raw){
    const id=sqrTrailRepairId(row);
    if(!id||!raw?.path)return '';
-   const path=raw.keywords.SQRTRAW?raw.path:sqrTrailTarget(raw.path,'trail-copy');
-   if(row.trailTarget&&sqrKey(row.trailTarget)!==sqrKey(path))return '';
-   if(raw.keywords.SQRTRAW)
-      return raw.keywords.SQRTRAW==='REPLACE'&&sqrRawTrailId(raw)===id?raw.path:'';
+   const path=sqrTrailTarget(raw.path,'trail-copy');
    if(!File.exists(path))return '';
    const copy=sqrMetadata(path);
    return copy.keywords.SQRTRAW==='COPY'&&sqrRawTrailId(copy)===id&&sqrCompatible(copy,raw)?path:'';
 }
+function sqrExistingTrailExport(row,raw=row.original){
+   if(!raw?.path)return '';
+   if(!raw.keywords.SQRTRAW)return sqrMatchingTrailCopy(row,raw);
+   if(row.trailTarget&&sqrKey(row.trailTarget)!==sqrKey(raw.path))return '';
+   const id=sqrTrailRepairId(row);
+   return id&&raw.keywords.SQRTRAW==='REPLACE'&&sqrRawTrailId(raw)===id?raw.path:'';
+}
+function sqrBindTrailJournal(row,returned){
+   if(!returned||returned.id!==sqrTrailRepairId(row)||
+      (returned.fingerprint&&returned.fingerprint!==row.registered.fingerprint)||
+      (row.trailReturned&&sqrKey(returned.target)!==sqrKey(row.trailReturned)))return false;
+   row.trailReturned=returned.target;row.trailSource=returned.source;row.moveJournal=returned.journal;
+   return true;
+}
 function sqrMatchTrailExport(row,returned,rawExports,importedCandidates){
    // Read the saved bands first. A path alone never identifies the repair.
-   if(row.moved||!row.trailBands?.length)return;
+   if(row.moved||!row.trailBands?.length||sqrBindTrailJournal(row,returned))return;
    const id=sqrTrailRepairId(row);
-   if(returned&&returned.id===id&&(!returned.fingerprint||returned.fingerprint===row.registered.fingerprint)){
-      row.trailReturned=returned.target;row.trailSource=returned.source;row.moveJournal=returned.journal;
-      return;
-   }
    if(!id)return;
    const paths=rawExports.get(id)||new Set;
    // An imported WBPP list can omit sibling copies. Check only its matching
@@ -4787,6 +4794,9 @@ function sqrVerifyTrailSource(o,row){
       saved.trailCopy!==(row.trailCopy||'')||saved.trailCopyFingerprint!==(row.trailCopyFingerprint||'')||
       (saved.trailCopy&&sqrFingerprint(saved.trailCopy)!==saved.trailCopyFingerprint))
       throw Error('Registered light or saved trail repair changed. Refresh the file list: '+m.path);
+   // Recheck the sibling on disk at preflight and again before replacing
+   // the original. A stale review row must never bypass a live Copy.
+   if(sqrMatchingTrailCopy(row,row.original))throw Error(SQR_TRAIL_UNDO);
    return JSON.stringify([m.fingerprint,saved]);
 }
 function sqrOccupied(path){return File.exists(path)||File.directoryExists(path);}
@@ -5237,7 +5247,7 @@ function sqrRestorePlan(record,indices){
    });
 }
 function sqrRestoreIdentity(plan){return JSON.stringify(plan.map(p=>[p.source,p.target,p.fingerprint,p.destinationFingerprint||'',p.registered||'',p.kind,p.backup,p.backupOnly,p.unchangedRaw===true]));}
-function sqrMarkRestored(session,entry){
+function sqrMarkRestored(session,entry,restoredTrails=null){
    if(sqrTrailMove(entry)){
       for(const row of sqrDecisionRows(session)){
          if(entry.kind==='trail-overwrite'&&row.original&&sqrKey(row.original.path)===sqrKey(entry.source))
@@ -5262,6 +5272,15 @@ function sqrMarkRestored(session,entry){
       if((sameOriginal||sameRegistered)&&sqrCompatible(row.registered||row.original,entry.metadata)){
          row.original={...entry.metadata,path:entry.source,fingerprint:sqrFingerprint(entry.source)};row.match='Verified';
          row.moved=false;row.reject=false;delete row.movedTo;delete row.moveJournal;
+         // Moving the original temporarily invalidated its Copy journal.
+         // Undo of that rejection leaves the exported repair in place.
+         if(row.trailBands?.length)try{
+            const target=sqrExistingTrailExport(row);
+            if(target){
+               row.trailReturned=target;row.trailSource=entry.source;
+               restoredTrails?.push(row);
+            }
+         }catch(e){console.warningln('Could not check the restored light for a trail export: '+e);}
       }
    }
 }
@@ -5270,6 +5289,7 @@ function sqrMarkRestored(session,entry){
  * Actual source/target presence and fingerprints determine eligibility. */
 function sqrRestore(journalPath,indices,session,notify,expectedPlan){
    let record=sqrReadMoveJournal(journalPath),plan=sqrRestorePlan(record,indices);
+   const restoredTrails=[];
    if(expectedPlan&&sqrRestoreIdentity(plan)!==sqrRestoreIdentity(expectedPlan))throw new Error('The move journal changed. Review the restore plan again.');
    let path=record.dest+'/SQR-undo-'+sqrStamp()+'.json';
    if(File.exists(path))throw new Error('Undo journal already exists: '+path);
@@ -5303,10 +5323,18 @@ function sqrRestore(journalPath,indices,session,notify,expectedPlan){
          }
       }else File.moveFile(entry.source,entry.target);
       // Reflect a successful move before journal/reporting failures can occur.
-      journal.restores[i].status='restored';sqrMarkRestored(session,entry);
+      journal.restores[i].status='restored';sqrMarkRestored(session,entry,restoredTrails);
       journal.restores[i].restoredFingerprint=sqrFingerprint(entry.source);sqrWriteJSON(path,journal);
    }}catch(e){journal.error=String(e);try{sqrWriteJSON(path,journal);}catch(writeError){journal.error+='\nUnable to update undo journal: '+String(writeError);}
       throw new Error(journal.error+'\nUndo journal: '+path+'\nReopen the original move journal to check remaining files.');}
+   // Resolve the next Undo button's journal once for the restored repairs.
+   // The lock above is independent of journal availability.
+   if(restoredTrails.length&&session?.options?.destination)try{
+      const returns=new Map,warnings=[];
+      sqrScanMovedOriginals(session.options,restoredTrails.map(r=>r.registered.path),null,warnings,null,returns);
+      for(const row of restoredTrails)sqrBindTrailJournal(row,returns.get(sqrKey(row.registered.path)));
+      for(const warning of warnings)console.warningln(warning);
+   }catch(e){console.warningln('Could not locate the trail export journal: '+e);}
    return {count:plan.length,journal:path};
 }
 

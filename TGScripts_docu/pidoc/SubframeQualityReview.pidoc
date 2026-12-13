@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.9.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.10.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -801,7 +801,7 @@ The script checks the complete plan before moving files. It verifies the origina
 
 A move journal named SQR-moves followed by a timestamp and a .json extension is saved in the rejection destination. Keep it with the moved files so that you can undo the move later.
 
-To restore a moved original, select its row and click the Undo arrow beside \e{Move rejected originals}. The dialog preselects that file and shows its original path. Select additional files if needed, then click \e{Restore selected}. Undo returns rejected lights to their original folders and clears their rejection marks. For \e{Undo return}, it sets aside the returned copy and puts the untouched exposure back in \e{Rejected originals}. For a trail repair, \e{Set copy aside} moves the extra copy out of the original folder. \e{Undo overwrite} sets the masked file aside and restores the original from its backup.
+To restore a moved original, select its row and click the Undo arrow beside \e{Move rejected originals}. The dialog preselects that file and shows its original path. Select additional files if needed, then click \e{Restore selected}. Undo returns rejected lights to their original folders and clears their rejection marks. If you saved a trail copy before rejecting a light, restoring the original leaves that copy active. Use Undo again and choose \e{Set copy aside} before editing the repair or overwriting the original. For \e{Undo return}, it sets aside the returned copy and puts the untouched exposure back in \e{Rejected originals}. For a trail repair, \e{Set copy aside} moves the extra copy out of the original folder. \e{Undo overwrite} sets the masked file aside and restores the original from its backup.
 
 After reopening the script, select the WBPP output, original-light root and Rejected originals folder, or reuse a saved WBPP setup and its rejection folder. Click Undo to load the file list if needed. Choose the original SQR-moves journal from the rejection folder and select the files to restore. Select available checks all eligible files. Clear selection lets you choose individual files. Undo runs independently of image measurements.
 
