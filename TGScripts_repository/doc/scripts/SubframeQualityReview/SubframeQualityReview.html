@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.1." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.4." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.1. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.4. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -151,7 +151,7 @@
 <p>For PSF signal weight the script uses the ratio of the reference light's weights in the common field and the same clear rectangle. If that comparison is unavailable, it divides the measured weight by the square of the measured area fraction. Both estimates can be less reliable in uneven star fields. Score and Below-mean Quality use these estimates. FWHM, eccentricity and sky brightness keep their measured values.</p>
 <p>Recovered lights appear in magenta on both plot tabs. They receive no ranks. In R4 mode the script averages the fractions of ordinary lights outperformed in each available ranking, counting ties as half. Recovered lights do not affect group statistics, Pearson correlation, reference selection, ranks, or rejection recommendations.</p>
 <p>Keep a recovered light in Review to return an uncalibrated copy with <em>Move rejected originals</em>. Mark it Reject to skip the return and exclude it from integration. After a return, Reject affects only integration. Use the Undo arrow beside the move button to reverse the return before changing the preparation.</p>
-<p>Recovery requires a matching monochrome master, the latest WBPP process log and the calibration and alignment references. The script checks WBPP settings and recorded folders for relocated masters. It lists the selected paths in the Process Console and prompts if there is no unique compatible match. It generates local normalization data when required. CSV weights and intermediate steps such as debayering are unsupported.</p>
+<p>Recovery requires a matching monochrome master, the latest WBPP process log and the calibration and alignment references. The script checks WBPP settings and recorded folders for relocated masters. When matching lights and calibration masters, it treats equivalent numeric FITS settings such as <span class="pidoc_code">1</span> and <span class="pidoc_code">1.</span> as equal. It lists the selected paths in the Process Console and prompts if there is no unique compatible match. It generates local normalization data when required. CSV weights and intermediate steps such as debayering are unsupported.</p>
 <p>Approvals and prepared copies last for the current file list. Refreshing the list, replacing the run, changing the rejection folder or closing the script clears them. You can make several reviewed masters before then.</p>
    </div>
 </div>
@@ -164,7 +164,7 @@
 <p>The black bands preview the pixels that will be set to zero in every channel. Toggle <em>Show masked pixels</em> to compare with the registered image.</p>
 <p>With <em>Automatic extent</em>, thin tracks follow the fitted line to both image edges, even across gaps. Bright, broad tracks use the detected segment, which allows aircraft trails to end inside the frame. Inspect the result. To override the extent, choose <em>Edge to edge</em> or <em>Visible segment</em> and click <em>Remove trails</em> again. The selected width controls how many pixels are excluded across each line.</p>
 <p><em>Undo</em> reverses the last edit, including a whole automatic removal. To drop one band, select it in the trail list, then choose its <em>Remove Trail</em> entry in the same list. To trace a missed streak, select <em>Draw manually</em> and drag between its endpoints. Auto width also estimates the width of a hand-drawn band. Cancel discards the session's edits.</p>
-<p>Click <em>Save repaired image</em> to write a separate linear XISF with the excluded pixels set to zero. The saved path appears in Messages, and Blink opens in <em>Trail mask / original</em> mode. Each confirmed copy and its repair record live under <span class="pidoc_code">SQR-trail-masks</span> in the WBPP output folder. The registered source and its measurements are preserved. Reopen the brush to revise a saved repair. Delete all bands and confirm <em>Remove saved repair</em> to restore use of the original.</p>
+<p>Click <em>Save repaired image</em> to write a separate linear XISF with the excluded pixels set to zero. The saved path appears in Messages, and Blink opens in <em>Trail mask / original</em> mode. Each confirmed copy and its repair record live under <span class="pidoc_code">SQR-trail-masks</span> in the WBPP output folder. The registered source and its measurements are preserved. Reopen the brush to revise a saved repair. If you have already saved a raw copy or overwritten the original, use <em>Undo moved originals</em> to reverse that export first. The brush then becomes available again. Delete all bands and confirm <em>Remove saved repair</em> to restore use of the original.</p>
 <p>After importing WBPP, click <em>Integrate retained lights</em> (∑) to create a master for the selected filter and exposure group. Check the input count and destination, then confirm. The script keeps enabled lights in their saved WBPP order. Disabled WBPP entries, rejected lights and moved originals stay excluded. To add retained registered lights absent from the saved integration, select the additional-input checkbox. Hover over it to see their paths. The full registered frames are integrated, including retained rows hidden by a table filter. Trail masking is also available when scanning folders manually.</p>
 <p>The final ImageIntegration step recorded in the matching WBPP master or the latest run process container in logs/ supplies the combination, normalization, weights, input order and rejection parameters. Keep the local-normalization data and weights file available if used by WBPP. When the original reference is excluded, the first remaining input in WBPP order becomes the reference. At each masked position, the other retained exposures supply the pixel. A position masked in every exposure has no data. Zero-valued registration borders are excluded. WBPP rejection maps are embedded in the output. The script disables drizzle data generation to preserve the existing WBPP files.</p>
 <p>Select at least three eligible lights in total. Two retained WBPP lights and one approved, measured recovery are enough. If you clear the recovered-input checkbox, at least three other lights must remain selected. Measure any pending recoveries or exclude them before creating the master. Any border exclusions on recovered lights still apply when trail masks are off. The new master records their filenames and masked percentages.</p>
@@ -1336,8 +1336,8 @@
 </ul>
 
 <p>Copy and Overwrite use StarAlignment to map the saved trail bands onto the raw sensor. Only the masked samples are set to zero. The registered repair stays available for integration. If the original or alignment cannot be verified, choose <em>Leave unchanged</em> to proceed with the other moves.</p>
-<p>For recovered lights, when no obstruction was detected, the script returns an exact copy of the raw file. Gaps caused by registration do not change the sensor pixels.</p>
-<p>For a detected obstruction, the script maps the approved mask back to the sensor and extends masked edges to the frame boundary. It checks the protected center and the 30% limit again. A masked return requires a verified alignment without distortion correction or overscan processing. To omit a light from the move plan, mark its recovered row Reject. You can clear the mark after the move to include the registered copy in integration.</p>
+<p>If no obstruction was detected, the script returns an exact copy of the raw light. Registration gaps remain excluded from measurements and integration. They never mask raw sensor pixels, even when another edge has an obstruction.</p>
+<p>For a detected obstruction, the script maps only the obstruction back to the sensor and extends masked edges to the frame boundary. It checks the protected center and the 30% limit again. A masked return requires a verified alignment without distortion correction or overscan processing. To omit a light from the move plan, mark its recovered row Reject. You can clear the mark after the move to include the registered copy in integration.</p>
 <p>The script verifies the returned copy before moving the untouched exposure to a backup folder. A masked return carries the <span class="pidoc_code">SQRMASK</span> keyword. For both obstruction and trail masks, SQR writes whole-number FITS <span class="pidoc_code">GAIN</span> settings as integers so WBPP groups the repaired light with the original lights. Fractional gains are never rounded. A new WBPP run can change zero values during calibration or alignment. To exclude masked pixels directly, use <em>Integrate retained lights</em> with recovered lights enabled in the current review. Returning raw files does not edit a saved WBPP list.</p>
 <p>The script checks the complete plan before moving files. It verifies the original associations and file fingerprints, preserves each original's relative directory structure, and refuses occupied destinations except for the original paths explicitly chosen for trail replacement. The calibrated images, registered images, masters, and calibration originals are not moved.</p>
 <p>A move journal named SQR-moves followed by a timestamp and a .json extension is saved in the rejection destination. Keep it with the moved files so that you can undo the move later.</p>
@@ -1441,7 +1441,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-13 17:08:22 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-13 21:55:40 UTC</p>
 </div>
 <br/>
 <br/>

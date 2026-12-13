@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.88.1 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.88.4 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.88.1';
+const SQR_VERSION='0.88.4';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2392,9 +2392,27 @@ function sqrReadTrailState(wbpp,row){
    return {trailBands,trailCopy:sqrDir(path)+'/'+saved.folder+'/'+sqrBase(row.registered.path)+'.xisf',trailCopyFingerprint:saved.copyFingerprint};
 }
 function sqrLoadTrailBands(wbpp,row){return sqrReadTrailState(wbpp,row).trailBands;}
+// Once exported, the saved bands must still describe the masked raw light.
+// Undo restores the original (or sets the copy aside) and releases the brush.
+const SQR_TRAIL_UNDO='Use Undo moved originals to reverse the trail export before editing or removing this mask.';
+function sqrTrailExported(row){
+   return !!(row?.trailReturned||row?.original?.keywords?.SQRTRAW);
+}
+// A rescan with another rejection folder may not have the original journal.
+// Recognize a sibling copy by its own SQR metadata, never by its name alone.
+function sqrExistingTrailCopy(row){
+   if(!row.original?.path||!row.trailBands?.length)return '';
+   const path=sqrTrailTarget(row.original.path,'trail-copy');
+   if(!File.exists(path))return '';
+   const copy=sqrMetadata(path);
+   return copy.keywords.SQRTRAW==='COPY'&&copy.keywords.SQRMASK==='T'&&sqrCompatible(copy,row.original)?path:'';
+}
 function sqrSaveTrailBands(wbpp,row,bands){
    let path=sqrTrailPlanPath(wbpp,row),dir=sqrDir(path),m=row.registered;
    function checkCurrent(){
+      if(sqrTrailExported(row)||sqrExistingTrailCopy(row))throw Error(SQR_TRAIL_UNDO);
+      if(row.trailBands?.length&&row.original?.fingerprint&&sqrFingerprint(row.original.path)!==row.original.fingerprint)
+         throw Error('The original light changed. Refresh the file list before editing.');
       let previous=sqrReadTrailState(wbpp,row);
       if(sqrFingerprint(m.path)!==m.fingerprint||previous.trailCopy!==(row.trailCopy||'')||
          JSON.stringify(previous.trailBands)!==JSON.stringify(row.trailBands||[]))
@@ -2530,10 +2548,12 @@ function sqrRecoveryMasterPath(kind,source,template,hints,runDirs,locate){
    function compatible(path,inferred){
       const m=sqrMetadata(path,true),type=m.type.toLowerCase().replace(/[^a-z]/g,'');
       if(m.width!==template.width||m.height!==template.height||m.channels!==1||
-         ['camera','gain','binX','binY'].some(k=>m[k]&&template[k]&&m[k]!==template[k])||
+         (m.camera&&template.camera&&m.camera!==template.camera)||
+         ['gain','binX','binY'].some(k=>m[k]&&template[k]&&!sqrSameNumericSetting(m[k],template[k]))||
          (kind==='Flat'&&m.filter&&m.filter!==template.filter))return false;
       if(type&&/bias|dark|flat|light/.test(type)&&!type.includes(kind.toLowerCase()))return false;
-      if(['OFFSET','SET-TEMP','READMODE'].some(k=>m.keywords[k]&&template.keywords[k]&&m.keywords[k]!==template.keywords[k]))return false;
+      if(['OFFSET','SET-TEMP','READMODE'].some(k=>m.keywords[k]&&template.keywords[k]&&
+         !sqrSameNumericSetting(m.keywords[k],template.keywords[k])))return false;
       // A directory hint alone is weaker than an actual saved master link.
       if(inferred&&(type!=='master'+kind.toLowerCase()||!m.camera||
          (kind==='Flat'&&m.filter!==template.filter)||
@@ -2719,8 +2739,9 @@ function sqrRecoveryCandidate(o,setup,path){
    const m=sqrMetadata(path),t=setup.template;
    if(!sqrIsLight(m)||m.channels!==1||m.keywords.BAYERPAT||(!m.date&&sqrRecoveryStart(m)===null)||!m.camera||!m.filter||!m.exposure||
       !sqrCompatible({...t,date:''},m)||m.width!==t.width||m.height!==t.height||
-      ['filter','gain','camera','binX','binY','object'].some(k=>m[k]!==t[k])||
-      ['OFFSET','SET-TEMP','READMODE','TELESCOP'].some(k=>m.keywords[k]!==t.keywords[k]))
+      ['filter','camera','object'].some(k=>m[k]!==t[k])||m.keywords.TELESCOP!==t.keywords.TELESCOP||
+      ['gain','binX','binY'].some(k=>!sqrSameNumericSetting(m[k],t[k]))||
+      ['OFFSET','SET-TEMP','READMODE'].some(k=>!sqrSameNumericSetting(m.keywords[k],t.keywords[k])))
       throw Error('This light does not match the selected calibration group.');
    // Plate-solved focal lengths can vary slightly even within the same run.
    const focal=Number(t.keywords.FOCALLEN),other=Number(m.keywords.FOCALLEN);
@@ -2822,7 +2843,7 @@ function sqrObstructionMask(frame,master){
       let halo=Math.max(0,r.v[6]-sqrMedian(sky));
       r.z/=Math.hypot(1,.12*contrast*halo);
    }
-   let detected=false,interior=false;
+   let detected=false;
    for(let r of samples){
       if(r.seen||Math.abs(r.z)<5)continue;
       const sign=Math.sign(r.z),blob=[r];r.seen=true;
@@ -2831,26 +2852,32 @@ function sqrObstructionMask(frame,master){
       });
       if(blob.filter(t=>Math.abs(t.z)>=5).length<4)continue;
       detected=true;
-      for(let t of blob)neighbors(t,2,q=>q.mask=true);
+      for(let t of blob)neighbors(t,2,q=>{if(!q.missing)q.obstruction=true;});
    }
+   // Missing samples are exclusions only on the registered grid, even where
+   // they overlap the padding around a detected obstruction.
+   for(let r of tiles)r.mask=r.missing||r.obstruction;
    // Every connected exclusion must reach the image boundary.
-   for(let r of tiles)if(r.missing)r.mask=true;
    let queue=tiles.filter(t=>t.mask&&(!t.i||!t.j||t.i===nx-1||t.j===ny-1));
    for(let t of queue)t.edge=true;
    for(let k=0;k<queue.length;++k)neighbors(queue[k],1,t=>{
       if(t.mask&&!t.edge){t.edge=true;queue.push(t);}
    });
-   let rects=[];
-   for(let j=0;j<ny;++j)for(let i=0;i<nx;){
-      let first=i;
-      while(i<nx&&tiles[j*nx+i].mask){if(!tiles[j*nx+i].edge)interior=true;++i;}
-      if(i>first)rects.push([X(first),Y(j),X(i),Y(j+1)]);else ++i;
+   function rectangles(key){
+      const rects=[];
+      for(let j=0;j<ny;++j)for(let i=0;i<nx;){
+         const first=i;
+         while(i<nx&&tiles[j*nx+i][key])++i;
+         if(i>first)rects.push([X(first),Y(j),X(i),Y(j+1)]);else ++i;
+      }
+      return rects;
    }
    // A good alignment can have no obstruction. Missing registration coverage
    // still counts toward the limits, but is not a defect on the raw sensor.
-   const result=sqrObstructionLimits(rects,w,h);
+   const result=sqrObstructionLimits(rectangles('mask'),w,h);
+   result.obstructionRects=rectangles('obstruction');
    result.detected=detected;
-   if(!result.reason&&interior)result.reason='An exclusion is detached from the border.';
+   if(!result.reason&&tiles.some(t=>t.mask&&!t.edge))result.reason='An exclusion is detached from the border.';
    return result;
 }
 // StarAlignment's homography maps reference pixels to the calibrated sensor.
@@ -2913,8 +2940,13 @@ function sqrSensorMask(row,trail=false){
       // bands. Store just the excluded samples in this one-channel grid.
       sqrApplyTrailBands({width:W,height:H,numberOfNominalChannels:1,
          setSamples(_,r){for(let y=r.y0;y<r.y1;++y)grid.fill(1,y*W+r.x0,y*W+r.x1);}},row.trailBands);
-   }else for(const [x0,y0,x1,y1] of row.borderMask.rects)
-      for(let y=y0;y<y1;++y)grid.fill(1,y*W+x0,y*W+x1);
+   }else{
+      // Never project the combined registered mask, even as a fallback.
+      const rects=row.borderMask.obstructionRects;
+      if(!rects)throw Error('Missing sensor obstruction mask. Prepare this light again.');
+      for(const [x0,y0,x1,y1] of rects)
+         for(let y=y0;y<y1;++y)grid.fill(1,y*W+x0,y*W+x1);
+   }
    for(let y=0;y<h;++y){
       const u=B*y+C,v=E*y+F,t=J*y+K;
       let start=-1;
@@ -3564,7 +3596,13 @@ function sqrScan(o,notify,previous=null){
             row.trailReturned=returned.target;row.moveJournal=returned.journal;
          }
       }
-      try{if(hasTrailMasks)Object.assign(row,sqrReadTrailState(wbpp,row));}catch(e){row.trailError=String(e);warnings.push(row.trailError);}
+      try{
+         if(hasTrailMasks)Object.assign(row,sqrReadTrailState(wbpp,row));
+         if(row.trailBands?.length&&!sqrTrailExported(row)){
+            const copy=sqrExistingTrailCopy(row);
+            if(copy)row.trailReturned=copy;
+         }
+      }catch(e){row.trailError=String(e);warnings.push(row.trailError);}
       g.rows.push(row);
    }
    if(!groups.length)throw new Error('No registered light images found. Supported formats: XISF and FITS.');
@@ -4683,7 +4721,7 @@ function sqrReference(group,choice,row=null){
  * Returned entries retain row references for updating the in-memory review. */
 function sqrPendingReturn(r){return !!r.recovery&&r.approved&&!r.reject&&!r.moved&&!r.returnedTo;}
 function sqrPendingTrail(r){
-   return sqrRetainedRegistered(r)&&!r.recovery&&!!r.trailBands?.length&&!r.trailReturned&&!r.original?.keywords?.SQRTRAW;
+   return sqrRetainedRegistered(r)&&!r.recovery&&!!r.trailBands?.length&&!sqrTrailExported(r);
 }
 function sqrTrailMove(p){return p.kind==='trail-copy'||p.kind==='trail-overwrite';}
 function sqrTrailTarget(source,kind){
@@ -7901,7 +7939,7 @@ class SQRDialog extends Dialog {
       this.reset=sqrTool(this,':/process-interface/reset.png','Reset evaluation and display settings. Folder paths are retained.',()=>this.resetSettings());
       this.moveButton=sqrTool(this,':/icons/file-copy.png','Move rejected originals',()=>this.moveRejected());
       this.preferredTrailWidth=o.trailWidth;
-      this.trailButton=sqrTool(this,':/icons/brush.png','Remove trails. Select a retained registered subframe with a measured Trails count of at least one.',()=>this.editRegisteredTrail());
+      this.trailButton=sqrTool(this,':/icons/brush.png','Remove trails',()=>this.editRegisteredTrail());
       this.table.onNodeSelectionUpdated=()=>{if(!this.populating)this.updateSelectionActions();};
       this.masterButton=sqrTool(this,':/icons/documents-add.png','Integrate retained lights',()=>this.createReviewedMaster());
       const integrationIcon=CoreApplication.rscDirPath+'/icons/module/ImageIntegration/ImageIntegration.svg';
@@ -8886,6 +8924,8 @@ class SQRDialog extends Dialog {
    }
    updateSelectionActions(){
       this.trailButton.enabled=this.canEditRegisteredTrail();
+      this.trailButton.toolTip=sqrTrailExported(this.current)?SQR_TRAIL_UNDO:
+         'Remove trails. Select a retained registered subframe with a measured Trails count of at least one.';
       const cutoff=this.selectedScoreCutoff(),count=cutoff?sqrLowerScoreTargets(this.group(),cutoff).length:0;
       this.rejectLowerButton.enabled=count>0;
       this.rejectLowerButton.toolTip='Reject lower scores. '+(count?'Mark '+count+' lower-scoring subframe'+(count===1?'':'s')+' in this group, including rows hidden by the REVIEW filter. The comparison uses the full-precision Score.':
@@ -8961,7 +9001,7 @@ class SQRDialog extends Dialog {
    canEditRegisteredTrail(){
       const row=this.current,count=row?.metrics?.[0]?.trails;
       return !!this.session&&!this.running&&!this.scanRequired&&sqrRetainedRegistered(row)&&!row.recovery&&
-         Number.isInteger(count)&&count>0&&!!this.reviewNodes?.get(row)?.selected;
+         !sqrTrailExported(row)&&Number.isInteger(count)&&count>0&&!!this.reviewNodes?.get(row)?.selected;
    }
    editRegisteredTrail(){
       if(!this.canEditRegisteredTrail())return;
