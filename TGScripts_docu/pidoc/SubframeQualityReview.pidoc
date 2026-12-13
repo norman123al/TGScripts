@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.4.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.7.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -109,7 +109,7 @@ With \e{Automatic extent}, thin tracks follow the fitted line to both image edge
 
 \e{Undo} reverses the last edit, including a whole automatic removal. To drop one band, select it in the trail list, then choose its \e{Remove Trail} entry in the same list. To trace a missed streak, select \e{Draw manually} and drag between its endpoints. Auto width also estimates the width of a hand-drawn band. Cancel discards the session's edits.
 
-Click \e{Save repaired image} to write a separate linear XISF with the excluded pixels set to zero. The saved path appears in Messages, and Blink opens in \e{Trail mask / original} mode. Each confirmed copy and its repair record live under \c{SQR-trail-masks} in the WBPP output folder. The registered source and its measurements are preserved. Reopen the brush to revise a saved repair. If you have already saved a raw copy or overwritten the original, use \e{Undo moved originals} to reverse that export first. The brush then becomes available again. Delete all bands and confirm \e{Remove saved repair} to restore use of the original.
+Click \e{Save repaired image} to write a separate linear XISF with the excluded pixels set to zero. The saved path appears in Messages, and Blink opens in \e{Trail mask / original} mode. Each confirmed copy and its repair record live under \c{SQR-trail-masks} in the WBPP output folder. The registered source and its measurements are preserved. Reopen the brush to revise a saved repair. After you export a raw copy or overwrite the original, use \e{Undo moved originals} before changing or removing that repair. The repair stays locked even if a rescan finds multiple possible originals. Delete all bands and confirm \e{Remove saved repair} to restore use of the original.
 
 After importing WBPP, click \e{Integrate retained lights} (∑) to create a master for the selected filter and exposure group. Check the input count and destination, then confirm. The script keeps enabled lights in their saved WBPP order. Disabled WBPP entries, rejected lights and moved originals stay excluded. To add retained registered lights absent from the saved integration, select the additional-input checkbox. Hover over it to see their paths. The full registered frames are integrated, including retained rows hidden by a table filter. Trail masking is also available when scanning folders manually.
 
@@ -787,9 +787,11 @@ If there are retained trail repairs, choose one of the following options.
    {\e{Overwrite} backs up the untouched original for Undo and puts the masked light at the original path. Check the paths on the confirmation screen before accepting.}
 }
 
+If you use a previously masked raw light in a new WBPP run, you can edit the new registered image with the brush and integrate it. The script skips that raw light during trail export to avoid applying a second mask to it.
+
 Copy and Overwrite use StarAlignment to map the saved trail bands onto the raw sensor. Only the masked samples are set to zero. The registered repair stays available for integration. If the original or alignment cannot be verified, choose \e{Leave unchanged} to proceed with the other moves.
 
-If no obstruction was detected, the script returns an exact copy of the raw light. Registration gaps remain excluded from measurements and integration. They never mask raw sensor pixels, even when another edge has an obstruction.
+If no obstruction was detected, the script returns an exact copy of the raw light. Registration gaps remain excluded from measurements and integration. A registration gap alone leaves the raw pixels intact. Where a gap meets an obstruction, the mask still covers the obstructed pixels up to the sensor edge.
 
 For a detected obstruction, the script maps only the obstruction back to the sensor and extends masked edges to the frame boundary. It checks the protected center and the 30\% limit again. A masked return requires a verified alignment without distortion correction or overscan processing. To omit a light from the move plan, mark its recovered row Reject. You can clear the mark after the move to include the registered copy in integration.
 

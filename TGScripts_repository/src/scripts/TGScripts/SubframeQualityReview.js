@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.88.4 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.88.7 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.88.4';
+const SQR_VERSION='0.88.7';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2396,21 +2396,28 @@ function sqrLoadTrailBands(wbpp,row){return sqrReadTrailState(wbpp,row).trailBan
 // Undo restores the original (or sets the copy aside) and releases the brush.
 const SQR_TRAIL_UNDO='Use Undo moved originals to reverse the trail export before editing or removing this mask.';
 function sqrTrailExported(row){
-   return !!(row?.trailReturned||row?.original?.keywords?.SQRTRAW);
+   return !!row?.trailReturned;
 }
-// A rescan with another rejection folder may not have the original journal.
-// Recognize a sibling copy by its own SQR metadata, never by its name alone.
-function sqrExistingTrailCopy(row){
-   if(!row.original?.path||!row.trailBands?.length)return '';
-   const path=sqrTrailTarget(row.original.path,'trail-copy');
+// Each saved revision has its own unique repair folder. If the journal
+// folder changes, only a raw export of this revision should lock the brush.
+// SQRTRAW alone can belong to the input of an entirely different WBPP run.
+function sqrTrailRepairId(row){
+   return row.trailCopy?sqrFileName(sqrDir(row.trailCopy)):'';
+}
+function sqrExistingTrailExport(row){
+   const id=sqrTrailRepairId(row),raw=row.original;
+   if(!id||!raw?.path)return '';
+   if(raw.keywords.SQRTRAW)
+      return raw.keywords.SQRTRAW==='REPLACE'&&raw.keywords.SQRTRID===id&&raw.keywords.SQRMASK==='T'?raw.path:'';
+   const path=sqrTrailTarget(raw.path,'trail-copy');
    if(!File.exists(path))return '';
    const copy=sqrMetadata(path);
-   return copy.keywords.SQRTRAW==='COPY'&&copy.keywords.SQRMASK==='T'&&sqrCompatible(copy,row.original)?path:'';
+   return copy.keywords.SQRTRAW==='COPY'&&copy.keywords.SQRTRID===id&&copy.keywords.SQRMASK==='T'&&sqrCompatible(copy,raw)?path:'';
 }
 function sqrSaveTrailBands(wbpp,row,bands){
    let path=sqrTrailPlanPath(wbpp,row),dir=sqrDir(path),m=row.registered;
    function checkCurrent(){
-      if(sqrTrailExported(row)||sqrExistingTrailCopy(row))throw Error(SQR_TRAIL_UNDO);
+      if(sqrTrailExported(row)||sqrExistingTrailExport(row))throw Error(SQR_TRAIL_UNDO);
       if(row.trailBands?.length&&row.original?.fingerprint&&sqrFingerprint(row.original.path)!==row.original.fingerprint)
          throw Error('The original light changed. Refresh the file list before editing.');
       let previous=sqrReadTrailState(wbpp,row);
@@ -2852,11 +2859,28 @@ function sqrObstructionMask(frame,master){
       });
       if(blob.filter(t=>Math.abs(t.z)>=5).length<4)continue;
       detected=true;
-      for(let t of blob)neighbors(t,2,q=>{if(!q.missing)q.obstruction=true;});
+      for(let t of blob)neighbors(t,2,q=>{q.padded=true;});
    }
-   // Missing samples are exclusions only on the registered grid, even where
-   // they overlap the padding around a detected obstruction.
-   for(let r of tiles)r.mask=r.missing||r.obstruction;
+   // The registered mask excludes whole low-coverage tiles. Where the
+   // obstruction padding crosses a gap, project only the covered runs of
+   // that tile. A gap on its own must never mask the raw sensor.
+   const partial=[];
+   for(let r of tiles){
+      r.mask=r.missing||r.padded;
+      if(!r.padded)continue;
+      if(!r.missing){r.obstruction=true;continue;}
+      const x0=X(r.i),x1=X(r.i+1),y0=Y(r.j),y1=Y(r.j+1);
+      const pixels=new Float32Array((x1-x0)*(y1-y0));
+      frame.getSamples(pixels,new Rect(x0,y0,x1,y1),0);
+      for(let y=y0,k=0;y<y1;++y){
+         let start=-1;
+         for(let x=x0;x<x1;++x,++k){
+            if(pixels[k]>0&&Number.isFinite(pixels[k])){if(start<0)start=x;}
+            else if(start>=0){partial.push([start,y,x,y+1]);start=-1;}
+         }
+         if(start>=0)partial.push([start,y,x1,y+1]);
+      }
+   }
    // Every connected exclusion must reach the image boundary.
    let queue=tiles.filter(t=>t.mask&&(!t.i||!t.j||t.i===nx-1||t.j===ny-1));
    for(let t of queue)t.edge=true;
@@ -2875,7 +2899,7 @@ function sqrObstructionMask(frame,master){
    // A good alignment can have no obstruction. Missing registration coverage
    // still counts toward the limits, but is not a defect on the raw sensor.
    const result=sqrObstructionLimits(rectangles('mask'),w,h);
-   result.obstructionRects=rectangles('obstruction');
+   result.obstructionRects=rectangles('obstruction').concat(partial);
    result.detected=detected;
    if(!result.reason&&tiles.some(t=>t.mask&&!t.edge))result.reason='An exclusion is detached from the border.';
    return result;
@@ -3590,17 +3614,17 @@ function sqrScan(o,notify,previous=null){
          master:'',rows:[],roi:null,regions:null};groups.push(g);byGroup[key]=g;}
       const row={registered:m,original:found.raw,match:found.state,reject:!!move,moved:!!move,candidate:false,metrics:{}};
       if(move){row.movedTo=move.target;row.moveJournal=move.journal;}
-      else if(found.raw){
-         const returned=trailReturns.get(sqrKey(found.raw.path));
-         if(returned&&sqrKey(returned.registered)===sqrKey(m.path)){
-            row.trailReturned=returned.target;row.moveJournal=returned.journal;
+      else{
+         const returned=trailReturns.get(sqrKey(m.path));
+         if(returned){
+            row.trailReturned=returned.target;row.trailSource=returned.source;row.moveJournal=returned.journal;
          }
       }
       try{
          if(hasTrailMasks)Object.assign(row,sqrReadTrailState(wbpp,row));
          if(row.trailBands?.length&&!sqrTrailExported(row)){
-            const copy=sqrExistingTrailCopy(row);
-            if(copy)row.trailReturned=copy;
+            const exported=sqrExistingTrailExport(row);
+            if(exported)row.trailReturned=exported;
          }
       }catch(e){row.trailError=String(e);warnings.push(row.trailError);}
       g.rows.push(row);
@@ -4721,7 +4745,8 @@ function sqrReference(group,choice,row=null){
  * Returned entries retain row references for updating the in-memory review. */
 function sqrPendingReturn(r){return !!r.recovery&&r.approved&&!r.reject&&!r.moved&&!r.returnedTo;}
 function sqrPendingTrail(r){
-   return sqrRetainedRegistered(r)&&!r.recovery&&!!r.trailBands?.length&&!sqrTrailExported(r);
+   // A previous run's raw mask prevents a second raw export, not local edits.
+   return sqrRetainedRegistered(r)&&!r.recovery&&!!r.trailBands?.length&&!sqrTrailExported(r)&&!r.original?.keywords?.SQRTRAW;
 }
 function sqrTrailMove(p){return p.kind==='trail-copy'||p.kind==='trail-overwrite';}
 function sqrTrailTarget(source,kind){
@@ -4834,7 +4859,11 @@ function sqrWriteReturnedLight(p,path){
       if(sqrOccupied(path)||!out.create(path,'verbosity 0')||!out.setOptions(d))throw Error('Cannot create masked raw light: '+path);
       const keys=input.keywords.filter(k=>!['CHECKSUM','DATASUM','SQRMASK'].includes(k.name.toUpperCase()));
       keys.push(new FITSKeyword('SQRMASK','T','SQR mask applied to uncalibrated light'));
-      if(sqrTrailMove(p))keys.push(new FITSKeyword('SQRTRAW',p.kind==='trail-copy'?"'COPY'":"'REPLACE'",'SQR trail mask in sensor coordinates'));
+      if(sqrTrailMove(p)){
+         keys.push(new FITSKeyword('SQRTRAW',p.kind==='trail-copy'?"'COPY'":"'REPLACE'",'SQR trail mask in sensor coordinates'));
+         const id=sqrTrailRepairId(p.row);
+         if(id)keys.push(new FITSKeyword('SQRTRID',"'"+id+"'",'SQR registered repair identifier'));
+      }
       out.keywords=keys;
       if(input.format.canStoreImageProperties)for(const property of input.imageProperties){
          const id=Array.isArray(property)?property[0]:property.id;
@@ -4934,7 +4963,8 @@ function sqrReturnLight(p,entry,journalPath,journal){
       sqrWriteReturnedLight(p,staged);
       const trail=sqrTrailMove(p),overwrite=p.kind==='trail-overwrite';
       const result=trail?sqrMetadata(staged):null;
-      if(trail&&(result.keywords.SQRTRAW!==(overwrite?'REPLACE':'COPY')||sqrVerifyTrailSource(journal,p.row)!==p.repair))
+      if(trail&&(result.keywords.SQRTRAW!==(overwrite?'REPLACE':'COPY')||
+         (result.keywords.SQRTRID||'')!==sqrTrailRepairId(p.row)||sqrVerifyTrailSource(journal,p.row)!==p.repair))
          throw Error('Cannot verify the saved trail repair.');
       entry.destinationFingerprint=sqrFingerprint(staged);
       entry.status='moving';sqrWriteJSON(journalPath,journal);
@@ -5112,7 +5142,10 @@ function sqrScanMovedOriginals(o,registered,imported,warnings,notify,trailReturn
             if(entry.problem||entry.kind==='recovery')continue;
             const source=sqrKey(entry.source),reg=sqrKey(entry.registered||'');
             if(sqrTrailMove(entry)){
-               if(trailReturns&&!trailReturns.has(source))trailReturns.set(source,{registered:reg,target:entry.target,journal:path});
+               // An ambiguous raw match must not unlock an active registered
+               // repair. The journal's source is for Undo, never for matching.
+               if(trailReturns&&selected.has(reg)&&!trailReturns.has(reg))
+                  trailReturns.set(reg,{source:entry.source,target:entry.target,journal:path});
                continue;
             }
             if(sources&&!sources.has(source))continue;
@@ -5159,9 +5192,12 @@ function sqrRestorePlan(record,indices){
 function sqrRestoreIdentity(plan){return JSON.stringify(plan.map(p=>[p.source,p.target,p.fingerprint,p.destinationFingerprint||'',p.registered||'',p.kind,p.backup,p.backupOnly,p.unchangedRaw===true]));}
 function sqrMarkRestored(session,entry){
    if(sqrTrailMove(entry)){
-      for(const row of sqrDecisionRows(session))if(row.original&&sqrKey(row.original.path)===sqrKey(entry.source)){
-         if(entry.kind==='trail-overwrite')row.original={...entry.metadata,path:entry.source,fingerprint:sqrFingerprint(entry.source)};
-         delete row.trailReturned;delete row.moveJournal;
+      for(const row of sqrDecisionRows(session)){
+         if(entry.kind==='trail-overwrite'&&row.original&&sqrKey(row.original.path)===sqrKey(entry.source))
+            row.original={...entry.metadata,path:entry.source,fingerprint:sqrFingerprint(entry.source)};
+         if(row.trailReturned&&sqrKey(row.trailReturned)===sqrKey(entry.target)&&sqrKey(row.registered.path)===sqrKey(entry.registered)){
+            delete row.trailReturned;delete row.trailSource;delete row.moveJournal;
+         }
       }
       return;
    }
@@ -9105,7 +9141,8 @@ class SQRDialog extends Dialog {
       this.syncOptions();this.stopBlink();let abort=console.abortEnabled;
       try{
          let path=this.current?.moveJournal||this.session?.lastMoveJournal||this.lastMoveJournal||'';
-         let dialog=new SQRRestoreDialog(path&&File.exists(path)?path:'',this.current?.moved||this.current?.returnedTo||this.current?.trailReturned?this.current.original?.path||'':'',this.folders.destination.edit.text);
+         const source=this.current?.moved||this.current?.returnedTo||this.current?.trailReturned?this.current.trailSource||this.current.original?.path||'':'';
+         let dialog=new SQRRestoreDialog(path&&File.exists(path)?path:'',source,this.folders.destination.edit.text);
          if(!dialog.execute())return;
          this.busy(true);console.abortEnabled=true;
          if(dialog.plan.some(p=>p.kind==='recovery'))for(const c of this.recoveryPage.contexts.values())c.listed=false;
