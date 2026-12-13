@@ -20,7 +20,7 @@ Install through PixInsight's update system to receive the scripts and their bund
 3. Select **Resources → Updates → Check for Updates** and install the available TGScripts update. Restart PixInsight if prompted to complete installation.
 4. Open a script from **Script → TG Scripts**.
 
-To try a newly added script before the next updater release, download or clone this repository and use **Script → Execute Script File** to open its JavaScript file from `TGScripts_repository/src/scripts/TGScripts/`.
+To run a script manually, download or clone this repository. Keep the script with its bundled helpers and the `lib` folder. In PixInsight, choose **Script → Execute Script File** and open the script from `TGScripts_repository/src/scripts/TGScripts/`.
 
 <details>
 <summary>Show installation screenshots</summary>
@@ -41,7 +41,7 @@ To try a newly added script before the next updater release, download or clone t
 - **LRGB Deconvolution Match:** requires an installed, licensed **BlurXTerminator** with its AI model.
 - **BBStarReduction:** [StarXTerminator](https://www.rc-astro.com/resources/StarXTerminator/) for automatic star removal, or an existing matching starless image.
 
-The packaged updater release may lag behind the repository source. For manual execution, keep each script with its bundled helpers and the `lib` folder. The updater package requires PixInsight 1.9.6 build 1723 or later.
+The updater package requires PixInsight 1.9.6 build 1723 or later.
 
 ### Renamed scripts
 
@@ -73,7 +73,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | Protect or remove diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.84.3 | Ranks WBPP lights, tests rejection limits, recovers lights with edge obstructions, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;12 |
+| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.88.1 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;13 |
 | Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
 Versions follow the declarations in the repository source.
@@ -356,15 +356,15 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Subframe Quality Review
 
-**Version:** 0.84.3 · **Last update:** 2026-12-12
+**Version:** 0.88.1 · **Last update:** 2026-12-13
 
 Review a completed WeightedBatchPreprocessing (WBPP) run and compare how different frame selections affect the master. The **WBPP report** explains exclusions, including lights rejected before registration.
 
-- **Recover rejected lights.** After WBPP import, blink rejected monochrome lights before measurement. Inspect the proposed border mask on each aligned copy and approve or undo its recovery. Duplicate checks help prevent counting an exposure twice.
+- **Recover rejected lights.** Blink against the best retained subframe and add the prepared light to Review with or without a border mask. **Move rejected originals** returns a raw copy unchanged if no obstruction was detected, or with the approved mask set to zero. Undo restores the untouched exposure.
 - **Rank subframes.** Compare four rankings (R1–R4) and explore correlations in sharpness, star shape, guiding and sky quality. Track sky brightness and transparency. Use site coordinates from image headers or saved profiles to estimate cloud extinction.
-- **Inspect the field and corners.** Blink frames or 2 × 2 corner mosaics against the master or the best retained frame for the active ranking. Adaptive corner measurements, preview gradient removal and trail flags help reveal defects.
+- **Inspect the field and corners.** Blink subframes, rejected originals and reviewed masters at a steady zoom. Rotate regions or compare 2 × 2 corner mosaics against the WBPP master or best retained subframe. Adaptive corner measurements and trail flags help reveal defects. Gradient removal and brightness alignment affect only the previews.
 - **Test rejection limits.** Compare trial stacks to find how many frames meet your SNR and minimum count limits. Measure SNR across the field or in a region drawn on the master. Move or restore rejected originals. Recovered frames stay out of rankings and rejection recommendations.
-- **Compare masters.** Mask trails automatically or by hand on separate copies. After WBPP import, integrate retained lights and approved recoveries with the saved ImageIntegration settings. Blink each version against the original and compare object SNR across versions.
+- **Compare masters.** Mask trails automatically or by hand. For retained repairs, leave raw lights untouched, save masked copies or replace originals with backups for Undo. After WBPP import, integrate retained lights and approved recoveries with the saved ImageIntegration settings. Blink each version against the original and compare object SNR across versions.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/SubframeQualityReview.js) · [User guide](TGScripts_repository/doc/scripts/SubframeQualityReview/SubframeQualityReview.html)
 
