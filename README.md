@@ -73,7 +73,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | Protect or remove diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.88.7 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;13 |
+| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.88.9 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;13 |
 | Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
 Versions follow the declarations in the repository source.
@@ -356,7 +356,7 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Subframe Quality Review
 
-**Version:** 0.88.7 · **Last update:** 2026-12-13
+**Version:** 0.88.9 · **Last update:** 2026-12-13
 
 Review a completed WeightedBatchPreprocessing (WBPP) run and compare how different frame selections affect the master. The **WBPP report** explains exclusions, including lights rejected before registration.
 
