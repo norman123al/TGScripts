@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1723:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="cc9d5d7a0ebf0f7eb53c6f885879eef44fb45cd0" type="script" releaseDate="20261212225123">
+      <package fileName="TGScripts_repository.tar.gz" sha1="b896567be4549db2f8f2249bde37999cdfbf238d" type="script" releaseDate="20261213224946">
          <title>
-            TGScripts - SubframeQualityReview 0.84.3 and Astro Bucket List 0.57.2
+            TGScripts - SubframeQualityReview 0.88.10
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview lets you blink rejected lights before recovery, undo preparation and integrate approved, measured copies. It detects duplicate exposures across FITS and XISF files. Astro Bucket List adds plate solving and interactive image review, Gaia DR4 finder charts with editable labels, and observing plans that account for meridian flips. PDF export now supports full font embedding.
+               SubframeQualityReview adds WBPP 3.3 support, measures recovered lights when you add them to Review and estimates their scores. Blink previews now share zoom, region and gradient controls. Recovered lights preserve valid edge pixels, and repaired FITS files retain integer gain values for WBPP grouping. Undoing a rejection keeps the trail mask locked until you set the exported copy aside.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-12T22:53:24.675Z" encoding="Base64">sQwhcGgh0QwQZKFRDVK3BVIfuYt9AznJU6szRbpEz7fp3VBi+pQhvs+WEXwCdqBOTQSa3ZuPI+gD6QdQHGyRDA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-13T22:53:02.333Z" encoding="Base64">NHzDRQ8K495ED2BJPnxvD9nliMSyEd5YlpPAjzPX84SHg7RjzvCiOuyPHX715KIJgkXQNYzgDo5IP1KGFYUOCw==</Signature>

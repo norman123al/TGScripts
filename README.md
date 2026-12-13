@@ -20,7 +20,7 @@ Install through PixInsight's update system to receive the scripts and their bund
 3. Select **Resources → Updates → Check for Updates** and install the available TGScripts update. Restart PixInsight if prompted to complete installation.
 4. Open a script from **Script → TG Scripts**.
 
-To try a newly added script before the next updater release, download or clone this repository and use **Script → Execute Script File** to open its JavaScript file from `TGScripts_repository/src/scripts/TGScripts/`.
+To run a script manually, download or clone this repository. Keep the script with its bundled helpers and the `lib` folder. In PixInsight, choose **Script → Execute Script File** and open the script from `TGScripts_repository/src/scripts/TGScripts/`.
 
 <details>
 <summary>Show installation screenshots</summary>
@@ -41,78 +41,46 @@ To try a newly added script before the next updater release, download or clone t
 - **LRGB Deconvolution Match:** requires an installed, licensed **BlurXTerminator** with its AI model.
 - **BBStarReduction:** [StarXTerminator](https://www.rc-astro.com/resources/StarXTerminator/) for automatic star removal, or an existing matching starless image.
 
-The packaged updater release may lag behind the repository source. For manual execution, keep each script with its bundled helpers and the `lib` folder. The updater package requires PixInsight 1.9.6 build 1723 or later.
+The updater package requires PixInsight 1.9.6 build 1723 or later.
 
 ### Renamed scripts
 
-| Previous name | Current menu name |
+| Current menu name | Previous name |
 | --- | --- |
-| AberrationInspectorTG | TG Field Mosaic |
-| AberrationSpotterTG | TG Corner Mosaic |
-| ColorMaskTG | TG Hue Range Mask |
-| DarkStructureEnhanceTG | TG Dust Contrast |
-| DeconvolutionPreviewTG | TG PSF Comparison |
+| TG Corner Mosaic | AberrationSpotterTG |
+| TG Dust Contrast | DarkStructureEnhanceTG |
+| TG Field Mosaic | AberrationInspectorTG |
+| TG Hue Range Mask | ColorMaskTG |
+| TG PSF Comparison | DeconvolutionPreviewTG |
 
 Recreate saved process icons that reference an old script filename from the corresponding renamed script. Some screenshots show the previous script names.
 
 ## Script overview
 
-| Task | Script | Version | What it does | Last&nbsp;update |
+| Script | Task | Version | What it does | Last&nbsp;update |
 | --- | --- | --- | --- | --- |
-| Inspect image quality | [TG Field Mosaic](#tg-field-mosaic) | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
-| Compare corners | [TG Corner Mosaic](#tg-corner-mosaic) | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
-| Plan imaging targets | [Astro Bucket List](#astro-bucket-list) | 0.57.2 | Organizes Stellarium lists, matches targets to images, and plans filter sequences around visibility, twilight and meridian flips. | 2026&#8209;12&#8209;12 |
-| Reduce stars | [BBStarReduction](#bbstarreduction) | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
-| Select colors | [TG Hue Range Mask](#tg-hue-range-mask) | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | 2026&#8209;11&#8209;10 |
-| Isolate emission | [CSTG](#cstg) | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
-| Enhance dark detail | [TG Dust Contrast](#tg-dust-contrast) | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
-| Tune deconvolution | [TG PSF Comparison](#tg-psf-comparison) | 2.4.0 | Compares synthetic PSF settings on a preview and applies deconvolution to the full image. | 2026&#8209;11&#8209;10 |
-| Combine narrowband and RGB | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
-| Blend linear masters | [Linear Master Blend](#linear-master-blend) | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | 2026&#8209;10&#8209;19 |
-| Support deconvolution | [LocalSupportMask](#localsupportmask) | 2.2.0 | Generates a local support mask for deconvolution deringing. | 2026&#8209;10&#8209;30 |
-| Match L and RGB sharpness | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
-| Match intensity scales | [ROI Linear Fit](#roi-linear-fit) | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
-| Protect or remove diffraction spikes | [Star Spike Protection Mask](#star-spike-protection-mask) | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| Review WBPP subframes | [Subframe Quality Review](#subframe-quality-review) | 0.84.3 | Ranks WBPP lights, tests rejection limits, recovers lights with edge obstructions, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;12 |
-| Develop scripts | [TGScriptSkeleton](#tgscriptskeleton) | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
+| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 0.57.2 | Organizes Stellarium lists, matches targets to images, and plans filter sequences around visibility, twilight and meridian flips. | 2026&#8209;12&#8209;12 |
+| [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
+| [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
+| [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
+| [Linear Master Blend](#linear-master-blend) | Blend linear masters | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | 2026&#8209;10&#8209;19 |
+| [LocalSupportMask](#localsupportmask) | Support deconvolution | 2.2.0 | Generates a local support mask for deconvolution deringing. | 2026&#8209;10&#8209;30 |
+| [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
+| [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
+| [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
+| [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 0.88.10 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;13 |
+| [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
+| [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
+| [TG Field Mosaic](#tg-field-mosaic) | Inspect image quality | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
+| [TG Hue Range Mask](#tg-hue-range-mask) | Select colors | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | 2026&#8209;11&#8209;10 |
+| [TG PSF Comparison](#tg-psf-comparison) | Tune deconvolution | 2.4.0 | Compares synthetic PSF settings on a preview and applies deconvolution to the full image. | 2026&#8209;11&#8209;10 |
+| [TGScriptSkeleton](#tgscriptskeleton) | Develop scripts | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
 
-Versions follow the declarations in the repository source.
-
-Dates use **YYYY-MM-DD** and reflect the latest Git commit touching each script’s main JavaScript file; documentation and shared-library changes are excluded.
+Select a script name to jump to its gallery entry. Versions come from the script source. The date shows the last commit to the main JavaScript file.
 
 ## Script gallery
 
-Short descriptions below cover each script’s purpose and main features; follow the guide links for usage and parameter details. Expand an entry to view its interface. Some screenshots show earlier releases; the Astro Bucket List gallery shows version **0.47.0**.
-
-### TG Field Mosaic
-
-**Version:** 2.3.0 · **Last update:** 2026-11-10
-
-Builds a **grid of image crops** to compare star shapes across the field and reveal optical aberrations. Offers adjustable panel size, spacing, and background brightness.
-
-[Source](TGScripts_repository/src/scripts/TGScripts/TGFieldMosaic.js) · [Guide](TGScripts_repository/doc/scripts/TGFieldMosaic/TGFieldMosaic.html)
-
-<details>
-<summary>View TG Field Mosaic interface</summary>
-
-![TGFieldMosaic 2.2.0 dialog with image selection, mosaic layout, appearance, and output dimensions](TGScripts_repository/doc/scripts/TGFieldMosaic/images/TGFieldMosaic_main_screen.jpg)
-
-</details>
-
-### TG Corner Mosaic
-
-**Version:** 2.3.0 · **Last update:** 2026-11-10
-
-Combines the **four image corners and an optional center crop** into one inspection image. Adjustable crop sizes, spacing, and background brightness make field comparisons easier.
-
-[Source](TGScripts_repository/src/scripts/TGScripts/TGCornerMosaic.js) · [Guide](TGScripts_repository/doc/scripts/TGCornerMosaic/TGCornerMosaic.html)
-
-<details>
-<summary>View TG Corner Mosaic interface</summary>
-
-![TGCornerMosaic 2.2.0 dialog with image selection, corner and center panels, spacing, and output dimensions](TGScripts_repository/doc/scripts/TGCornerMosaic/images/TGCornerMosaic_main_screen.jpg)
-
-</details>
+Expand an example to see the interface, or open the guide for instructions. Some screenshots show earlier releases.
 
 ### Astro Bucket List
 
@@ -184,21 +152,6 @@ Reduces stars in **stretched images** using Bill Blanshan’s Transfer, Halo, an
 
 </details>
 
-### TG Hue Range Mask
-
-**Version:** 2.3.0 · **Last update:** 2026-11-10
-
-Creates **color-selective grayscale masks** from RGB images. Combines hue presets or custom ranges with intensity and saturation limits, adjustable weighting, strength, and smoothing.
-
-[Source](TGScripts_repository/src/scripts/TGScripts/TGHueRangeMask.js) · [Guide](TGScripts_repository/doc/scripts/TGHueRangeMask/TGHueRangeMask.html)
-
-<details>
-<summary>View TG Hue Range Mask interface</summary>
-
-![TGHueRangeMask 2.2.0 dialog with RGB selection, hue presets, intensity and saturation limits, and mask output controls](TGScripts_repository/doc/scripts/TGHueRangeMask/images/TGHueRangeMask_main_screen.jpg)
-
-</details>
-
 ### CSTG
 
 **Version:** 2.2.0 · **Last update:** 2026-10-30
@@ -211,36 +164,6 @@ Isolates **narrowband emission through continuum subtraction** using a matching 
 <summary>View CSTG interface</summary>
 
 ![CSTG 2.2.0 dialog with narrowband, broadband and mask inputs, continuum estimate, noise reduction, and diagnostic plot](TGScripts_repository/doc/scripts/CSTG/images/CSTG_main_screen.jpg)
-
-</details>
-
-### TG Dust Contrast
-
-**Version:** 2.5.0 · **Last update:** 2026-11-10
-
-Enhances **dust lanes and other dark structures in stretched images** using a generated mask. Provides adjustable strength and scale, comparison grids, and optional mask output.
-
-[Source](TGScripts_repository/src/scripts/TGScripts/TGDustContrast.js) · [Guide](TGScripts_repository/doc/scripts/TGDustContrast/TGDustContrast.html)
-
-<details>
-<summary>View TG Dust Contrast interface</summary>
-
-![TGDustContrast 2.4.0 dialog with stretched-image selection, structure mask, enhancement, comparison preview, and output controls](TGScripts_repository/doc/scripts/TGDustContrast/images/TGDustContrast_main_screen.jpg)
-
-</details>
-
-### TG PSF Comparison
-
-**Version:** 2.4.0 · **Last update:** 2026-11-10
-
-Helps tune **deconvolution for linear images** by comparing synthetic PSF settings in a preview grid. Includes deringing and local support-mask controls, then applies the chosen settings to the full image.
-
-[Source](TGScripts_repository/src/scripts/TGScripts/TGPSFComparison.js) · [Guide](TGScripts_repository/doc/scripts/TGPSFComparison/TGPSFComparison.html)
-
-<details>
-<summary>View TG PSF Comparison interface</summary>
-
-![TGPSFComparison 2.3.0 dialog with target and preview selection, PSF ranges, deringing, support mask, and full-image output](TGScripts_repository/doc/scripts/TGPSFComparison/images/TGPSFComparison_main_screen.jpg)
 
 </details>
 
@@ -356,21 +279,22 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Subframe Quality Review
 
-**Version:** 0.84.3 · **Last update:** 2026-12-12
+**Version:** 0.88.10 · **Last update:** 2026-12-13
 
-Review a completed WeightedBatchPreprocessing (WBPP) run and compare how different frame selections affect the master. The **WBPP report** explains exclusions, including lights rejected before registration.
+Review a completed WeightedBatchPreprocessing (WBPP) run and compare how frame selection affects the master. Import a WBPP 2.x through 3.3.x setup or scan the output folder. The **WBPP report** explains exclusions, including lights rejected before registration.
 
-- **Recover rejected lights.** After WBPP import, blink rejected monochrome lights before measurement. Inspect the proposed border mask on each aligned copy and approve or undo its recovery. Duplicate checks help prevent counting an exposure twice.
+- **Recover rejected lights.** Blink against the best retained subframe and mask edge obstructions if needed. **Add to Review** measures the light immediately. Once the group is measured, the light gets an estimated score (≈) without affecting ranks or rejection recommendations.
 - **Rank subframes.** Compare four rankings (R1–R4) and explore correlations in sharpness, star shape, guiding and sky quality. Track sky brightness and transparency. Use site coordinates from image headers or saved profiles to estimate cloud extinction.
-- **Inspect the field and corners.** Blink frames or 2 × 2 corner mosaics against the master or the best retained frame for the active ranking. Adaptive corner measurements, preview gradient removal and trail flags help reveal defects.
-- **Test rejection limits.** Compare trial stacks to find how many frames meet your SNR and minimum count limits. Measure SNR across the field or in a region drawn on the master. Move or restore rejected originals. Recovered frames stay out of rankings and rejection recommendations.
-- **Compare masters.** Mask trails automatically or by hand on separate copies. After WBPP import, integrate retained lights and approved recoveries with the saved ImageIntegration settings. Blink each version against the original and compare object SNR across versions.
+- **Inspect the field and corners.** Blink subframes, rejected originals and reviewed masters at a steady zoom. Rotate regions or compare 2 × 2 corner mosaics against the WBPP master or best retained subframe. Adaptive corner measurements and trail flags help reveal defects. Gradient removal and brightness alignment affect only the previews.
+- **Test rejection limits.** Compare trial stacks to find how many frames meet your SNR and minimum count limits. Measure SNR across the field or in a region drawn on the master. Move rejected originals and undo individual moves.
+- **Repair trails.** Mask trails automatically or by hand. Keep the raw light untouched, save a masked copy or overwrite the original with a backup. Undoing a rejection leaves an exported copy active. Set the copy aside with Undo before editing the mask.
+- **Compare masters.** After WBPP import, integrate retained lights and approved recoveries with the saved ImageIntegration settings. Blink each version against the original and compare object SNR in the same region.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/SubframeQualityReview.js) · [User guide](TGScripts_repository/doc/scripts/SubframeQualityReview/SubframeQualityReview.html)
 
 #### Interface examples
 
-The screenshots below show the earlier **0.59.9** interface reviewing NGC 7814; the current version has revised configuration controls. The selected red-filter group contains **33 exposures of 180 seconds**.
+These screenshots show **0.59.9** reviewing NGC 7814 with **33 red-filter exposures of 180 seconds**. The current version has revised configuration controls.
 
 <details>
 <summary>Review and measurements</summary>
@@ -447,7 +371,84 @@ The green line marks 29 retained frames. This trial keeps 95.5% of the best test
 
 ![Rejection recommendation with object ROI, SNR and Score curves, and a table of tested counts](TGScripts_repository/doc/scripts/SubframeQualityReview/images/SubframeQualityReview_rejection_recommendation.jpg)
 
-The current version also lets you compare the effect of trail masks and recovered lights. In **Blink masters**, draw a region on the original master and use **Compare SNR** to compare the same region across reviewed versions.
+In **Blink masters**, draw a region on the original master and use **Compare SNR** to see how trail masks and recovered lights affect each version.
+
+For a WBPP rerun, **Move rejected originals** can return a recovered raw copy. It masks only the obstruction, preserving valid sensor pixels at registration gaps. Repaired FITS files keep whole-number gain values in integer form for WBPP grouping.
+
+</details>
+
+### TG Corner Mosaic
+
+**Version:** 2.3.0 · **Last update:** 2026-11-10
+
+Combines the **four image corners and an optional center crop** into one inspection image. Adjustable crop sizes, spacing, and background brightness make field comparisons easier.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/TGCornerMosaic.js) · [Guide](TGScripts_repository/doc/scripts/TGCornerMosaic/TGCornerMosaic.html)
+
+<details>
+<summary>View TG Corner Mosaic interface</summary>
+
+![TGCornerMosaic 2.2.0 dialog with image selection, corner and center panels, spacing, and output dimensions](TGScripts_repository/doc/scripts/TGCornerMosaic/images/TGCornerMosaic_main_screen.jpg)
+
+</details>
+
+### TG Dust Contrast
+
+**Version:** 2.5.0 · **Last update:** 2026-11-10
+
+Enhances **dust lanes and other dark structures in stretched images** using a generated mask. Provides adjustable strength and scale, comparison grids, and optional mask output.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/TGDustContrast.js) · [Guide](TGScripts_repository/doc/scripts/TGDustContrast/TGDustContrast.html)
+
+<details>
+<summary>View TG Dust Contrast interface</summary>
+
+![TGDustContrast 2.4.0 dialog with stretched-image selection, structure mask, enhancement, comparison preview, and output controls](TGScripts_repository/doc/scripts/TGDustContrast/images/TGDustContrast_main_screen.jpg)
+
+</details>
+
+### TG Field Mosaic
+
+**Version:** 2.3.0 · **Last update:** 2026-11-10
+
+Builds a **grid of image crops** to compare star shapes across the field and reveal optical aberrations. Offers adjustable panel size, spacing, and background brightness.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/TGFieldMosaic.js) · [Guide](TGScripts_repository/doc/scripts/TGFieldMosaic/TGFieldMosaic.html)
+
+<details>
+<summary>View TG Field Mosaic interface</summary>
+
+![TGFieldMosaic 2.2.0 dialog with image selection, mosaic layout, appearance, and output dimensions](TGScripts_repository/doc/scripts/TGFieldMosaic/images/TGFieldMosaic_main_screen.jpg)
+
+</details>
+
+### TG Hue Range Mask
+
+**Version:** 2.3.0 · **Last update:** 2026-11-10
+
+Creates **color-selective grayscale masks** from RGB images. Combines hue presets or custom ranges with intensity and saturation limits, adjustable weighting, strength, and smoothing.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/TGHueRangeMask.js) · [Guide](TGScripts_repository/doc/scripts/TGHueRangeMask/TGHueRangeMask.html)
+
+<details>
+<summary>View TG Hue Range Mask interface</summary>
+
+![TGHueRangeMask 2.2.0 dialog with RGB selection, hue presets, intensity and saturation limits, and mask output controls](TGScripts_repository/doc/scripts/TGHueRangeMask/images/TGHueRangeMask_main_screen.jpg)
+
+</details>
+
+### TG PSF Comparison
+
+**Version:** 2.4.0 · **Last update:** 2026-11-10
+
+Helps tune **deconvolution for linear images** by comparing synthetic PSF settings in a preview grid. Includes deringing and local support-mask controls, then applies the chosen settings to the full image.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/TGPSFComparison.js) · [Guide](TGScripts_repository/doc/scripts/TGPSFComparison/TGPSFComparison.html)
+
+<details>
+<summary>View TG PSF Comparison interface</summary>
+
+![TGPSFComparison 2.3.0 dialog with target and preview selection, PSF ranges, deringing, support mask, and full-image output](TGScripts_repository/doc/scripts/TGPSFComparison/images/TGPSFComparison_main_screen.jpg)
 
 </details>
 
@@ -470,7 +471,7 @@ Provides a **starting point for PixInsight script development** with image selec
 
 ### Documentation and reusable settings
 
-Use a script's documentation or information button for parameter explanations and examples, where provided. The compiled guides are stored in [TGScripts_repository/doc/scripts](TGScripts_repository/doc/scripts), including the new [EmissionLineIntegrationTG guide](TGScripts_repository/doc/scripts/EmissionLineIntegrationTG/EmissionLineIntegrationTG.html).
+Use a script's documentation or information button for parameter explanations and examples, where provided. The compiled guides are stored in [TGScripts_repository/doc/scripts](TGScripts_repository/doc/scripts), including the [EmissionLineIntegrationTG guide](TGScripts_repository/doc/scripts/EmissionLineIntegrationTG/EmissionLineIntegrationTG.html).
 
 Scripts with a **New Instance** triangle can store their settings in a PixInsight process icon. Save your process icons or project to reuse these settings in later sessions. Consult the individual guide before applying an instance to an image, since execution behavior varies by script.
 

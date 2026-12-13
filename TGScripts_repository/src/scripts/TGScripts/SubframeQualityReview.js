@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.84.3 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.88.10 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.84.3';
+const SQR_VERSION='0.88.10';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -71,7 +71,8 @@ const SQR_TRAIL_REVIEW_LIMIT=40;
  * corner measurement is opt-in, and no rejection flag is an option. */
 function sqrDefaults(){return {wbpp:'',originals:'',destination:'',wbppImport:null,observingSite:null,siteHeadersOnly:false,percent:10,measureCorners:false,reference:'best',trailWidth:9,
    patch:22,autoCornerSize:true,margin:2,minStars:10,signalWeight:40,starsWeight:15,fwhmWeight:100,eccentricityWeight:40,cornerWeight:20,backgroundWeight:20,skyScoreKPI:'skyQuality',belowMeanWeight:20,guideWeight:25,correlationOnly:false,rankOfRanks:false,
-   maxFits:2000,displaySTF:true,alignBrightness:true,removeGradient:false,blinkInterval:.75,mosaicCornerPercent:10,regionRotation:'off',reviewOrder:0,reviewReverse:false,histogramOrder:'value',scatterX:'0:fwhm',scatterY:'0:signal',logFolder:'',logTimeZone:'auto',logUTCOffset:0,guidingMode:'available',qualityCollapsed:false,inputsCollapsed:false,reviewInfoCollapsed:false,messagesCollapsed:false,
+   maxFits:2000,displaySTF:true,alignBrightness:true,removeGradient:false,removeMasterGradient:false,removeRecoveryGradient:false,
+   blinkInterval:.75,mosaicCornerPercent:10,regionRotation:'off',reviewOrder:0,reviewReverse:false,histogramOrder:'value',scatterX:'0:fwhm',scatterY:'0:signal',logFolder:'',logTimeZone:'auto',logUTCOffset:0,guidingMode:'available',qualityCollapsed:false,inputsCollapsed:false,reviewInfoCollapsed:false,messagesCollapsed:false,
    fwhmEnabled:true,fwhmAperture:0,fwhmSeeing:0,fwhmGoodPercent:115,fwhmMediumPercent:135,fwhmSeeingGood:1.5,fwhmSeeingMedium:2.5,fwhmAltitude:45,fwhmOptics:0,fwhmWavelengths:{},
    bortleClass:6,sqmReading:0,sqmTime:'',sqmTimeFromLog:false,recommendation:{snrPercent:95,minFrames:20,includeRejected:false,useROI:false,roi:null,geometry:null,plotKPI:'score'}};}
 
@@ -809,7 +810,8 @@ function sqrWalk(root,exclude=[],skipRepairCopies=false){
       if(exclude.some(p=>p&&sqrUnder(dir,p)))return;
       let f=new FileFind;
       if(f.begin(dir+'/*'))try{do{
-         if(f.name==='.'||f.name==='..'||f.isSymbolicLink||(skipRepairCopies&&f.isDirectory&&f.name==='.sqr-trail-copies'))continue;
+         if(f.name==='.'||f.name==='..'||f.isSymbolicLink||(skipRepairCopies&&f.isDirectory&&
+            ['.sqr-trail-copies','.sqr-recovery-backups','.sqr-return'].includes(f.name.toLowerCase())))continue;
          let p=dir+'/'+f.name;if(f.isDirectory)visit(p);else if(sqrImageFile(p))files.push(p);
       }while(f.next());}finally{f.end();}
    };visit(sqrPath(root));return files.sort();
@@ -1045,9 +1047,15 @@ function sqrIsLight(m){
 }
 // Optional header fields constrain a match when both sides provide them.
 // sqrFindOriginal adds mandatory date, camera and exposure requirements.
+// The FITS writer can reformat a numeric keyword, e.g. 1 as 1. on a raw
+// return. Use the same comparison on rescan as on the initial read-back.
+function sqrSameNumericSetting(a,b){
+   return a===b||(a!==''&&b!==''&&Number.isFinite(Number(a))&&Number(a)===Number(b));
+}
 function sqrCompatible(a,b){
    if(a.date&&b.date&&a.date!==b.date)return false;
-   for(let k of ['camera','filter','binX','binY','gain','object'])if(a[k]&&b[k]&&a[k]!==b[k])return false;
+   for(let k of ['camera','filter','object'])if(a[k]&&b[k]&&a[k]!==b[k])return false;
+   for(let k of ['binX','binY','gain'])if(a[k]&&b[k]&&!sqrSameNumericSetting(a[k],b[k]))return false;
    return !(a.exposure&&b.exposure&&Math.abs(a.exposure-b.exposure)>0.001);
 }
 function sqrSourceStem(p){return sqrBase(p).replace(/(?:_(?:c|cc|d|r|a|ln|n))+$/i,'').toLowerCase();}
@@ -1070,7 +1078,7 @@ function sqrFindOriginal(reg,raws,index=null){
    let candidates=named.length?named:index?(reg.date?index.dates.get(reg.date)||[]:[]):raws.filter(r=>reg.date&&r.date===reg.date);
    candidates=candidates.filter(r=>sqrCompatible(reg,r)&&reg.date&&r.date===reg.date&&reg.camera&&r.camera===reg.camera&&reg.exposure>0&&r.exposure>0);
    return candidates.length===1?{raw:candidates[0],state:'Verified'}:
-      {raw:null,state:candidates.length>1?'Ambiguous original':'Original not verified'};
+      {raw:null,state:candidates.length>1?'Ambiguous original':'Original not verified',candidates};
 }
 /** Find a filter master, using the WBPP group name to resolve multiple masters
  * for one filter. An empty result is deliberate when the association is unclear. */
@@ -1095,7 +1103,7 @@ function sqrMasterRow(group){
 }
 // Keep the statistical population intact. Only display/diagnostic consumers
 // opt into recovered rows. In particular, ordinary measurement sets never do.
-const SQR_RECOVERY_INFO='Recovered original. Masked areas excluded. Comparison only, excluded from group statistics, scores and ranks.';
+const SQR_RECOVERY_INFO='Recovered original. Estimated Score for comparison only. Excluded from group statistics, ranks and rejection recommendations.';
 const SQR_RECOVERED_COLOR='#bc3980';
 function sqrDisplayRows(group,master=true){
    return [...(master?sqrGroupRows(group):group.rows),...(group.recoveredRows||[])];
@@ -1449,7 +1457,7 @@ const SQR_ECCENTRICITY_LIMITS={good:.42,medium:.60};
 const SQR_ECCENTRICITY_DEFINITION='Eccentricity: 0 = round; closer to 1 = elongated. Bands are practical guidelines; Score compares measurements within the group.';
 function sqrEccentricityCategory(value){return value<=SQR_ECCENTRICITY_LIMITS.good?'Good':value<=SQR_ECCENTRICITY_LIMITS.medium?'Medium':'Bad';}
 const SQR_KPIS=[
-   {label:'Score',key:'score',noMaster:true,direction:'Higher is better (0–1)',definition:'For manual or strongly correlated KPI scoring: Score = 1 − weighted mean penalty / 10. For rank-of-ranks scoring: Score is the mean of the available normalized R1, R2 and R3 ranks. Only subframes receive scores and ranks; the integrated master is excluded.'},
+   {label:'Score',key:'score',noMaster:true,direction:'Higher is better (0–1)',definition:'Manual and strongly correlated KPI scores equal 1 minus the weighted mean penalty divided by 10. R4 averages the available normalized R1, R2 and R3 ranks. Magenta bars are estimates for recovered lights. They do not affect the mean or ranks. The integrated master is excluded.'},
    {label:'PSF signal weight',metric:'signal',region:0,direction:'Higher is better',definition:'The PSF signal weight measured by ImageAnalysis in the usable field. Score compares this measurement with the other supported images in the same group.'},
    {label:'Star count',metric:'stars',region:0,integer:true,direction:'Higher is better',definition:'Number of detected stars reported by ImageAnalysis for the usable field. Comparisons use the other supported images in the same group.'},
    {label:'Field FWHM (px)',metric:'fwhm',region:0,direction:'Lower is better'},
@@ -1979,13 +1987,17 @@ function sqrWBPPCalibrationHints(groups,modern){
    return out;
 }
 /** WBPP switched image-type numbering and UTF-8 storage in 3.0.1. The
- * WBPP 3.1/3.2 schema 1 uses registration step 5 and regular master 0_0.
+ * WBPP 3.1 through 3.3 use schema 1, registration step 5 and regular master 0_0.
+ * The gradient reference settings added in 3.3 are separate from the groups.
  * For older instances use the input list, then discover outputs normally. */
 function sqrWBPPDecodeRecord(record){
    if(!sqrWBPPIdentity(record))throw new Error('This is not a WBPP setup.');
    let p=record.parameters,v=/^(\d+)\.(\d+)\.(\d+)/.exec(p.VERSION||'');
-   if(!v||+v[1]<2||+v[1]>3||(+v[1]===3&&+v[2]>2)||Number(p.DATA_VERSION||0)>1)
-      throw new Error('Unsupported WBPP data version. Supported setups: WBPP 2.x through 3.2.x.');
+   if(!v||+v[1]<2||+v[1]>3||(+v[1]===3&&+v[2]>3))
+      throw new Error('Unsupported WBPP version '+(v?v[0]:'(unknown)')+'. Select a WBPP 2.x through 3.3.x setup.');
+   // Older icons can lack a data version. Never interpret an unknown schema as schema 1.
+   if(!['0','1'].includes(p.DATA_VERSION||'0'))
+      throw new Error('Unsupported WBPP data format for version '+v[0]+'. Check for a SubframeQualityReview update.');
    let modern=+v[1]===3&&(+v[2]>0||+v[3]>=1),current=+v[1]===3&&+v[2]>=1;
    let output=p.outputDirectory||'',data=p.groups||p.frameGroups||'';
    if(!data)throw new Error('The WBPP instance has no saved frame list. Save it with the light frames included.');
@@ -2372,17 +2384,78 @@ function sqrReadTrailState(wbpp,row){
    if(new FileInfo(path).size>1024*1024)throw Error('Unexpected trail mask file size: '+path);
    let saved=JSON.parse(File.readTextFile(path));
    if(saved?.version!==1&&saved?.version!==2)throw Error('Unsupported trail mask file: '+path);
-   if(saved.sourceFingerprint!==row.registered.fingerprint)return empty;
+   // A WBPP rerun can reuse the path. An inherited ID also identifies a
+   // regenerated input if size and modification time happen to coincide.
+   if(saved.sourceFingerprint!==row.registered.fingerprint||
+      (saved.folder&&saved.folder===sqrRawTrailId(row.registered)))return empty;
    let trailBands=sqrValidateTrailBands(saved.bands,row.registered);
    if(saved.version===1||!trailBands.length)return {...empty,trailBands};
    if(!/^SQR-repair-[A-Za-z0-9_-]+$/.test(saved.folder)||!saved.copyFingerprint)
       throw Error('Invalid repaired image record: '+path);
-   return {trailBands,trailCopy:sqrDir(path)+'/'+saved.folder+'/'+sqrBase(row.registered.path)+'.xisf',trailCopyFingerprint:saved.copyFingerprint};
+   return {trailBands,trailCopy:sqrDir(path)+'/'+saved.folder+'/'+sqrBase(row.registered.path)+'.xisf',
+      trailCopyFingerprint:saved.copyFingerprint,trailTarget:typeof saved.exportTarget==='string'?saved.exportTarget:''};
 }
 function sqrLoadTrailBands(wbpp,row){return sqrReadTrailState(wbpp,row).trailBands;}
+// Once exported, the saved bands must still describe the masked raw light.
+// Undo restores the original (or sets the copy aside) and releases the brush.
+const SQR_TRAIL_UNDO='Use Undo moved originals to reverse the trail export before editing or removing this mask.';
+function sqrTrailExported(row){
+   return !!(row?.trailReturned||row?.trailExportPaths?.size);
+}
+// Each saved revision has its own unique repair folder. If the journal
+// folder changes, only a raw export of this revision should lock the brush.
+// SQRTRAW alone can belong to the input of an entirely different WBPP run.
+function sqrTrailRepairId(row){
+   return row.trailCopy?sqrFileName(sqrDir(row.trailCopy)):'';
+}
+function sqrRawTrailId(m){
+   const k=m.keywords;
+   return k?.SQRMASK==='T'&&(k.SQRTRAW==='COPY'||k.SQRTRAW==='REPLACE')?k.SQRTRID||'':'';
+}
+function sqrMatchingTrailCopy(row,raw){
+   const id=sqrTrailRepairId(row);
+   if(!id||!raw?.path)return '';
+   const path=sqrTrailTarget(raw.path,'trail-copy');
+   if(!File.exists(path))return '';
+   const copy=sqrMetadata(path);
+   return copy.keywords.SQRTRAW==='COPY'&&sqrRawTrailId(copy)===id&&sqrCompatible(copy,raw)?path:'';
+}
+function sqrExistingTrailExport(row,raw=row.original){
+   if(!raw?.path)return '';
+   if(!raw.keywords.SQRTRAW)return sqrMatchingTrailCopy(row,raw);
+   if(row.trailTarget&&sqrKey(row.trailTarget)!==sqrKey(raw.path))return '';
+   const id=sqrTrailRepairId(row);
+   return id&&raw.keywords.SQRTRAW==='REPLACE'&&sqrRawTrailId(raw)===id?raw.path:'';
+}
+function sqrBindTrailJournal(row,returned){
+   if(!returned||returned.id!==sqrTrailRepairId(row)||
+      (returned.fingerprint&&returned.fingerprint!==row.registered.fingerprint)||
+      (row.trailReturned&&sqrKey(returned.target)!==sqrKey(row.trailReturned)))return false;
+   row.trailReturned=returned.target;row.trailSource=returned.source;row.moveJournal=returned.journal;
+   return true;
+}
+function sqrMatchTrailExport(row,returned,rawExports,importedCandidates){
+   // Read the saved bands first. A path alone never identifies the repair.
+   if(row.moved||!row.trailBands?.length||sqrBindTrailJournal(row,returned))return;
+   const id=sqrTrailRepairId(row);
+   if(!id)return;
+   const paths=rawExports.get(id)||new Set;
+   // An imported WBPP list can omit sibling copies. Check only its matching
+   // inputs, keeping any ambiguity separate from the export lock.
+   for(const raw of importedCandidates){
+      const path=sqrExistingTrailExport(row,raw);
+      if(path)paths.add(sqrKey(path));
+   }
+   if(row.trailTarget){
+      if(paths.has(sqrKey(row.trailTarget)))row.trailReturned=row.trailTarget;
+   }else if(paths.size)row.trailExportPaths=paths;
+}
 function sqrSaveTrailBands(wbpp,row,bands){
    let path=sqrTrailPlanPath(wbpp,row),dir=sqrDir(path),m=row.registered;
    function checkCurrent(){
+      if(sqrTrailExported(row)||sqrExistingTrailExport(row))throw Error(SQR_TRAIL_UNDO);
+      if(row.trailBands?.length&&row.original?.fingerprint&&sqrFingerprint(row.original.path)!==row.original.fingerprint)
+         throw Error('The original light changed. Refresh the file list before editing.');
       let previous=sqrReadTrailState(wbpp,row);
       if(sqrFingerprint(m.path)!==m.fingerprint||previous.trailCopy!==(row.trailCopy||'')||
          JSON.stringify(previous.trailBands)!==JSON.stringify(row.trailBands||[]))
@@ -2408,7 +2481,7 @@ function sqrSaveTrailBands(wbpp,row,bands){
       if(created&&File.directoryExists(folder))TGFileProtection.removeDirectory(folder,'Incomplete repair folder');
       throw e;
    }
-   Object.assign(row,{trailBands:bands,trailCopy:copy,trailCopyFingerprint:fingerprint});delete row.trailError;
+   Object.assign(row,{trailBands:bands,trailCopy:copy,trailCopyFingerprint:fingerprint});delete row.trailError;delete row.trailTarget;
    if(previous.trailCopy&&File.exists(previous.trailCopy))try{
       if(sqrFingerprint(previous.trailCopy)===previous.trailCopyFingerprint){
          TGFileProtection.removeFile(previous.trailCopy,'Superseded repaired image');
@@ -2518,10 +2591,12 @@ function sqrRecoveryMasterPath(kind,source,template,hints,runDirs,locate){
    function compatible(path,inferred){
       const m=sqrMetadata(path,true),type=m.type.toLowerCase().replace(/[^a-z]/g,'');
       if(m.width!==template.width||m.height!==template.height||m.channels!==1||
-         ['camera','gain','binX','binY'].some(k=>m[k]&&template[k]&&m[k]!==template[k])||
+         (m.camera&&template.camera&&m.camera!==template.camera)||
+         ['gain','binX','binY'].some(k=>m[k]&&template[k]&&!sqrSameNumericSetting(m[k],template[k]))||
          (kind==='Flat'&&m.filter&&m.filter!==template.filter))return false;
       if(type&&/bias|dark|flat|light/.test(type)&&!type.includes(kind.toLowerCase()))return false;
-      if(['OFFSET','SET-TEMP','READMODE'].some(k=>m.keywords[k]&&template.keywords[k]&&m.keywords[k]!==template.keywords[k]))return false;
+      if(['OFFSET','SET-TEMP','READMODE'].some(k=>m.keywords[k]&&template.keywords[k]&&
+         !sqrSameNumericSetting(m.keywords[k],template.keywords[k])))return false;
       // A directory hint alone is weaker than an actual saved master link.
       if(inferred&&(type!=='master'+kind.toLowerCase()||!m.camera||
          (kind==='Flat'&&m.filter!==template.filter)||
@@ -2707,8 +2782,9 @@ function sqrRecoveryCandidate(o,setup,path){
    const m=sqrMetadata(path),t=setup.template;
    if(!sqrIsLight(m)||m.channels!==1||m.keywords.BAYERPAT||(!m.date&&sqrRecoveryStart(m)===null)||!m.camera||!m.filter||!m.exposure||
       !sqrCompatible({...t,date:''},m)||m.width!==t.width||m.height!==t.height||
-      ['filter','gain','camera','binX','binY','object'].some(k=>m[k]!==t[k])||
-      ['OFFSET','SET-TEMP','READMODE','TELESCOP'].some(k=>m.keywords[k]!==t.keywords[k]))
+      ['filter','camera','object'].some(k=>m[k]!==t[k])||m.keywords.TELESCOP!==t.keywords.TELESCOP||
+      ['gain','binX','binY'].some(k=>!sqrSameNumericSetting(m[k],t[k]))||
+      ['OFFSET','SET-TEMP','READMODE'].some(k=>!sqrSameNumericSetting(m.keywords[k],t.keywords[k])))
       throw Error('This light does not match the selected calibration group.');
    // Plate-solved focal lengths can vary slightly even within the same run.
    const focal=Number(t.keywords.FOCALLEN),other=Number(m.keywords.FOCALLEN);
@@ -2810,7 +2886,7 @@ function sqrObstructionMask(frame,master){
       let halo=Math.max(0,r.v[6]-sqrMedian(sky));
       r.z/=Math.hypot(1,.12*contrast*halo);
    }
-   let detected=false,interior=false;
+   let detected=false;
    for(let r of samples){
       if(r.seen||Math.abs(r.z)<5)continue;
       const sign=Math.sign(r.z),blob=[r];r.seen=true;
@@ -2819,24 +2895,138 @@ function sqrObstructionMask(frame,master){
       });
       if(blob.filter(t=>Math.abs(t.z)>=5).length<4)continue;
       detected=true;
-      for(let t of blob)neighbors(t,2,q=>q.mask=true);
+      for(let t of blob)neighbors(t,2,q=>{q.padded=true;});
+   }
+   // The registered mask excludes whole low-coverage tiles. Where the
+   // obstruction padding crosses a gap, project only the covered runs of
+   // that tile. A gap on its own must never mask the raw sensor.
+   const partial=[];
+   for(let r of tiles){
+      r.mask=r.missing||r.padded;
+      if(!r.padded)continue;
+      if(!r.missing){r.obstruction=true;continue;}
+      const x0=X(r.i),x1=X(r.i+1),y0=Y(r.j),y1=Y(r.j+1);
+      const pixels=new Float32Array((x1-x0)*(y1-y0));
+      frame.getSamples(pixels,new Rect(x0,y0,x1,y1),0);
+      for(let y=y0,k=0;y<y1;++y){
+         let start=-1;
+         for(let x=x0;x<x1;++x,++k){
+            if(pixels[k]>0&&Number.isFinite(pixels[k])){if(start<0)start=x;}
+            else if(start>=0){partial.push([start,y,x,y+1]);start=-1;}
+         }
+         if(start>=0)partial.push([start,y,x1,y+1]);
+      }
    }
    // Every connected exclusion must reach the image boundary.
-   for(let r of tiles)if(r.missing)r.mask=true;
    let queue=tiles.filter(t=>t.mask&&(!t.i||!t.j||t.i===nx-1||t.j===ny-1));
    for(let t of queue)t.edge=true;
    for(let k=0;k<queue.length;++k)neighbors(queue[k],1,t=>{
       if(t.mask&&!t.edge){t.edge=true;queue.push(t);}
    });
-   let rects=[];
-   for(let j=0;j<ny;++j)for(let i=0;i<nx;){
-      let first=i;
-      while(i<nx&&tiles[j*nx+i].mask){if(!tiles[j*nx+i].edge)interior=true;++i;}
-      if(i>first)rects.push([X(first),Y(j),X(i),Y(j+1)]);else ++i;
+   function rectangles(key){
+      const rects=[];
+      for(let j=0;j<ny;++j)for(let i=0;i<nx;){
+         const first=i;
+         while(i<nx&&tiles[j*nx+i][key])++i;
+         if(i>first)rects.push([X(first),Y(j),X(i),Y(j+1)]);else ++i;
+      }
+      return rects;
    }
-   let result=sqrObstructionLimits(rects,w,h);
-   if(!result.reason)result.reason=interior?'An exclusion is detached from the border.':detected?'':'No reliable border obstruction detected.';
+   // A good alignment can have no obstruction. Missing registration coverage
+   // still counts toward the limits, but is not a defect on the raw sensor.
+   const result=sqrObstructionLimits(rectangles('mask'),w,h);
+   result.obstructionRects=rectangles('obstruction').concat(partial);
+   result.detected=detected;
+   if(!result.reason&&tiles.some(t=>t.mask&&!t.edge))result.reason='An exclusion is detached from the border.';
    return result;
+}
+// StarAlignment's homography maps reference pixels to the calibrated sensor.
+// Validate the direction against the actual matched stars. A cropped sensor
+// or a distortion model would need more than this one matrix.
+function sqrSensorTransform(ic,align,calibrated,registered,raw,trail=false){
+   const c=sqrMetadata(calibrated),out=align.outputData[0],sa=StarAlignment;
+   if(ic.overscanEnabled||c.width!==raw.width||c.height!==raw.height||align.distortionCorrection||
+      align.distortionModel||align.undistortedReference)
+      throw Error('Raw return requires uncropped calibration and registration without distortion correction.');
+   if(!out||sqrKey(out[sa.outputData_outputImage])!==sqrKey(registered))
+      throw Error('No matching StarAlignment transformation.');
+   const H=['H11','H12','H13','H21','H22','H23','H31','H32','H33'].map(k=>out[sa['outputData_'+k]]);
+   const [a,b,c0,d,e,f,g,h,i]=H,errors=[];
+   const X=out[sa.outputData_referenceStarX],Y=out[sa.outputData_referenceStarY];
+   for(let j=0;j<X.length;++j){
+      const x=X[j],y=Y[j],z=g*x+h*y+i;
+      errors.push(Math.hypot((a*x+b*y+c0)/z-out[sa.outputData_targetStarX][j],
+                             (d*x+e*y+f)/z-out[sa.outputData_targetStarY][j]));
+   }
+   if(!H.every(Number.isFinite)||errors.length<3||!(sqrMedian(errors)<=2)||
+      (trail&&(errors.length<6||errors.filter(x=>x<=1.5).length<0.9*errors.length)))
+      throw Error('Cannot verify registration against the original sensor coordinates.');
+   return H;
+}
+// Register the unmodified raw light against its own registered counterpart.
+// Only the checked reference-to-sensor transform is used. A raw light never
+// receives pixels from the calibrated, interpolated registration result.
+function sqrTrailSensorMask(row){
+   const dir=File.uniqueFileName(File.systemTempDirectory,16,'SQR-trail-align-','');
+   const out=dir+'/'+sqrBase(row.original.path)+'_r.xisf';
+   sqrNoLinkedPath(dir);
+   File.createDirectory(dir);
+   try{
+      const align=new StarAlignment;
+      align.referenceImage=row.registered.path;align.referenceIsFile=true;
+      align.targets=[[true,true,row.original.path]];
+      align.outputDirectory=dir;align.outputExtension='.xisf';align.outputPrefix='';align.outputPostfix='_r';
+      align.generateDrizzleData=false;align.noGUIMessages=true;align.overwriteExistingFiles=false;
+      if(!align.executeGlobal()||!File.exists(out))throw Error('Cannot align this raw light with its registered frame.');
+      const H=sqrSensorTransform({},align,row.original.path,out,row.original,true);
+      return sqrSensorMask({...row,sensorTransform:H},true);
+   }finally{
+      if(File.exists(out))TGFileProtection.removeFile(out,'Temporary trail registration');
+      TGFileProtection.removeDirectory(dir,'Temporary trail registration folder');
+   }
+}
+// Inverse-map each sensor pixel to its nearest mask cell. Only obstruction
+// masks extend to the edge. Trails can cross the center and end mid-frame.
+function sqrSensorMask(row,trail=false){
+   const {width:w,height:h}=row.original,{width:W,height:H}=row.registered;
+   const [a,b,c,d,e,f,g,j,k]=row.sensorTransform;
+   const A=e*k-f*j,B=c*j-b*k,C=b*f-c*e,D=f*g-d*k,E=a*k-c*g,F=c*d-a*f,
+         G=d*j-e*g,J=b*g-a*j,K=a*e-b*d;
+   if(!(Math.abs(a*A+b*D+c*G)>1e-12)||![K,K+G*w,K+J*h,K+G*w+J*h].every(z=>z*K>0))
+      throw Error('Invalid registration geometry for raw return.');
+   const grid=new Uint8Array(W*H),rects=[];
+   if(trail){
+      // Reuse the editor's rasterizer for overlapping, curved and straight
+      // bands. Store just the excluded samples in this one-channel grid.
+      sqrApplyTrailBands({width:W,height:H,numberOfNominalChannels:1,
+         setSamples(_,r){for(let y=r.y0;y<r.y1;++y)grid.fill(1,y*W+r.x0,y*W+r.x1);}},row.trailBands);
+   }else{
+      // Never project the combined registered mask, even as a fallback.
+      const rects=row.borderMask.obstructionRects;
+      if(!rects)throw Error('Missing sensor obstruction mask. Prepare this light again.');
+      for(const [x0,y0,x1,y1] of rects)
+         for(let y=y0;y<y1;++y)grid.fill(1,y*W+x0,y*W+x1);
+   }
+   for(let y=0;y<h;++y){
+      const u=B*y+C,v=E*y+F,t=J*y+K;
+      let start=-1;
+      for(let x=0;x<w;++x){
+         const z=G*x+t,X=Math.floor((A*x+u)/z+.5),Y=Math.floor((D*x+v)/z+.5);
+         const masked=trail?X>=0&&X<W&&Y>=0&&Y<H&&grid[Y*W+X]:
+            grid[Math.min(H-1,Math.max(0,Y))*W+Math.min(W-1,Math.max(0,X))];
+         if(masked){if(start<0)start=x;}
+         else if(start>=0){rects.push([start,y,x,y+1]);start=-1;}
+      }
+      if(start>=0)rects.push([start,y,w,y+1]);
+   }
+   if(trail){
+      const area=rects.reduce((sum,r)=>sum+r[2]-r[0],0);
+      if(!area||area===w*h)throw Error('The saved trail mask does not map to a usable part of the sensor.');
+      return {rects,percent:100*area/(w*h)};
+   }
+   const mask=sqrObstructionLimits(rects,w,h);
+   if(mask.reason||!rects.length)throw Error(mask.reason||'No masked pixels map to the sensor.');
+   return mask;
 }
 function sqrRecoverOriginal(o,g,setup,path,dir,files){
    const m=sqrRecoveryCandidate(o,setup,path),{ic,align,normalize}=setup;
@@ -2845,8 +3035,7 @@ function sqrRecoverOriginal(o,g,setup,path,dir,files){
    if(File.directoryExists(dir))throw Error('Recovery folder already exists.');
    File.createDirectory(dir);files.push(dir);
    const stem=dir+'/'+sqrBase(path),c=stem+'_c.xisf',registered=stem+'_c_r.xisf',masked=stem+'_recovered.xisf';
-   const ln=normalize?File.changeExtension(masked,'.xnml'):'';
-   files.push(c,registered,masked);if(ln)files.push(ln);
+   files.push(c,registered);
    const run=(proc,expected)=>{
       proc.outputDirectory=dir;
       if(!proc.executeGlobal()||!File.exists(expected))throw Error(proc.processId()+' failed. See the PixInsight console.');
@@ -2863,16 +3052,26 @@ function sqrRecoverOriginal(o,g,setup,path,dir,files){
       const row={original:m,unmasked:registered,borderMask:mask,masterFingerprint:sqrFingerprint(g.master),
          recovery:{name:sqrFileName(path),percent:mask.percent},metrics:{},match:'Recovered',reject:false,moved:false};
       if(mask.reason)return row;
-      const windows=ImageWindow.open(registered);
-      try{
-         const win=windows[0],v=win.mainView;v.beginProcess();
-         try{for(let r of mask.rects)v.image.setSamples(new Float32Array((r[2]-r[0])*(r[3]-r[1])),new Rect(...r),0);}
-         finally{v.endProcess();}
-         if(!win.saveAs(masked,false,false,false,false))throw Error('Cannot write masked copy.');
-      }finally{for(let win of windows)win.forceClose();}
+      // Only an actual obstruction needs mapping back to raw coordinates.
+      if(mask.detected){
+         try{row.sensorTransform=sqrSensorTransform(ic,align,c,registered,m);}
+         catch(e){row.returnError=String(e);}
+      }
+      const prepared=mask.rects.length?masked:registered;
+      if(mask.rects.length){
+         files.push(masked);
+         const windows=ImageWindow.open(registered);
+         try{
+            const win=windows[0],v=win.mainView;v.beginProcess();
+            try{for(let r of mask.rects)v.image.setSamples(new Float32Array((r[2]-r[0])*(r[3]-r[1])),new Rect(...r),0);}
+            finally{v.endProcess();}
+            if(!win.saveAs(masked,false,false,false,false))throw Error('Cannot write masked copy.');
+         }finally{for(let win of windows)win.forceClose();}
+      }
       // Estimate local scaling from valid pixels only. Never reuse another light's XNML.
-      if(normalize){normalize.targetItems=[[true,masked]];run(normalize,ln);}
-      row.registered=sqrMetadata(masked);row.ln=ln;row.lnFingerprint=ln?sqrFingerprint(ln):'';
+      const ln=normalize?File.changeExtension(prepared,'.xnml'):'';
+      if(normalize){files.push(ln);normalize.targetItems=[[true,prepared]];run(normalize,ln);}
+      row.registered=sqrMetadata(prepared);row.ln=ln;row.lnFingerprint=ln?sqrFingerprint(ln):'';
       return row;
    }finally{if(File.exists(c))TGFileProtection.removeFile(c,'Temporary calibrated light');}
 }
@@ -2918,7 +3117,7 @@ function sqrRecoveredMean(im,region){
 }
 function sqrValidateRecovery(row,g,o){
    if(!row.recovery||row.borderMask.reason||!o.destination||!sqrUnder(row.original.path,sqrPath(o.destination))||
-      sqrFingerprint(row.original.path)!==row.original.fingerprint||
+      sqrFingerprint(row.rawBackup||row.original.path)!==row.original.fingerprint||
       sqrFingerprint(row.registered.path)!==row.registered.fingerprint||
       sqrFingerprint(g.master)!==row.masterFingerprint||(row.ln&&sqrFingerprint(row.ln)!==row.lnFingerprint))
       throw Error('Recovery inputs changed. Refresh the file list and prepare this light again: '+sqrFileName(row.original.path));
@@ -2943,16 +3142,21 @@ function sqrRecoveredCloud(g,row,reference,cloud){
 function sqrRecoverySignature(g){
    return JSON.stringify([g.measureSignature,g.roi,sqrTransparencyReference(g)?.registered.path,g.extinctionSensitivity,g.extinctionSiteKey]);
 }
-function sqrMeasureRecovered(g,o,active,notify){
+function sqrMeasureRecovered(g,o,active,notify,rows=g.recoveredRows||[]){
+   // Before the group is measured, only the edge guard and the mask are known.
+   // Keep this field local. A later group measurement supplies the common field
+   // and the reference, which change the signature and refresh these results.
+   const fields=g.measureSignature?g.regions:[sqrGuardedField(g.width,g.height,o.margin)];
+   const fieldKey=JSON.stringify([fields[0],o.maxFits]);
    const reference=sqrTransparencyReference(g);
-   for(const row of g.recoveredRows||[]){
+   for(const row of rows){
       sqrValidateRecovery(row,g,o);
       let signature=sqrRecoverySignature(g);
-      if(row.measureSignature!==signature){
+      if(row.measureSignature!==signature||row.recoveryFieldKey!==fieldKey){
          row.metrics={};row.backgroundMeans={channel:0,previews:{}};
-         sqrClearTransparency(row);row.measureSignature=signature;
+         sqrClearTransparency(row);row.measureSignature=signature;row.recoveryFieldKey=fieldKey;
       }
-      const corners=JSON.stringify(g.regions.slice(1));
+      const corners=JSON.stringify(fields.slice(1));
       if(corners!==row.cornerSignature){
          for(let i=1;i<=5;++i)delete row.metrics[i];
          row.backgroundMeans.previews={};row.cornerSignature=corners;
@@ -2960,7 +3164,7 @@ function sqrMeasureRecovered(g,o,active,notify){
       const needed=active.filter(i=>!row.metrics[i]);
       if(!needed.length)continue;
       sqrTick(notify,'Measuring recovered light — '+row.recovery.name);
-      const dir=sqrDir(row.registered.path),regions=g.regions.map(r=>sqrClearMaskRect(r,row.borderMask.rects));
+      const dir=sqrDir(row.registered.path),regions=fields.map(r=>sqrClearMaskRect(r,row.borderMask.rects));
       const jobs=[],files=[],newJob=(i,target)=>{
          let path=File.uniqueFileName(dir,12,'measure-','.xisf'),r=regions[i];
          TGFileProtection.assertOutsideInstallation(path,'Temporary recovery measurement');
@@ -2970,7 +3174,7 @@ function sqrMeasureRecovered(g,o,active,notify){
          let im=sqrReadImage(row.registered.path);
          try{
             for(let i of needed){
-               let value=sqrRecoveredMean(im,g.regions[i]);
+               let value=sqrRecoveredMean(im,fields[i]);
                if(i)row.backgroundMeans.previews[i]=value;else row.backgroundMeans.whole=value;
                const r=regions[i];
                if(!r||Math.min(r[2]-r[0],r[3]-r[1])<32){
@@ -2992,12 +3196,19 @@ function sqrMeasureRecovered(g,o,active,notify){
                const ref=newJob(0,{metrics:{}});ref.measureMetrics=false;prepare(reference,[ref]);pair.unshift(ref);
             }
             sqrMeasureBatch(pair,o);
+            // Use the reference crop already measured for transparency. Keep
+            // both weights at the normal sensitivity, even if extinction retries.
+            if(reference){
+               const full=reference.metrics[0]?.signal,crop=pair[0].signal;
+               if(full>0&&crop>0&&Number.isFinite(full/crop))row.referenceSignalRatio=full/crop;
+            }
             if(reference&&pair.some(j=>j.extinction?.error)){
                for(let j of pair)j.measureMetrics=false;
                sqrMeasureBatch(pair,o,false,.65);
             }
             const a=pair[0].extinction,b=field.extinction;
-            const error=!reference?'No ordinary subframe transparency reference.':a?.error||b?.error;
+            const error=!g.measureSignature?'Measure the group to determine relative transparency.':
+               !reference?'No ordinary subframe transparency reference.':a?.error||b?.error;
             if(!error&&Number.isFinite(b?.value-a?.value)){
                const extinction=b.value-a.value;
                row.relativeTransparency=Math.pow(10,-.4*extinction);
@@ -3205,7 +3416,7 @@ function sqrIntegrateReviewedGroup(options,group,notify,useMasks=true,confirmInp
       keys.push(new FITSKeyword('IMAGETYP',"'Master Light'",''),new FITSKeyword('NCOMBINE',String(count),'Integrated registered exposures'),
          new FITSKeyword('SQRREJ',String(group.rows.length-count+recovered.length),'Excluded registered exposures'),
          new FITSKeyword('SQRTRAIL',String(repairs),'Inputs with reviewed trail masks'));
-      if(recovered.length)keys.push(new FITSKeyword('SQRRECOV',String(recovered.length),'Recovered border-masked lights'));
+      if(recovered.length)keys.push(new FITSKeyword('SQRRECOV',String(recovered.length),'Recovered lights'));
       if(group.filter)keys.push(new FITSKeyword('FILTER',"'"+group.filter.replace(/'/g,"''")+"'",''));win.keywords=keys;
       let staged=File.uniqueFileName(dir,20,'.sqr-master-','.xisf');files.push(staged);TGFileProtection.assertOutsideInstallation(staged,'Staged master light');
       sqrWriteReviewedMaster(staged,owned,ids,sqrMasterGroupKey(wbpp,group),recovered.map(e=>e.recovery));
@@ -3337,7 +3548,9 @@ function sqrParseWBPPLog(text,smartReport=false){
 // Confirmed moves also handle verified exclusions without a registered counterpart.
 function sqrDecisionRows(session){return (session?.groups||[]).flatMap(g=>g.rows).concat(session?.logOnly||[]);}
 function sqrRejectTip(row){
-   if(row.recovery)return 'Exclude from integration only. The original stays in the rejected folder.';
+   if(row.recovery)return row.returnedTo?'Raw light returned to '+row.returnedTo+'. Reject now affects integration only. Use Undo moved originals to reverse the return.':
+      'Reject excludes this recovery from integration and leaves the original in Rejected originals.'+
+      (row.returnError?'\nRaw return unavailable. '+row.returnError:row.borderMask?.detected===false?' Keep returns an unchanged copy of the raw light.':' Keep returns the raw light with the approved mask applied.');
    const action=row.isMaster?'The master cannot be rejected.':row.moved?'Original moved to: '+row.movedTo+'\nSelect Undo moved originals to restore it.':
       'Click to '+(row.reject?'keep':'reject')+' this original, or select the row and press Space.';
    return action+(row.wbppReason?'\nWBPP run log: '+row.wbppReason:'');
@@ -3398,14 +3611,28 @@ function sqrScan(o,notify,previous=null){
    let masterFiles=imported?null:discoverMasters();
    let rawFiles=imported?imported.originals:sqrWalk(rawRoot,[wbpp,o.destination? sqrPath(o.destination):''],true).filter(p=>!/^master/i.test(sqrBase(p)));
    let raws=[],warnings=[],missingOriginals=[];
+   const rawExports=new Map;
    const hasTrailMasks=File.directoryExists(wbpp+'/SQR-trail-masks');
-   const moved=sqrScanMovedOriginals(o,registered,imported,warnings,notify);
+   const trailReturns=new Map,moved=sqrScanMovedOriginals(o,registered,imported,warnings,notify,trailReturns);
    for(let i=0;i<rawFiles.length;++i){
       sqrTick(notify,'Reading original headers '+(i+1)+' / '+rawFiles.length);
       // A saved WBPP list can still name an original already moved by this
       // review. Keep its registered row available for journal-based Undo.
       if(imported&&!File.exists(rawFiles[i])){missingOriginals.push(rawFiles[i]);continue;}
-      try{let m=sqrMetadata(rawFiles[i]);if(sqrIsLight(m))raws.push(m);}catch(e){warnings.push(rawFiles[i]+': '+String(e));}
+      try{
+         let m=sqrMetadata(rawFiles[i]);
+         // Collect export identities before excluding sibling copies. Never
+         // resolve an ambiguous original just to decide whether to lock a mask.
+         const id=sqrRawTrailId(m);
+         if(id){
+            if(!rawExports.has(id))rawExports.set(id,new Set);
+            rawExports.get(id).add(sqrKey(m.path));
+         }
+         // A copy beside its source is the same exposure. A saved WBPP list
+         // can still explicitly select it instead of the untouched file.
+         if(!imported&&m.keywords.SQRTRAW==='COPY'&&/_SQR-trail$/i.test(sqrBase(m.path)))continue;
+         if(sqrIsLight(m))raws.push(m);
+      }catch(e){warnings.push(rawFiles[i]+': '+String(e));}
    }
    let groups=[],byGroup={},originalIndex=sqrIndexOriginals(raws),originalByPath=new Map(raws.map(r=>[sqrKey(r.path),r])),verifiedLinks=new Set,fallbackNames=null,skipped=0;
    for(let i=0;i<registered.length;++i){
@@ -3431,7 +3658,10 @@ function sqrScan(o,notify,previous=null){
          master:'',rows:[],roi:null,regions:null};groups.push(g);byGroup[key]=g;}
       const row={registered:m,original:found.raw,match:found.state,reject:!!move,moved:!!move,candidate:false,metrics:{}};
       if(move){row.movedTo=move.target;row.moveJournal=move.journal;}
-      try{if(hasTrailMasks)Object.assign(row,sqrReadTrailState(wbpp,row));}catch(e){row.trailError=String(e);warnings.push(row.trailError);}
+      try{
+         if(hasTrailMasks)Object.assign(row,sqrReadTrailState(wbpp,row));
+         sqrMatchTrailExport(row,trailReturns.get(sqrKey(m.path)),rawExports,imported?(found.candidates||[found.raw]):[]);
+      }catch(e){row.trailError=String(e);warnings.push(row.trailError);}
       g.rows.push(row);
    }
    if(!groups.length)throw new Error('No registered light images found. Supported formats: XISF and FITS.');
@@ -3531,12 +3761,15 @@ function sqrPrepareBounds(item){
    catch(e){sqrPreparationAbort();return {error:String(e)};}
    finally{if(im)im.free();}
 }
+function sqrGuardedField(w,h,margin){
+   return [Math.ceil(w*margin/100),Math.ceil(h*margin/100),Math.floor(w*(1-margin/100)),Math.floor(h*(1-margin/100))];
+}
 /** Estimate usable bounds as [left, top, right, bottom], right/bottom exclusive.
  * Sample edges for zero padding and shrink inward; reject very small fields.
  * sqrAnalyze intersects these bounds so every frame uses identical coordinates. */
 function sqrBounds(im,margin){
    let w=im.width,h=im.height,step=Math.max(4,Math.round(Math.min(w,h)/500));
-   let r=[Math.ceil(w*margin/100),Math.ceil(h*margin/100),Math.floor(w*(1-margin/100)),Math.floor(h*(1-margin/100))];
+   let r=sqrGuardedField(w,h,margin);
    let valid=(x,y)=>{for(let c=0;c<im.numberOfNominalChannels;++c)if(Math.abs(im.sample(x,y,c))>1e-12)return true;return false;};
    // Exact-zero padding is tested along each edge; the margin guards sampling gaps.
    let edge=(side)=>{for(let j=0;j<=128;++j){let x=Math.round(r[0]+(r[2]-r[0]-1)*j/128),y=Math.round(r[1]+(r[3]-r[1]-1)*j/128);
@@ -3555,6 +3788,16 @@ function sqrRegions(roi,patch){let [x0,y0,x1,y1]=roi,w=x1-x0,h=y1-y0,pw=Math.max
 // Field scoring requires valid signal and PSF support. Regional shape checks
 // can remain useful when a small crop has no independent signal/noise estimate.
 function sqrMetricValid(m,minStars,requireSignal){return Number.isFinite(m.fwhm)&&m.fwhm>0&&m.stars>=minStars&&(!requireSignal||(Number.isFinite(m.signal)&&m.signal>0&&m.psfCount>=minStars));}
+// Minimum stars can change while a measured recovery is outside Review.
+// Reassess cached measurements without rerunning ImageAnalysis.
+function sqrReassessMetrics(row,minStars){
+   for(let i=0;i<6;++i){
+      const m=row.metrics[i];if(!m)continue;
+      m.valid=sqrMetricValid(m,minStars,i===0);
+      if(m.valid)delete m.error;
+      else if('fwhm' in m)m.error='Insufficient valid PSF measurements';
+   }
+}
 /** Decode native ImageAnalysis measurement columns into the existing metrics.
  * Use process-provided column constants; the schema differs from older engines.
  * FWHMpx preserves pixel units regardless of image scale metadata.
@@ -3584,6 +3827,7 @@ function sqrNativeExtinction(row){
    return {value,exposure,cloud,error:''};
 }
 function sqrClearTransparency(row){delete row.nativeExtinction;row.relativeTransparency=null;row.transparencyInfo=null;
+   if(row.recovery){row.referenceSignalRatio=null;row.recoveryEstimate=null;}
    row.skyQuality=null;row.skyQualityInfo=null;delete row.skyQualityModes;row.cloudExtinction=null;row.cloudExtinctionInfo=null;}
 /** Cloud extinction is a signed magnitude residual. A zero is valid only when
  * native measurementFlags bit 0x40 is set. Keep the native estimator unchanged;
@@ -3734,7 +3978,8 @@ function sqrActiveRegions(o){return o.measureCorners?[0,1,2,3,4,5]:[0];}
 function sqrMissingCornerMeasurements(session){return !session||session.groups.some(g=>sqrGroupRows(g).some(r=>[1,2,3,4,5].some(i=>!r.metrics[i])||!sqrBackgroundComplete(r,true)));}
 // Corner inclusion is session data, never a saved preference. Partial results
 // count too, so unavailable regions remain visible for review after an abort.
-function sqrHasCornerMeasurements(session){return !!session?.groups.some(g=>sqrGroupRows(g).some(r=>[1,2,3,4,5].some(i=>!!r.metrics[i]||Object.prototype.hasOwnProperty.call(r.backgroundMeans?.previews||{},i))));}
+function sqrGroupHasCorners(g){return sqrGroupRows(g).some(r=>[1,2,3,4,5].some(i=>!!r.metrics[i]||Object.prototype.hasOwnProperty.call(r.backgroundMeans?.previews||{},i)));}
+function sqrHasCornerMeasurements(session){return !!session?.groups.some(sqrGroupHasCorners);}
 /** Bound regional concurrency by this machine's permitted CPU count and current
  * free memory. Extra native workers hide scheduling waits for small crops; they
  * do not increase the application's CPU or file-I/O limits. Reserve at most a
@@ -3792,7 +4037,10 @@ function sqrMeasureBatch(jobs,o,useCache=false,extinctionSensitivity=null){
             {valid:false,error:ok?'No measurement returned':'Measurement failed'};
          if(j.region===0&&!j.row.isMaster&&j.measureMetrics!==false&&p.extendedMeasurements)
             j.row.metrics[0].trails=sqrNativeTrails(m);
-         if(j.region===0)j.extinction=sqrNativeExtinction(m);}
+         if(j.region===0){
+            j.extinction=sqrNativeExtinction(m);
+            if(j.measureMetrics===false)j.signal=m?.[ImageAnalysis.measurements_measurementPSFSignalWeight];
+         }}
    }
 }
 /** Native extinction is relative to the submitted set. Reevaluate cached field
@@ -3937,7 +4185,8 @@ function sqrConfigureCornerSize(g,o,reset=false){
    let regions=sqrRegions(g.roi,g.cornerPatch??o.patch);
    if(JSON.stringify(g.regions)===JSON.stringify(regions))return false;
    g.regions=regions;
-   for(let r of sqrGroupRows(g)){
+   // A recovered score must not compare old patches with the new geometry.
+   for(let r of sqrDisplayRows(g)){
       for(let i=1;i<=5;++i)delete r.metrics[i];
       if(r.backgroundMeans)r.backgroundMeans.previews={};
    }
@@ -4022,7 +4271,7 @@ function sqrAnalyze(session,notify){
        let roi=[0,0,g.width,g.height];
        for(let r of g.rows){r.metrics={};sqrClearTransparency(r);delete r.backgroundMeans;delete r.measureError;}
        let items=g.rows.map(r=>({path:r.registered.path,width:g.width,height:g.height,channels:g.channels,margin:o.margin}));
-       let bounds=sqrMapPreparation(items,sqrPrepareBounds,[sqrReadImage,sqrPreparationAbort,sqrBounds],notify,'Checking registered borders — '+g.label);
+       let bounds=sqrMapPreparation(items,sqrPrepareBounds,[sqrReadImage,sqrPreparationAbort,sqrGuardedField,sqrBounds],notify,'Checking registered borders — '+g.label);
        for(let i=0;i<g.rows.length;++i){let result=bounds[i];if(result.error)g.rows[i].measureError=result.error;
           else{let b=result.bounds;roi=[Math.max(roi[0],b[0]),Math.max(roi[1],b[1]),Math.min(roi[2],b[2]),Math.min(roi[3],b[3])];}}
        if(roi[2]-roi[0]<g.width*.5||roi[3]-roi[1]<g.height*.5)throw new Error('Insufficient common field: '+g.label);
@@ -4051,6 +4300,49 @@ function sqrExcludeMasterScore(row){
 // ties in the same direction for the rank columns and the active Score.
 function sqrCompareScores(a,b,key='score'){
    return (a[key]??Infinity)-(b[key]??Infinity)||a.registered.path.localeCompare(b.registered.path);
+}
+// The mask percentage describes the whole file. ImageAnalysis fits stars
+// inside a clear rectangle of the common field, which can be much smaller.
+// Only project the two extensive measurements, preserving all native values
+// (including the actual number of stars for the minimum-star requirement).
+function sqrRecoveryEstimate(row,field){
+   const m=row.metrics[0],box=row.clearRegions?.[0];
+   if(!m?.valid||!field||!box||box[0]>=box[2]||box[1]>=box[3]||
+      box[0]<field[0]||box[1]<field[1]||box[2]>field[2]||box[3]>field[3])return null;
+   const area=r=>(r[2]-r[0])*(r[3]-r[1]),fraction=area(box)/area(field);
+   if(!(fraction>0&&fraction<=1))return null;
+   // PSF signal weight contains a product of two stellar flux sums
+   // (ImageAnalysis, eq. 17). Prefer the measured reference ratio to
+   // assuming a spatially uniform distribution of stellar flux.
+   const matched=fraction<1&&Number.isFinite(row.referenceSignalRatio)&&row.referenceSignalRatio>0;
+   const signal=m.signal*(matched?row.referenceSignalRatio:1/(fraction*fraction));
+   return {fraction,stars:m.stars/fraction,signal,matched};
+}
+// Estimate the normalized position a recovery would achieve against the
+// ordinary lights alone. Ties split the credit. Never insert a recovery
+// into the rank population, even when comparing several recoveries.
+function sqrRecoveryRankScore(row,ordinary,withCorners){
+   const values=[];
+   for(const key of ['scoreWithoutCorners',...(withCorners?['scoreWithCorners']:[]),'scoreCorrelated']){
+      const score=row[key];if(!Number.isFinite(score))continue;
+      let n=0,below=0;
+      for(const r of ordinary)if(Number.isFinite(r[key])){
+         ++n;below+=r[key]<score?1:r[key]===score?0.5:0;
+      }
+      if(n)values.push(below/n);
+   }
+   return values.length?values.reduce((sum,v)=>sum+v,0)/values.length:null;
+}
+function sqrRecoveryScoreTip(row){
+   const e=row.recoveryEstimate,m=row.metrics[0];
+   if(!e)return SQR_RECOVERY_INFO+'\n'+(m?.error||'Measure the group to compare this light with valid ordinary subframes.');
+   return SQR_RECOVERY_INFO+'\nClear PSF field '+sqrFmt(100*e.fraction,1)+'% of the common field. Border mask '+sqrFmt(row.recovery.percent,1)+'% of the image.'+
+      '\nStars '+m.stars+' measured, '+sqrFmt(e.stars,0)+' estimated for the common field.'+
+      '\nPSF signal weight '+sqrFmt(m.signal,5)+' measured, '+sqrFmt(e.signal,5)+' estimated'+
+      (e.fraction===1?' (full field).':e.matched?' using the reference light.':' using the squared area ratio.')+
+      '\n'+(Number.isFinite(row.score)?'Estimated Score '+sqrFmt(row.score,3)+(Number.isFinite(row.scoreRankOfRanks)?' from relative positions in the available rankings.':'.'):
+         'No comparable score is available with the selected indicators.')+
+      (row.dataReviewReasons?.length?'\n'+row.dataReviewReasons.join('\n'):'');
 }
 // Rank 1 is the lowest (worst) finite subframe score. Missing scores and masters
 // receive no rank. Table filtering happens after this complete population.
@@ -4105,8 +4397,8 @@ function sqrApplyRankOfRanks(row,automatic){
  * Baselines include rejected subframes but exclude the integrated master. */
 function sqrMeanComparisons(group,o,guideEnabled=false){
    let sky=sqrSkyScoreChoice(o),components=[
-      {label:'PSF signal weight',weight:o.signalWeight,lower:true,value:r=>sqrKPIValue(r,SQR_KPIS[1])},
-      {label:'Star count',weight:o.starsWeight,lower:true,value:r=>sqrKPIValue(r,SQR_KPIS[2])},
+      {label:'PSF signal weight',weight:o.signalWeight,lower:true,value:r=>r.recovery?r.recoveryEstimate?.signal:sqrKPIValue(r,SQR_KPIS[1])},
+      {label:'Star count',weight:o.starsWeight,lower:true,value:r=>r.recovery?r.recoveryEstimate?.stars:sqrKPIValue(r,SQR_KPIS[2])},
       {label:'Field FWHM',weight:o.fwhmWeight,value:r=>sqrKPIValue(r,SQR_KPIS[3])},
       {label:'Field eccentricity',weight:o.eccentricityWeight,value:r=>sqrKPIValue(r,SQR_KPIS[5])},
       {label:sky.name,backgroundMode:'field',lower:sky.higher,weight:o.backgroundWeight,value:r=>sqrSkyScoreValue(r,o,false)},
@@ -4261,7 +4553,9 @@ function sqrNativeTrails(m){
    // ImageAnalysis stores zero for undefined integers. Bit 0x08 validates Trails.
    return (m?.[C.measurements_measurementFlags]&0x08)&&Number.isInteger(count)&&count>=0?count:null;
 }
-function sqrTrailPending(row){return row.metrics?.[0]?.trails>0&&!row.metrics[0].trailReviewed;}
+// Only confirmed bands belong to the row. Editor previews and cancelled
+// changes stay local, and a rescan reloads the mask for this file revision.
+function sqrTrailPending(row){return row.metrics?.[0]?.trails>0&&!row.trailBands?.length;}
 function sqrNeedsReview(row){return !!(row.candidate||row.trailReview);}
 function sqrRefreshTrailReview(group){
    const kept=group.rows.filter(r=>!r.isMaster&&!r.moved&&!r.reject).length;
@@ -4284,7 +4578,7 @@ function sqrTrailNotice(retained){
  * from the current table sort or visible row number. No image reads are needed. */
 function sqrReviewToolTip(row,group,options){
    if(row.isMaster)return SQR_MASTER_SCORE_INFO;
-   let trail=row.trailReview?'ImageAnalysis detected '+row.metrics[0].trails+' trail(s) in the common usable field. Fewer than '+SQR_TRAIL_REVIEW_LIMIT+' subframes are retained in this group. Inspect the frame in Blink, then choose Keep despite trail or mark it for rejection.':'';
+   let trail=row.trailReview?'ImageAnalysis detected '+row.metrics[0].trails+' trail(s) in the common usable field. Fewer than '+SQR_TRAIL_REVIEW_LIMIT+' subframes are retained in this group. Inspect the frame in Blink. Save a trail mask with the brush to clear the trail flag, or mark the frame for rejection.':'';
    if(trail&&(group.reviewComplete||!row.candidate))return trail;
    if(group.reviewComplete)return 'Review completed by accepting the rejection recommendation for this group. Measurements and score details remain available.';
    if(!row.candidate)return '';
@@ -4323,18 +4617,20 @@ function sqrReviewDetails(row){
    let state=row.recovery?(row.reject?'Recovered · excluded':'Recovered · retained'):row.isMaster?'Master · comparison only':row.moved?'Original moved':row.reject?'Reject original':'Keep original';
    if(!row.isMaster&&sqrNeedsReview(row))state+=' · REVIEW';
    let guide=row.isMaster?'':row.guiding?(row.guiding.scorable?row.guiding.category:'Unavailable')+(row.guidingIgnored?' (excluded)':''):'';
-   let summary=row.isMaster||row.recovery?'<b>'+sqrHTML(state)+'</b><br/>Excluded from Score and R1–R4 ranks.':
+   let summary=row.isMaster?'<b>'+sqrHTML(state)+'</b><br/>Excluded from Score and R1–R4 ranks.':
+      row.recovery?'<b>'+sqrHTML(state)+'</b> · Estimated Score '+sqrFmt(row.score,3)+'<br/>Border mask '+sqrFmt(row.recovery.percent,1)+'% · Unranked':
       '<b>'+sqrHTML(state)+'</b> · Score: '+sqrFmt(row.score)+'<br/><b>Main issue:</b> '+sqrHTML(row.mainIssue||'Not measured')+(guide?' · <b>Guiding:</b> '+sqrHTML(guide):'');
    if(row.trailReview)summary+=' · <b>Inspect trail in Blink</b>';
    if(row.wbppReason)summary+='<br/><b>WBPP:</b> '+sqrHTML(row.wbppReason);
-   let summaryTip=row.isMaster?SQR_MASTER_SCORE_INFO:[row.wbppReason,row.mainIssueDetail,...(row.reasons||[]),...(row.dataReviewReasons||[])].filter(Boolean).join('\n');
+   let summaryTip=row.isMaster?SQR_MASTER_SCORE_INFO:row.recovery?sqrRecoveryScoreTip(row):[row.wbppReason,row.mainIssueDetail,...(row.reasons||[]),...(row.dataReviewReasons||[])].filter(Boolean).join('\n');
    if(row.guiding)summaryTip+='\n'+sqrGuideReport(row);
    let metricsTip='FWHM is in pixels. Eccentricity: 0 = round, toward 1 = elongated. Stars is the detected count. — = unavailable.\n'+headers.map((h,i)=>{
       let m=row.metrics[i];return h+': '+(m?.valid?'FWHM '+sqrFmt(m.fwhm,1)+' px; eccentricity '+sqrFmt(m.eccentricity,2)+'; '+sqrFmt(m.stars,0)+' stars.':m?(m.error||'Insufficient valid star measurements.'):'Not measured.');}).join('\n');
-   let label=row.isMaster?'Master':row.moved?'Moved to':'Original',path=row.isMaster?row.registered.path:row.moved?row.movedTo:row.original?.path;
+   let label=row.isMaster?'Master':row.returnedTo?'Returned to':row.moved?'Moved to':'Original',
+       path=row.isMaster?row.registered.path:row.returnedTo||row.movedTo||row.original?.path;
    let name=path?sqrFileName(path):row.match||'No associated original';if(name.length>90)name=name.slice(0,54)+'…'+name.slice(-30);
    return {summary,summaryTip,metrics,metricsTip,source:'<b>'+label+':</b> '+sqrHTML(name),
-      sourceTip:label+': '+(path||row.match||'No associated original')+'\nRegistered: '+row.registered.path};
+      sourceTip:label+': '+(path||row.match||'No associated original')+(row.rawBackup?'\nUntouched exposure: '+row.rawBackup:'')+'\nRegistered: '+row.registered.path};
 }
 /** Recompute derived data from cached measurements. Manual weights always produce
  * R1/R2 first. R3 requires a qualifying KPI; R4 combines available ranks.
@@ -4353,13 +4649,16 @@ function sqrRank(session){
       for(let r of diagnostics)r.skyBackground=sqrSkyBackground(r,o.measureCorners);
       sqrUpdateSkyQuality(g,o.measureCorners);
       let sky=sqrSkyScoreChoice(o),skyField=sqrSummary(g.rows.map(r=>sqrSkyScoreValue(r,o,false)).filter(Number.isFinite)),skyCorner=sqrSummary(g.rows.map(r=>sqrSkyScoreValue(r,o,true)).filter(Number.isFinite));
-      for(let r of diagnostics)for(let i=0;i<6;++i)if(r.metrics[i]){let m=r.metrics[i];m.valid=sqrMetricValid(m,o.minStars,i===0);if(m.valid)delete m.error;else if('fwhm' in m)m.error='Insufficient valid PSF measurements';}
+      for(let r of diagnostics)sqrReassessMetrics(r,o.minStars);
       let valid=g.rows.filter(r=>r.metrics[0]?.valid);
       let signal=sqrSummary(valid.map(r=>r.metrics[0].signal)),stars=sqrSummary(valid.map(r=>r.metrics[0].stars)),fwhm=sqrSummary(valid.map(r=>r.metrics[0].fwhm));
       let eccentricity=sqrSummary(valid.filter(r=>sqrEccentricityValid(r.metrics[0])).map(r=>r.metrics[0].eccentricity));
       let corners=[2,3,4,5].map(i=>({width:sqrSummary(valid.filter(r=>r.metrics[i]?.valid).map(r=>r.metrics[i].fwhm)),
          ratio:sqrSummary(valid.filter(r=>r.metrics[i]?.valid&&r.metrics[1]?.valid).map(r=>r.metrics[i].fwhm/r.metrics[1].fwhm)),
          eccentricity:sqrSummary(valid.filter(r=>sqrEccentricityValid(r.metrics[i])).map(r=>r.metrics[i].eccentricity))}));
+      // Score against ordinary lights only. 'diagnostics' can receive scores,
+      // while 'all' deliberately excludes recoveries from every rank and fit.
+      const recoverySignature=g.recoveredRows?.length&&g.measureSignature&&valid.length?sqrRecoverySignature(g):null;
       let scoring=new Map;
       for(let r of diagnostics){r.candidate=false;r.score=null;r.scoreWithoutCorners=null;r.scoreWithCorners=null;r.scoreCorrelated=null;r.rankCorrelated=null;r.rank=null;r.reasons=[];r.cornerSeverity=null;r.measuredCornerSeverity=null;r.worstCorner='';
          r.mainIssue='Missing data';r.mainIssueDetail='Field measurement unavailable.';r.scoreContributions=[];r.dataReviewReasons=[];r.needsDataReview=true;r.insufficientCorners=0;
@@ -4373,7 +4672,9 @@ function sqrRank(session){
          r.measuredCornerSeverity=r.cornerSeverity=corner;r.worstCorner=cs.length?cs[0].region:'';
          if(r.recovery){
             r.mainIssue='Border mask '+r.recovery.percent.toFixed(1)+'%';r.mainIssueDetail=SQR_RECOVERY_INFO;
-            r.needsDataReview=false;r.reasons=[SQR_RECOVERY_INFO];continue;
+            r.needsDataReview=false;r.scoreRankOfRanks=null;
+            r.recoveryEstimate=recoverySignature&&r.measureSignature===recoverySignature?sqrRecoveryEstimate(r,g.regions[0]):null;
+            if(!r.recoveryEstimate)continue;
          }
          let m=r.metrics[0];if(!m?.valid){r.candidate=!r.isMaster;r.reasons.push('Field measurement unavailable');
             r.dataReviewReasons=['Field PSF measurements are unavailable or insufficient'+(m?.error?': '+m.error:'.')];
@@ -4381,24 +4682,29 @@ function sqrRank(session){
             if(r.guiding)r.reasons.push(r.guiding.scorable?r.guiding.category:r.guiding.reason);continue;}
          // Retain the master's corner diagnostic, but never build scoring parts for it.
          if(r.isMaster)continue;
-         let parts=[{key:'signalWeight',issue:'Weak signal',name:'Low PSF signal weight',z:sqrBad(m.signal,signal,true)},
-            {key:'starsWeight',issue:'Few stars',name:'Low star count',z:sqrBad(m.stars,stars,true)},
+         const field=r.recovery?r.recoveryEstimate:m;
+         let parts=[{key:'signalWeight',issue:'Weak signal',name:'Low PSF signal weight',z:sqrBad(field.signal,signal,true)},
+            {key:'starsWeight',issue:'Few stars',name:'Low star count',z:sqrBad(field.stars,stars,true)},
             {key:'fwhmWeight',issue:'Large stars',name:'Large field FWHM',z:sqrBad(m.fwhm,fwhm,false)}];
-         if(sqrEccentricityValid(m))parts.push({key:'eccentricityWeight',issue:'Elongated stars',name:'High field eccentricity',z:sqrBad(m.eccentricity,eccentricity,false)});
+         if(sqrEccentricityValid(m)&&Number.isFinite(eccentricity.median))parts.push({key:'eccentricityWeight',issue:'Elongated stars',name:'High field eccentricity',z:sqrBad(m.eccentricity,eccentricity,false)});
          if(guideAvailable&&!r.isMaster&&r.guiding?.scorable)parts.push({key:'guideWeight',issue:r.guiding.category,name:r.guiding.category,z:r.guidePenalty,guiding:true});
-         let skyPart=withCorners=>{let value=sqrSkyScoreValue(r,o,withCorners);return value===null?null:{key:'backgroundWeight',kpi:sky.key,issue:sky.issue,name:sky.issue,z:sqrBad(value,withCorners?skyCorner:skyField,sky.higher)};};
+         let skyPart=withCorners=>{
+            const value=sqrSkyScoreValue(r,o,withCorners),baseline=withCorners?skyCorner:skyField;
+            if(value===null||!Number.isFinite(baseline.median))return null;
+            return {key:'backgroundWeight',kpi:sky.key,issue:sky.issue,name:sky.issue,z:sqrBad(value,baseline,sky.higher)};
+         };
          scoring.set(r,{parts,skyField:skyPart(false),skyCorner:skyPart(true),corner:cs[0],cornerCount:cs.length,missingShape:[2,3,4,5].some(i=>!sqrEccentricityValid(r.metrics[i]))});
       }
       let manual={...o,correlationOnly:false,guideWeight:guideEnabled?o.guideWeight:0};
       sqrMeanComparisons(g,manual,guideEnabled);
-      for(let r of all){let data=scoring.get(r);if(!data)continue;
+      for(let [r,data] of scoring){
          let missingFieldShape=o.eccentricityWeight>0&&!sqrEccentricityValid(r.metrics[0]);
          r.scoreWithoutCorners=missingFieldShape||o.backgroundWeight>0&&!data.skyField?null:sqrWeightedScore(sqrScoreParts(r,data,manual,false));
          if(data.cornerCount===4&&!data.missingShape&&!missingFieldShape&&r.metrics[1]?.valid&&(!(o.backgroundWeight>0)||data.skyCorner))r.scoreWithCorners=sqrWeightedScore(sqrScoreParts(r,data,manual,true));
          sqrApplyScore(r,data,manual,guideEnabled);
       }
       sqrAssignRanks(all,'scoreWithoutCorners','rankWithoutCorners');sqrAssignRanks(all,'scoreWithCorners','rankWithCorners');
-      let manualStates=new Map(all.map(r=>[r,sqrScoreState(r)]));
+      let manualStates=new Map(diagnostics.map(r=>[r,sqrScoreState(r)]));
       {
          let components=[...sqrScoreComponents(o).slice(0,-1),...SQR_CORNER_COMPONENTS].map(c=>sqrScoreCorrelation(g,c,o,guideAvailable));
          let auto={...o,correlationOnly:true,rankOfRanks:false};for(let c of [...SQR_SCORE_COMPONENTS,...SQR_CORNER_COMPONENTS])auto[c.weight]=0;
@@ -4412,7 +4718,7 @@ function sqrRank(session){
          let selectedCorners=SQR_CORNER_COMPONENTS.filter(c=>auto[c.weight]>0);
          // With no eligible KPIs, preserve manual evaluation and leave the R3
          // score/rank null. R4 must omit R3 rather than count manual ranks twice.
-         if(g.correlationScoring.available)for(let r of all){let data=scoring.get(r);if(data){
+         if(g.correlationScoring.available)for(let [r,data] of scoring){
             data.regionalParts=[];
             for(let c of selectedCorners){let value=sqrKPIValue(r,c);if(value===null)continue;
                // Reuse the already computed per-corner robust baselines.
@@ -4420,7 +4726,7 @@ function sqrRank(session){
                data.regionalParts.push({key:c.weight,kpi:c.kpi,issue:c.metric==='fwhm'?'Large corner stars':'Elongated stars',name:c.label,z:sqrBad(value,baseline,false)});
             }
             sqrApplyScore(r,data,auto,autoGuide);r.scoreCorrelated=r.score;
-         }}
+         }
          sqrAssignRanks(all,'scoreCorrelated','rankCorrelated');
       }
       sqrRankOfRanks(all,o.measureCorners);
@@ -4430,11 +4736,15 @@ function sqrRank(session){
          o.measureCorners?'rankWithCorners':'rankWithoutCorners';
       // Restore every manual tooltip and missing-data flag when R3 is only a
       // comparison column. R4 combines the ranks and retains both data checks.
-      for(let r of all){let automatic=sqrScoreState(r);
+      for(let r of diagnostics){let automatic=sqrScoreState(r);
          // Also discard legacy scores/flags when a cached master has missing measurements.
          if(r.isMaster){sqrExcludeMasterScore(r);continue;}
          if(!o.correlationOnly||o.rankOfRanks||!g.correlationScoring.available)Object.assign(r,manualStates.get(r));
-         if(o.rankOfRanks)sqrApplyRankOfRanks(r,automatic);
+         if(r.recovery){
+            if(o.rankOfRanks)r.score=r.scoreRankOfRanks=sqrRecoveryRankScore(r,g.rows,o.measureCorners);
+            r.mainIssue='Border mask '+r.recovery.percent.toFixed(1)+'%';
+            r.mainIssueDetail=sqrRecoveryScoreTip(r);
+         }else if(o.rankOfRanks)sqrApplyRankOfRanks(r,automatic);
       }
       // Worst-first ranks and REVIEW quotas retain their meaning after inversion.
       let sorted=valid.slice().sort(sqrCompareScores);
@@ -4468,7 +4778,154 @@ function sqrReference(group,choice,row=null){
  * Check source containment, light-frame identity, unchanged fingerprints and
  * destination collisions. Preserve relative paths and refuse overwrites.
  * Returned entries retain row references for updating the in-memory review. */
-function sqrMovePlan(session){
+function sqrPendingReturn(r){return !!r.recovery&&r.approved&&!r.reject&&!r.moved&&!r.returnedTo;}
+function sqrPendingTrail(r){
+   // A previous run's raw mask prevents a second raw export, not local edits.
+   return sqrRetainedRegistered(r)&&!r.recovery&&!!r.trailBands?.length&&!sqrTrailExported(r)&&!r.original?.keywords?.SQRTRAW;
+}
+function sqrTrailMove(p){return p.kind==='trail-copy'||p.kind==='trail-overwrite';}
+function sqrTrailTarget(source,kind){
+   return kind==='trail-copy'?sqrDir(source)+'/'+sqrBase(source)+'_SQR-trail'+File.extractExtension(source):source;
+}
+function sqrVerifyTrailSource(o,row){
+   const m=row.registered,saved=sqrReadTrailState(o.wbpp,row);
+   if(sqrFingerprint(m.path)!==m.fingerprint||!saved.trailBands.length||
+      JSON.stringify(saved.trailBands)!==JSON.stringify(row.trailBands)||
+      saved.trailCopy!==(row.trailCopy||'')||saved.trailCopyFingerprint!==(row.trailCopyFingerprint||'')||
+      (saved.trailCopy&&sqrFingerprint(saved.trailCopy)!==saved.trailCopyFingerprint))
+      throw Error('Registered light or saved trail repair changed. Refresh the file list: '+m.path);
+   // Recheck the sibling on disk at preflight and again before replacing
+   // the original. A stale review row must never bypass a live Copy.
+   if(sqrMatchingTrailCopy(row,row.original))throw Error(SQR_TRAIL_UNDO);
+   return JSON.stringify([m.fingerprint,saved]);
+}
+function sqrOccupied(path){return File.exists(path)||File.directoryExists(path);}
+function sqrReturnPaths(journal,relative){
+   const name=sqrFileName(journal);
+   if(!/^SQR-moves-[\dT-]+Z\.json$/.test(name))throw Error('Invalid recovery journal name.');
+   const dir=sqrDir(journal)+'/.sqr-recovery-backups/'+sqrBase(name);
+   return {backup:dir+'/original/'+relative,withdrawn:dir+'/masked/'+relative};
+}
+// WBPP groups GAIN by its literal keyword value. PixInsight's FITS writer
+// emits even integral numbers with a decimal point. Fix just the value field
+// of the primary header on the staged file, before verification and journaling.
+// Never round a fractional setting or invent a missing GAIN.
+function sqrNormalizeFitsGain(path,gain){
+   if(!/\.(?:fits?|fts)$/i.test(path)||!String(gain??'').trim()||!Number.isSafeInteger(Number(gain)))return null;
+   const expected=String(Number(gain)),file=new File;
+   sqrNoLinkedPath(path);
+   try{
+      file.openForReadWrite(path);
+      let offset=-1,changed=false,checksum=false;
+      for(let pos=0;pos+2880<=file.size;pos+=2880){
+         const block=file.read(DataType.ByteArray,2880).toString();
+         for(let i=0;i<2880;i+=80){
+            const name=block.slice(i,i+8);
+            if(name==='END     '){
+               if(offset<0)throw Error('Missing GAIN in the returned FITS header.');
+               if(changed){
+                  if(checksum)throw Error('Cannot change GAIN in a checksummed FITS header.');
+                  file.position=offset;
+                  file.outText(expected.padStart(20,' '));
+               }
+               return expected;
+            }
+            if(name==='CHECKSUM')checksum=true;
+            if(name!=='GAIN    ')continue;
+            const card=block.slice(i,i+80),value=card.slice(10,30).trim();
+            if(offset>=0||card.slice(8,10)!=='= '||!/^ *(?:\/|$)/.test(card.slice(30))||
+               !value||Number(value)!==Number(gain))throw Error('Unexpected or ambiguous GAIN in the returned FITS header.');
+            offset=pos+i+10;changed=value!==expected;
+         }
+      }
+      throw Error('Incomplete FITS header in returned light: '+path);
+   }finally{if(file.isOpen)file.close();}
+}
+// FITS writers may format numeric keywords differently (e.g. 1 as 1.).
+// Preserve the actual camera settings and the complete acquisition timestamp.
+function sqrCheckReturnedMetadata(raw,path,expectedGain=null){
+   const m=sqrMetadata(path);
+   if(expectedGain!==null&&m.gain!==expectedGain)throw Error('Returned FITS GAIN is not the expected integer: '+path);
+   if(!sqrIsLight({...m,path:raw.path})||m.keywords.SQRMASK!=='T'||
+      ['width','height','channels','camera','filter','object','exposure','date'].some(k=>raw[k]!==m[k])||
+      ['binX','binY','gain'].some(k=>!sqrSameNumericSetting(raw[k],m[k]))||
+      ['OFFSET','READMODE','SET-TEMP'].some(k=>!sqrSameNumericSetting(raw.keywords[k],m.keywords[k]))||
+      sqrRecoveryStart(raw)!==sqrRecoveryStart(m))throw Error('Returned light failed metadata verification: '+path);
+}
+// An unchanged return carries no new FITS keyword. Verify the entire file
+// against the untouched exposure both before moving it and on Undo.
+function sqrVerifyRawCopy(original,path){
+   const source=new File,copy=new File;
+   try{
+      source.openForReading(original);copy.openForReading(path);
+      if(source.size!==copy.size)throw Error('Raw copy size changed.');
+      for(let left=source.size;left>0;){
+         const n=Math.min(left,1024*1024);
+         if(source.read(DataType.ByteArray,n).toBase64()!==copy.read(DataType.ByteArray,n).toBase64())
+            throw Error('Returned raw copy failed verification.');
+         left-=n;
+      }
+   }finally{if(source.isOpen)source.close();if(copy.isOpen)copy.close();}
+}
+// Read the uncalibrated sensor samples in their native format. Keep the file
+// keywords separately because opening a view can round a FITS timestamp.
+function sqrWriteReturnedLight(p,path){
+   if(!p.mask.rects.length){
+      sqrNoLinkedPath(path);
+      if(sqrOccupied(path))throw Error('Return path is occupied: '+path);
+      File.copyFile(path,p.source);
+      sqrVerifyRawCopy(p.source,path);
+      return;
+   }
+   const raw=p.row.original,ext=File.extractExtension(p.source);
+   const input=new FileFormatInstance(new FileFormat(ext,true,false)),out=new FileFormatInstance(new FileFormat(ext,false,true));
+   let win=null,check=[];
+   try{
+      const desc=input.open(p.source,'verbosity 0');
+      if(desc?.length!==1||![1,3].includes(desc[0].numberOfChannels)||desc[0].numberOfChannels!==raw.channels)
+         throw Error('Expected a single monochrome or RGB raw light.');
+      const d=desc[0];
+      win=new ImageWindow(raw.width,raw.height,raw.channels,d.bitsPerSample,d.ieeefpSampleFormat,raw.channels===3);
+      const view=win.mainView,im=view.image;
+      view.beginProcess();
+      try{
+         if(!input.readImage(im)||im.width!==raw.width||im.height!==raw.height)throw Error('Cannot read original sensor data.');
+         const zeros=new Float32Array(raw.width);
+         for(let c=0;c<raw.channels;++c)for(const rect of p.mask.rects)im.setSamples(zeros,new Rect(...rect),c);
+      }finally{view.endProcess();}
+      sqrNoLinkedPath(path);
+      if(sqrOccupied(path)||!out.create(path,'verbosity 0')||!out.setOptions(d))throw Error('Cannot create masked raw light: '+path);
+      const keys=input.keywords.filter(k=>!['CHECKSUM','DATASUM','SQRMASK'].includes(k.name.toUpperCase()));
+      keys.push(new FITSKeyword('SQRMASK','T','SQR mask applied to uncalibrated light'));
+      if(sqrTrailMove(p)){
+         keys.push(new FITSKeyword('SQRTRAW',p.kind==='trail-copy'?"'COPY'":"'REPLACE'",'SQR trail mask in sensor coordinates'));
+         const id=sqrTrailRepairId(p.row);
+         if(id)keys.push(new FITSKeyword('SQRTRID',"'"+id+"'",'SQR registered repair identifier'));
+      }
+      out.keywords=keys;
+      if(input.format.canStoreImageProperties)for(const property of input.imageProperties){
+         const id=Array.isArray(property)?property[0]:property.id;
+         out.writeImageProperty(id,input.readImageProperty(id));
+      }
+      if(!out.writeImage(im)||!out.close())throw Error('Could not write masked raw light.');
+      input.close();
+      sqrCheckReturnedMetadata(raw,path,sqrNormalizeFitsGain(path,raw.gain));
+      check=ImageWindow.open(path);
+      const saved=check[0].mainView.image;
+      if(saved.bitsPerSample!==im.bitsPerSample||saved.isReal!==im.isReal)throw Error('Raw sample format changed.');
+      const a=new Float64Array(raw.width*64),b=new Float64Array(a.length);
+      for(let c=0;c<raw.channels;++c)for(let y=0;y<raw.height;y+=64){
+         const end=Math.min(raw.height,y+64),rect=new Rect(0,y,raw.width,end);
+         im.getSamples(a,rect,c);saved.getSamples(b,rect,c);
+         for(let j=0;j<(end-y)*raw.width;++j)if(a[j]!==b[j])throw Error('Returned raw samples failed verification.');
+      }
+   }finally{
+      if(input.isOpen)input.close();if(out.isOpen)out.close();
+      for(const w of check)w.forceClose();if(win)win.forceClose();
+   }
+}
+function sqrMovePlan(session,trailAction='skip'){
+   if(!['skip','copy','overwrite'].includes(trailAction))throw Error('Invalid trail repair choice.');
    let o=session.options;if(!o.destination.trim())throw new Error('Choose a rejected-originals folder.');
    let root=sqrPath(o.originals),dest=sqrPath(o.destination);
    TGFileProtection.assertOutsideInstallation(root,"Original-light folder");
@@ -4488,35 +4945,148 @@ function sqrMovePlan(session){
       if(!sqrUnder(target,dest)||sources[sqrKey(source)]||targets[sqrKey(target)]||File.exists(target))throw new Error('Duplicate source or occupied destination: '+target);
       sources[sqrKey(source)]=true;targets[sqrKey(target)]=true;plan.push({source:source,target:target,fingerprint:r.original.fingerprint,registered:r.registered?.path||'',status:'planned',row:r});
    }
-   if(!plan.length)throw new Error('No rejected originals are selected.');return plan;
+   for(const group of session.groups||[])for(const r of group.recoveredRows||[])if(sqrPendingReturn(r)){
+      const source=sqrPath(r.original.path),relative=source.slice(dest.length+1),target=sqrPath(root+'/'+relative);
+      if(!sqrUnder(source,dest)||!sqrUnder(target,root)||sqrUnder(target,dest)||!sqrImageFile(source)||
+         sqrUnder(source,sqrPath(o.wbpp))||sqrUnder(target,sqrPath(o.wbpp))||
+         relative.split('/').some(part=>/^\.sqr-(recovery-backups|return|trail-copies)$/i.test(part)))throw Error('Invalid raw return path: '+source);
+      sqrNoLinkedPath(source);sqrNoLinkedPath(target);
+      for(const key of [sqrKey(source),sqrKey(target)])if(sources[key]||targets[key])throw Error('Conflicting moves: '+source);
+      if(sqrOccupied(target))throw Error('Cannot replace an existing original: '+target);
+      sqrValidateRecovery(r,group,o);
+      let mask;
+      try{
+         if(!sqrIsLight(sqrMetadata(source)))throw Error('Prepare this light again.');
+         if(r.borderMask.detected===false)mask=sqrObstructionLimits([],r.original.width,r.original.height);
+         else{
+            if(!r.sensorTransform)throw Error(r.returnError||'Prepare this light again.');
+            mask=sqrSensorMask(r);
+         }
+      }catch(e){throw Error('Cannot return '+source+'. '+e+'\nMark this recovery Reject to skip it during the move.');}
+      sources[sqrKey(source)]=true;targets[sqrKey(target)]=true;
+      plan.push({kind:'recovery',source,target,relative,mask,fingerprint:r.original.fingerprint,row:r});
+   }
+   if(trailAction!=='skip')for(const row of sqrDecisionRows(session))if(sqrPendingTrail(row)){
+      if(!row.original||!['Verified','Manually verified'].includes(row.match))
+         throw Error('Verify the original for '+sqrFileName(row.registered.path)+' or leave trail repairs unchanged.');
+      const source=sqrPath(row.original.path),relative=source.slice(root.length+1),kind='trail-'+trailAction;
+      const target=sqrTrailTarget(source,kind),registered=row.registered.path;
+      if(!sqrUnder(source,root)||sqrUnder(source,dest)||sqrUnder(source,sqrPath(o.wbpp))||!sqrImageFile(source)||
+         relative.split('/').some(part=>/^\.sqr-(recovery-backups|return|trail-copies)$/i.test(part)))
+         throw Error('Invalid original path for a trail repair: '+source);
+      sqrNoLinkedPath(source);sqrNoLinkedPath(target);
+      for(const path of [source,target])if(sources[sqrKey(path)]||targets[sqrKey(path)])throw Error('Conflicting moves: '+path);
+      if(kind==='trail-copy'&&sqrOccupied(target))throw Error('The trail copy already exists: '+target);
+      const raw=sqrMetadata(source),fingerprint=raw.fingerprint,regTime=sqrRecoveryStart(row.registered);
+      if(fingerprint!==row.original.fingerprint||!sqrIsLight(raw)||raw.keywords.SQRTRAW||!sqrCompatible(row.registered,raw)||
+         (regTime!==null&&sqrRecoveryStart(raw)!==null&&regTime!==sqrRecoveryStart(raw)))
+         throw Error('Original changed or no longer matches the registered light: '+source);
+      const repair=sqrVerifyTrailSource(o,row);
+      sources[sqrKey(source)]=true;targets[sqrKey(target)]=true;
+      plan.push({kind,source,target,relative,registered,fingerprint,repair,row});
+   }
+   if(!plan.length&&!sqrDecisionRows(session).some(sqrPendingTrail))throw new Error('No originals are marked for rejection or return.');
+   return plan;
+}
+function sqrMoveIdentity(plan){return JSON.stringify(plan.map(p=>[p.kind,p.source,p.target,p.fingerprint,p.registered,p.repair,p.mask?.rects]));}
+// A return consists of two renames, each on one volume. Keep the pristine
+// source until its returned copy has passed a full read-back check.
+function sqrReturnLight(p,entry,journalPath,journal){
+   const dir=sqrDir(p.target)+'/.sqr-return',backup=entry.backup;
+   sqrNoLinkedPath(dir);if(backup)sqrNoLinkedPath(backup);
+   const created=!File.directoryExists(dir);
+   if(created)File.createDirectory(dir,true);
+   const staged=File.uniqueFileName(dir,20,'SQR-',File.extractExtension(p.source));
+   try{
+      sqrWriteReturnedLight(p,staged);
+      const trail=sqrTrailMove(p),overwrite=p.kind==='trail-overwrite';
+      const result=trail?sqrMetadata(staged):null;
+      if(trail&&(result.keywords.SQRTRAW!==(overwrite?'REPLACE':'COPY')||
+         (result.keywords.SQRTRID||'')!==sqrTrailRepairId(p.row)||sqrVerifyTrailSource(journal,p.row)!==p.repair))
+         throw Error('Cannot verify the saved trail repair.');
+      if(trail){
+         entry.registeredFingerprint=p.row.registered.fingerprint;
+         entry.repairId=sqrTrailRepairId(p.row);
+         // Duplicating an overwrite also duplicates its ID. Remember the
+         // export target so a leftover duplicate cannot relock it after Undo.
+         // This hint is compared with scanned files, never opened as a path.
+         if(entry.repairId){
+            const path=sqrTrailPlanPath(journal.wbpp,p.row),saved=JSON.parse(File.readTextFile(path));
+            if(saved.folder!==entry.repairId||saved.sourceFingerprint!==entry.registeredFingerprint)
+               throw Error('The saved trail repair changed during export.');
+            saved.exportTarget=p.target;
+            TGFileProtection.writeTextFile(path,JSON.stringify(saved),'Registered trail repair');
+            p.row.trailTarget=p.target;
+         }
+      }
+      entry.destinationFingerprint=sqrFingerprint(staged);
+      entry.status='moving';sqrWriteJSON(journalPath,journal);
+      for(const path of [p.source,p.target,staged,backup])if(path)sqrNoLinkedPath(path);
+      if((backup&&sqrOccupied(backup))||(!overwrite&&sqrOccupied(p.target))||sqrFingerprint(p.source)!==p.fingerprint||
+         sqrFingerprint(staged)!==entry.destinationFingerprint)throw Error('Files changed during raw return.');
+      if(backup){
+         if(!File.directoryExists(sqrDir(backup)))File.createDirectory(sqrDir(backup),true);
+         File.moveFile(backup,p.source);
+      }
+      try{
+         if(backup&&sqrFingerprint(backup)!==p.fingerprint)throw Error('Could not verify the original backup.');
+         if(sqrOccupied(p.target))throw Error('Destination is occupied: '+p.target);
+         File.moveFile(p.target,staged);
+      }
+      catch(e){
+         if(backup&&!sqrOccupied(p.source))File.moveFile(p.source,backup);
+         throw e;
+      }
+      if(trail){
+         if(overwrite)p.row.original={...result,path:p.source,fingerprint:sqrFingerprint(p.source)};
+         p.row.trailReturned=p.target;
+      }else{p.row.returnedTo=p.target;p.row.rawBackup=backup;}
+      p.row.moveJournal=journalPath;
+   }finally{
+      if(File.exists(staged))TGFileProtection.removeFile(staged,'Temporary returned raw light');
+      if(created&&File.directoryExists(dir))TGFileProtection.removeDirectory(dir,'Temporary raw return folder');
+   }
 }
 /** Execute a validated plan with a journal written before the first file move.
  * Per-file rechecks catch changes since preflight. Journal states distinguish
  * planned, in-progress and completed files; failures do not imply a rollback.
  * Only verified original paths are moved; processed frames remain available. */
-function sqrMove(session,notify){
-   let plan=sqrMovePlan(session),dest=sqrPath(session.options.destination);
+function sqrMove(session,notify,expectedPlan=null){
+   const choice=expectedPlan?.find(sqrTrailMove)?.kind;
+   let plan=sqrMovePlan(session,choice==='trail-overwrite'?'overwrite':choice==='trail-copy'?'copy':'skip'),dest=sqrPath(session.options.destination);
+   if(expectedPlan&&sqrMoveIdentity(plan)!==sqrMoveIdentity(expectedPlan))throw Error('The move plan changed. Review it again.');
+   if(!plan.length)return {count:0,journal:''};
+   // Validate every mapping before the first move, even in a mixed batch.
+   for(const p of plan)if(sqrTrailMove(p)){
+      sqrTick(notify,'Mapping trail to raw light '+sqrFileName(p.source));
+      try{p.mask=sqrTrailSensorMask(p.row);}
+      catch(e){throw Error('Cannot map the trail for '+p.source+'. '+e+'\nChoose Leave unchanged to continue with the other moves.');}
+   }
    TGFileProtection.assertOutsideInstallation(dest,"Rejected-originals folder");
    let journalPath=dest+'/SQR-moves-'+sqrStamp()+'.json';
    TGFileProtection.assertOutsideInstallation(journalPath,"Move journal");
    if(File.exists(journalPath)||File.directoryExists(journalPath))throw new Error('Move journal already exists: '+journalPath);
    if(!File.directoryExists(dest))File.createDirectory(dest,true);
    let journal={schema:1,created:new Date().toISOString(),originals:sqrPath(session.options.originals),destination:dest,wbpp:sqrPath(session.options.wbpp),
-      moves:plan.map(p=>({source:p.source,target:p.target,fingerprint:p.fingerprint,registered:p.registered,status:'planned'}))};
+      moves:plan.map(p=>({source:p.source,target:p.target,fingerprint:p.fingerprint,registered:p.registered,status:'planned',
+         ...(p.kind?{kind:p.kind,backup:p.kind==='trail-copy'?null:sqrReturnPaths(journalPath,p.relative).backup,unchangedRaw:!p.mask.rects.length}:{})}))};
    sqrWriteJSON(journalPath,journal);
    session.lastMoveJournal=journalPath;
    try{for(let i=0;i<plan.length;++i){
       let p=plan[i];sqrTick(notify,'Moving original '+(i+1)+' / '+plan.length);
-      if(sqrFingerprint(p.source)!==p.fingerprint||File.exists(p.target))throw new Error('Files changed after move-plan validation.');
+      if(sqrFingerprint(p.source)!==p.fingerprint||(p.kind!=='trail-overwrite'&&sqrOccupied(p.target)))throw new Error('Files changed after move-plan validation.');
       TGFileProtection.assertOutsideInstallation(p.source,'Original light to move');
       TGFileProtection.assertOutsideInstallation(p.target,'Rejected original destination');
       let dir=sqrDir(p.target);if(!File.directoryExists(dir))File.createDirectory(dir,true);
-      journal.moves[i].status='moving';sqrWriteJSON(journalPath,journal);
-      TGFileProtection.assertOutsideInstallation(p.source,"Original light to move");
-      TGFileProtection.assertOutsideInstallation(p.target,"Rejected original destination");
-      File.moveFile(p.target,p.source);
-      // Update memory before writing the completed entry, so reporting errors do not re-enable a moved source.
-      p.row.moved=true;p.row.movedTo=p.target;p.row.moveJournal=journalPath;journal.moves[i].status='moved';
+      if(p.kind==='recovery'||sqrTrailMove(p))sqrReturnLight(p,journal.moves[i],journalPath,journal);
+      else{
+         journal.moves[i].status='moving';sqrWriteJSON(journalPath,journal);
+         TGFileProtection.assertOutsideInstallation(p.source,"Original light to move");
+         TGFileProtection.assertOutsideInstallation(p.target,"Rejected original destination");
+         File.moveFile(p.target,p.source);
+         p.row.moved=true;p.row.movedTo=p.target;p.row.moveJournal=journalPath;
+      }
+      journal.moves[i].status='moved';
       journal.moves[i].destinationFingerprint=sqrFingerprint(p.target);sqrWriteJSON(journalPath,journal);
    }}catch(e){journal.error=String(e);sqrWriteJSON(journalPath,journal);throw new Error(String(e)+'\nMove journal: '+journalPath);}
    return {count:plan.length,journal:journalPath};
@@ -4537,9 +5107,30 @@ function sqrRestoreAvailability(entry){
    try{
       sqrNoLinkedPath(entry.source);sqrNoLinkedPath(entry.target);
       if(!['moved','moving'].includes(entry.status))return 'No completed move recorded';
-      if(File.exists(entry.source)||File.directoryExists(entry.source)){
+      if(sqrTrailMove(entry)){
+         sqrNoLinkedPath(entry.withdrawn);
+         if(!entry.destinationFingerprint)return 'No verified trail repair recorded';
+         if(entry.kind==='trail-copy'){
+            if(sqrFingerprint(entry.source)!==entry.fingerprint)return 'Original has changed';
+            if(!sqrOccupied(entry.target))return 'Already restored or copy missing';
+            if(sqrOccupied(entry.withdrawn))return 'Trail copy backup path is occupied';
+         }else if(!sqrOccupied(entry.backup)&&File.exists(entry.source)&&sqrFingerprint(entry.source)===entry.fingerprint)
+            return 'Already restored';
+      }else if(File.exists(entry.source)||File.directoryExists(entry.source)){
          if(!File.exists(entry.target)&&!File.directoryExists(entry.target)&&sqrFingerprint(entry.source)===entry.fingerprint)return 'Already restored';
          return 'Original path is occupied; no overwrite';
+      }
+      if(entry.kind==='recovery'||entry.kind==='trail-overwrite'){
+         sqrNoLinkedPath(entry.backup);sqrNoLinkedPath(entry.withdrawn);
+         if(sqrFingerprint(entry.backup)!==entry.fingerprint)return 'Unmodified exposure has changed';
+         if(!entry.destinationFingerprint)return 'No verified returned light recorded';
+         // Permit retry after interruption between the two renames, but
+         // never replace a newly occupied path or trust a changed copy.
+         if(!sqrOccupied(entry.target)){
+            if(sqrOccupied(entry.withdrawn))return sqrFingerprint(entry.withdrawn)===entry.destinationFingerprint?'':'Returned copy has changed';
+            if(entry.status==='moving')return '';
+         }
+         if(sqrOccupied(entry.withdrawn))return 'Returned copy backup path is occupied';
       }
       if(sqrFingerprint(entry.target)!==(entry.destinationFingerprint||entry.fingerprint))return 'Moved file has changed';
       return '';
@@ -4558,19 +5149,28 @@ function sqrReadMoveJournal(path,scan=null){
    if(sqrKey(root)===sqrKey(dest)||sqrKey(sqrPath(sqrDir(path)))!==sqrKey(dest))throw new Error('The move journal must be in its recorded rejection folder.');
    let entries=journal.moves.map((move,index)=>{
       let source=sqrRestorePath(move.source),target=sqrRestorePath(move.target);
-      if(!sqrUnder(source,root)||sqrKey(source)===sqrKey(root)||
-         sqrKey(target)!==sqrKey(dest+'/'+source.slice(root.length+1))||!sqrImageFile(source)||
+      const recovery=move.kind==='recovery',trail=sqrTrailMove(move),from=recovery?dest:root,to=recovery||trail?root:dest,relative=source.slice(from.length+1);
+      const expected=trail?sqrTrailTarget(source,move.kind):to+'/'+relative;
+      if(!sqrUnder(source,from)||!relative||!sqrUnder(target,to)||
+         (trail?target!==expected:sqrKey(target)!==sqrKey(expected))||!sqrImageFile(source)||
+         (trail&&(sqrUnder(source,dest)||sqrUnder(target,dest)||move.unchangedRaw!==false))||
          (wbpp&&(sqrUnder(source,wbpp)||sqrUnder(target,wbpp)))||
          typeof move.fingerprint!=='string'||!/^\d+\|.+/.test(move.fingerprint))throw new Error('Invalid original-light path or fingerprint in move journal: '+source);
-      for(let p of [source,target]){if(seen.has(sqrKey(p)))throw new Error('Duplicate path in move journal: '+p);seen.add(sqrKey(p));}
-      let entry={...move,source,target,index};entry.problem=sqrRestoreAvailability(entry);return entry;
+      const paths=recovery||trail?sqrReturnPaths(path,relative):{};
+      if(move.kind==='trail-copy')paths.backup=null;
+      if((recovery||trail)&&(paths.backup!==move.backup||sqrUnder(target,dest)||sqrUnder(source,dest+'/.sqr-recovery-backups')))
+         throw Error('Invalid backup path in recovery journal.');
+      const files=[source,...Object.values(paths).filter(Boolean)];
+      if(move.kind!=='trail-overwrite')files.push(target);
+      for(let p of files){if(seen.has(sqrKey(p)))throw new Error('Duplicate path in move journal: '+p);seen.add(sqrKey(p));}
+      let entry={...move,source,target,index,...paths};entry.problem=sqrRestoreAvailability(entry);return entry;
    });
    return {path,root,dest,entries};
 }
 /** Recover only moves backed by a live journal entry and an exact registered
  * path or saved WBPP association. Undo's availability check also handles a
  * move interrupted before the journal's final write, and ignores restorations. */
-function sqrScanMovedOriginals(o,registered,imported,warnings,notify){
+function sqrScanMovedOriginals(o,registered,imported,warnings,notify,trailReturns=null){
    const moves=new Map;
    if(!o.destination||!File.directoryExists(o.destination))return moves;
    const paths=[],dest=sqrPath(o.destination),find=new FileFind;
@@ -4592,8 +5192,19 @@ function sqrScanMovedOriginals(o,registered,imported,warnings,notify){
          sqrNoLinkedPath(path);
          const record=sqrReadMoveJournal(path,scope);
          for(const entry of record?.entries||[]){
-            if(entry.problem)continue;
+            if(entry.problem||entry.kind==='recovery')continue;
             const source=sqrKey(entry.source),reg=sqrKey(entry.registered||'');
+            if(sqrTrailMove(entry)){
+               // An ambiguous raw match must not unlock an active registered
+               // repair. The journal's source is for Undo, never for matching.
+               if(trailReturns&&selected.has(reg)&&!trailReturns.has(reg)){
+                  // Older journals recorded only the path. Get the revision
+                  // from the verified export, not from the current input.
+                  const id=entry.repairId??sqrRawTrailId(sqrMetadata(File.exists(entry.target)?entry.target:entry.withdrawn));
+                  trailReturns.set(reg,{source:entry.source,target:entry.target,journal:path,id,fingerprint:entry.registeredFingerprint});
+               }
+               continue;
+            }
             if(sources&&!sources.has(source))continue;
             const keys=new Set(links.get(source)||[]);
             if(selected.has(reg)&&!imported?.links.has(reg))keys.add(reg);
@@ -4621,18 +5232,55 @@ function sqrRestorePlan(record,indices){
    return indices.map(index=>{
       if(!Number.isInteger(index)||!record.entries[index]||seen.has(index))throw new Error('Invalid restore selection.');seen.add(index);
       let entry=record.entries[index],problem=sqrRestoreAvailability(entry);if(problem)throw new Error(problem+': '+entry.source);
-      let metadata=sqrMetadata(entry.target);if(!sqrIsLight({...metadata,path:entry.source}))throw new Error('The moved file is not an original light: '+entry.target);
-      return {...entry,metadata};
+      const recovery=entry.kind==='recovery'||entry.kind==='trail-overwrite';
+      let metadata=sqrMetadata(recovery?entry.backup:entry.kind==='trail-copy'?entry.source:entry.target);
+      if(!sqrIsLight({...metadata,path:entry.source}))throw new Error('The moved file is not an original light: '+entry.target);
+      const backupOnly=recovery&&!sqrOccupied(entry.target);
+      if((recovery||sqrTrailMove(entry))&&(!backupOnly||File.exists(entry.withdrawn))){
+         const path=backupOnly?entry.withdrawn:entry.target;
+         if(sqrTrailMove(entry)&&sqrMetadata(path).keywords.SQRTRAW!==(recovery?'REPLACE':'COPY'))
+            throw Error('Expected a verified trail-masked light: '+path);
+         if(entry.unchangedRaw===true)sqrVerifyRawCopy(entry.backup,path);
+         else sqrCheckReturnedMetadata(metadata,path);
+      }
+      return {...entry,metadata,backupOnly};
    });
 }
-function sqrRestoreIdentity(plan){return JSON.stringify(plan.map(p=>[p.source,p.target,p.fingerprint,p.destinationFingerprint||'',p.registered||'']));}
-function sqrMarkRestored(session,entry){
+function sqrRestoreIdentity(plan){return JSON.stringify(plan.map(p=>[p.source,p.target,p.fingerprint,p.destinationFingerprint||'',p.registered||'',p.kind,p.backup,p.backupOnly,p.unchangedRaw===true]));}
+function sqrMarkRestored(session,entry,restoredTrails=null){
+   if(sqrTrailMove(entry)){
+      for(const row of sqrDecisionRows(session)){
+         if(entry.kind==='trail-overwrite'&&row.original&&sqrKey(row.original.path)===sqrKey(entry.source))
+            row.original={...entry.metadata,path:entry.source,fingerprint:sqrFingerprint(entry.source)};
+         if((row.trailExportPaths?.has(sqrKey(entry.target))||sqrKey(row.trailReturned||'')===sqrKey(entry.target))&&
+            sqrKey(row.registered.path)===sqrKey(entry.registered)){
+            delete row.trailReturned;delete row.trailExportPaths;delete row.trailSource;delete row.moveJournal;
+         }
+      }
+      return;
+   }
+   if(entry.kind==='recovery'){
+      for(const group of session?.groups||[])for(const row of group.recoveredRows||[])
+         if(row.rawBackup===entry.backup&&row.returnedTo===entry.target){
+            delete row.rawBackup;delete row.returnedTo;delete row.moveJournal;
+         }
+      return;
+   }
    for(let row of sqrDecisionRows(session)){
       if(row.isMaster)continue;
       let sameOriginal=row.original&&sqrKey(row.original.path)===sqrKey(entry.source),sameRegistered=row.registered&&sqrKey(row.registered.path)===sqrKey(entry.registered||'');
       if((sameOriginal||sameRegistered)&&sqrCompatible(row.registered||row.original,entry.metadata)){
          row.original={...entry.metadata,path:entry.source,fingerprint:sqrFingerprint(entry.source)};row.match='Verified';
          row.moved=false;row.reject=false;delete row.movedTo;delete row.moveJournal;
+         // Moving the original temporarily invalidated its Copy journal.
+         // Undo of that rejection leaves the exported repair in place.
+         if(row.trailBands?.length)try{
+            const target=sqrExistingTrailExport(row);
+            if(target){
+               row.trailReturned=target;row.trailSource=entry.source;
+               restoredTrails?.push(row);
+            }
+         }catch(e){console.warningln('Could not check the restored light for a trail export: '+e);}
       }
    }
 }
@@ -4641,11 +5289,16 @@ function sqrMarkRestored(session,entry){
  * Actual source/target presence and fingerprints determine eligibility. */
 function sqrRestore(journalPath,indices,session,notify,expectedPlan){
    let record=sqrReadMoveJournal(journalPath),plan=sqrRestorePlan(record,indices);
+   const restoredTrails=[];
    if(expectedPlan&&sqrRestoreIdentity(plan)!==sqrRestoreIdentity(expectedPlan))throw new Error('The move journal changed. Review the restore plan again.');
    let path=record.dest+'/SQR-undo-'+sqrStamp()+'.json';
    if(File.exists(path))throw new Error('Undo journal already exists: '+path);
    let journal={schema:1,operation:'undo',created:new Date().toISOString(),moveJournal:record.path,
-      restores:plan.map(p=>({source:p.target,target:p.source,fingerprint:p.destinationFingerprint||p.fingerprint,status:'planned'}))};
+      restores:plan.map(p=>p.kind==='trail-copy'?
+         {source:p.target,target:p.withdrawn,fingerprint:p.destinationFingerprint,status:'planned'}:
+         p.kind==='recovery'||p.kind==='trail-overwrite'?
+         {source:p.backup,target:p.source,fingerprint:p.fingerprint,masked:p.target,withdrawn:p.withdrawn,status:'planned'}:
+         {source:p.target,target:p.source,fingerprint:p.destinationFingerprint||p.fingerprint,status:'planned'})};
    sqrWriteJSON(path,journal);
    try{for(let i=0;i<plan.length;++i){
       let entry=plan[i];sqrTick(notify,'Restoring original '+(i+1)+' / '+plan.length);
@@ -4656,12 +5309,32 @@ function sqrRestore(journalPath,indices,session,notify,expectedPlan){
       journal.restores[i].status='restoring';sqrWriteJSON(path,journal);
       TGFileProtection.assertOutsideInstallation(entry.source,"Restored original destination");
       TGFileProtection.assertOutsideInstallation(entry.target,"Rejected original to restore");
-      File.moveFile(entry.source,entry.target);
+      if(entry.kind==='recovery'||sqrTrailMove(entry)){
+         if(entry.backupOnly!==!sqrOccupied(entry.target))throw Error('Recovery files changed during Undo.');
+         if(!entry.backupOnly){
+            const dir=sqrDir(entry.withdrawn);
+            if(!File.directoryExists(dir))File.createDirectory(dir,true);
+            File.moveFile(entry.withdrawn,entry.target);
+         }
+         try{if(entry.backup)File.moveFile(entry.source,entry.backup);}
+         catch(e){
+            if(!entry.backupOnly&&!sqrOccupied(entry.target))File.moveFile(entry.target,entry.withdrawn);
+            throw e;
+         }
+      }else File.moveFile(entry.source,entry.target);
       // Reflect a successful move before journal/reporting failures can occur.
-      journal.restores[i].status='restored';sqrMarkRestored(session,entry);
+      journal.restores[i].status='restored';sqrMarkRestored(session,entry,restoredTrails);
       journal.restores[i].restoredFingerprint=sqrFingerprint(entry.source);sqrWriteJSON(path,journal);
    }}catch(e){journal.error=String(e);try{sqrWriteJSON(path,journal);}catch(writeError){journal.error+='\nUnable to update undo journal: '+String(writeError);}
       throw new Error(journal.error+'\nUndo journal: '+path+'\nReopen the original move journal to check remaining files.');}
+   // Resolve the next Undo button's journal once for the restored repairs.
+   // The lock above is independent of journal availability.
+   if(restoredTrails.length&&session?.options?.destination)try{
+      const returns=new Map,warnings=[];
+      sqrScanMovedOriginals(session.options,restoredTrails.map(r=>r.registered.path),null,warnings,null,returns);
+      for(const row of restoredTrails)sqrBindTrailJournal(row,returns.get(sqrKey(row.registered.path)));
+      for(const warning of warnings)console.warningln(warning);
+   }catch(e){console.warningln('Could not locate the trail export journal: '+e);}
    return {count:plan.length,journal:path};
 }
 
@@ -5648,13 +6321,40 @@ function sqrResponsiveRows(parent,wide,compact,breakpoint,spacing=8){
    };
    parent.reflow(Infinity);return parent;
 }
+// A one-time choice for all retained repairs. Never persist consent to replace
+// an original. The next dialog lists the affected paths before any processing.
+class SQRTrailMoveDialog extends Dialog {
+   constructor(count){
+      super();this.windowTitle='Trail repairs on retained lights';
+      this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=9;
+      const note=text=>{
+         const label=new Label(this);label.wordWrapping=true;label.setScaledMinWidth(475);
+         label.text=text;this.sizer.add(label);
+      };
+      const option=text=>{
+         const button=new RadioButton(this);button.text=text;this.sizer.add(button);return button;
+      };
+      note(count+' light'+(count===1?' marked Keep has a saved trail repair.':'s marked Keep have saved trail repairs.')+
+         ' Choose how to handle the original files across all groups.');
+      this.skip=option('Leave unchanged and continue with other moves');
+      this.copy=option('Save a copy beside each original with the suffix _SQR-trail');
+      this.replace=option('Overwrite each original after backing it up for Undo');
+      this.skip.checked=true;
+      note('Copy and Overwrite set the saved trail pixels to zero in the uncalibrated light. The registered repair stays available for integration. For WBPP, include only one version of each exposure.');
+      const actions=new HorizontalSizer;actions.spacing=8;actions.addStretch();
+      actions.add(sqrButton(this,'Continue',()=>this.ok()));
+      actions.add(sqrButton(this,'Cancel all',()=>this.cancel()));this.sizer.add(actions);
+      this.adjustToContents();this.setFixedSize();
+   }
+   choice(){return this.replace.checked?'overwrite':this.copy.checked?'copy':'skip';}
+}
 /** Review individual files before an undo. Selecting a moved Review row
  * preselects only that original; otherwise all eligible files start selected.
  * A journal chooser keeps undo available after rescanning or restarting. */
 class SQRRestoreDialog extends Dialog {
    constructor(path='',selectedSource='',directory=''){
       super();this.windowTitle='Undo moved originals';this.record=null;this.plan=null;this.selectedSource=selectedSource;this.directory=directory;
-      this.note=new Label(this);this.note.wordWrapping=true;this.note.text='Choose the original SQR-moves journal, then select the files to return to their original folders. Restored files will be marked as kept in the current review.';
+      this.note=new Label(this);this.note.wordWrapping=true;this.note.text='Select moves to undo. Rejected lights return to their original folders. Undo sets masked copies aside and restores any backed-up originals. Registered repairs stay available.';
       this.path=new Edit(this);this.path.readOnly=true;
       this.browse=sqrTool(this,':/icons/select-file.png','Choose an SQR-moves journal from a rejection folder.',()=>this.chooseJournal());
       let files=new HorizontalSizer;files.spacing=8;files.add(this.path,100);files.add(this.browse);
@@ -5678,7 +6378,12 @@ class SQRRestoreDialog extends Dialog {
    loadJournal(path){let record=sqrReadMoveJournal(path);this.record=record;this.path.text=record.path;this.table.clear();
       let selected=this.selectedSource&&record.entries.some(entry=>sqrKey(entry.source)===sqrKey(this.selectedSource));
       for(let entry of record.entries){let node=new TreeBoxNode(this.table);node.entry=entry;node.restore=!entry.problem&&(!selected||sqrKey(entry.source)===sqrKey(this.selectedSource));
-         node.setText(1,sqrFileName(entry.source));node.setText(2,entry.source);node.setText(3,entry.problem||'Ready to restore');node.setToolTip(1,'Moved file: '+entry.target);node.setToolTip(2,entry.source);node.setToolTip(3,entry.problem||'Return this unchanged light file to its unoccupied original path.');}
+         const copy=entry.kind==='trail-copy',recovery=entry.kind==='recovery'||entry.kind==='trail-overwrite';
+         const status=copy?'Set copy aside':entry.kind==='trail-overwrite'?'Undo overwrite':recovery?'Undo return':'Ready to restore';
+         node.setText(1,sqrFileName(copy?entry.target:entry.source));node.setText(2,copy?entry.withdrawn:entry.source);node.setText(3,entry.problem||status);
+         node.setToolTip(1,'Moved file: '+entry.target);node.setToolTip(2,copy?entry.withdrawn:entry.source);node.setToolTip(3,entry.problem||(copy?
+            'Set aside the trail copy. The original stays in place.':recovery?
+            'Restore the untouched exposure from '+entry.backup+'\nKeep the returned copy at '+entry.withdrawn:'Return this unchanged light file to its unoccupied original path.'));}
       for(let i=0;i<4;++i)this.table.adjustColumnWidthToContents(i);this.table.setColumnWidth(0,65);this.refreshSelection();
    }
    indices(){let indices=[];for(let i=0;i<this.table.numberOfChildren;++i){let node=this.table.child(i);if(node.restore)indices.push(node.entry.index);}return indices;}
@@ -5718,6 +6423,25 @@ function sqrInstallPixelReadout(viewer,bitmapProvider){
    viewport.onLeave=function(){if(leave)leave.call(this);viewer.clearPixelReadout();};
    viewport.onHide=function(){if(hide)hide.call(this);viewer.clearPixelReadout();};
    viewport.onPaint=function(x0,y0,x1,y1){if(paint)paint.call(this,x0,y0,x1,y1);viewer.refreshPixelReadout();};
+}
+// Separate preview settings from the native zoom and pan tools on all Blink tabs.
+function sqrAppendBlinkOptions(view,...controls){
+   const bar=view.toolBar_Control.sizer;
+   const divider=new Label(view.toolBar_Control);
+   divider.setScaledFixedSize(1,18);
+   divider.styleSheet='QLabel { background-color: palette(mid); }';
+   let index=bar.numberOfItems-1; // Keep the expanding status label on the right.
+   bar.insertSpacing(index++,10);
+   bar.insert(index++,divider,0,Alignment.Center);
+   bar.insertSpacing(index,10);
+   for(const control of controls)view.appendTopControl(control);
+}
+function sqrGradientControl(parent,checked,onCheck){
+   const control=new CheckBox(parent);
+   control.text='Remove linear gradient';control.checked=!!checked;
+   control.toolTip='Display only. Remove the full-image slope in each channel before any brightness alignment or STF. Measurements and files stay unchanged.';
+   control.onCheck=onCheck;
+   return control;
 }
 // Fit gradients across the original field, independent of the selected preview.
 // Small patch medians suppress stars. Discard registration padding and clip
@@ -5863,11 +6587,26 @@ function sqrFrames(path,reference,o,rect,isMaster=false,cache=null,bands=null,re
    try{a=sqrReadImage(path,isMaster);b=sqrReadImage(reference,true);return sqrRenderFrames(a,b,o,rect,bands,refBands);}
    finally{if(a)a.free();if(b)b.free();}
 }
+// A binned camera frame and the WBPP registration grid can have different
+// pixel scales. Match only the private, unprepared preview to that grid.
+// Registration, measurement and recovery continue to use their native inputs.
+function sqrPreviewSource(path,isMaster,o){
+   const im=sqrReadImage(path,isMaster);
+   try{
+      if(o.rawGrid){
+         const [w,h]=o.rawGrid;
+         if(im.width!==w||im.height!==h)
+            im.resample(w,h,ResizeMode.AbsolutePixels,AbsoluteResizeMode.ForceWidthAndHeight);
+         if(im.width!==w||im.height!==h)throw Error('Cannot match the raw preview to the WBPP image size.');
+      }
+      return im;
+   }catch(e){im.free();throw e;}
+}
 // Read each source once for a complete regional cycle. Keep only rendered
 // bitmaps afterwards; temporary images are released on success and failure.
 function sqrRegionFrames(path,reference,o,regions,isMaster=false,bands=null,refBands=null){
    let a=null,b=null,frames=[];
-   try{a=sqrReadImage(path,isMaster);if(reference)b=sqrReadImage(reference,true);
+   try{a=sqrPreviewSource(path,isMaster,o);if(reference)b=sqrReadImage(reference,true);
       const gradients=o.removeGradient?[sqrBlinkGradient(a),b?sqrBlinkGradient(b):null]:null;
       for(let rect of regions)frames.push(sqrRenderFrames(a,b,o,rect,bands,refBands,gradients));return frames;
    }catch(e){for(let pair of frames)for(let frame of pair)frame.clear();throw e;}
@@ -5881,7 +6620,7 @@ function sqrRegionFrames(path,reference,o,regions,isMaster=false,bands=null,refB
 function sqrRotationFrame(path,o,rect,display=null,isMaster=false,bands=null){
    let source=null,image=new Image;
    try{
-      source=sqrReadImage(path,isMaster);let channels=source.numberOfNominalChannels;
+      source=sqrPreviewSource(path,isMaster,o);let channels=source.numberOfNominalChannels;
       if(display&&(source.width!==display.width||source.height!==display.height||channels!==display.channels))
          throw new Error(display.bitmap?'Reference and registered frame must have identical dimensions and channels.':'Rotating subframes must have identical dimensions and channels.');
       sqrAssignPreview(image,source,rect);
@@ -6109,7 +6848,15 @@ function sqrMasterObjectSNR(path,geometry,radius){
       return sqrRecommendationAperture(local,geometry.aperture,geometry.skyMask).snr;
    }finally{local.free();if(image)image.free();}
 }
-// Reserve identical space around both Blink previews. Changing the caption
+// Keep both image selectors aligned at the right end of the coordinate row.
+function sqrBlinkImageSelector(page,text){
+   const label=new Label(page);label.text=text;
+   const list=new ComboBox(page);list.setScaledFixedWidth(380);
+   page.view.appendCoordinatesControl(label);
+   page.view.appendCoordinatesControl(list);
+   return list;
+}
+// Reserve identical space around the Blink previews. Changing the caption
 // during playback or switching tabs must not move the image's center.
 function sqrLayoutBlinkPage(page,view,tools,caption){
    view.setScaledMinSize(800,320);
@@ -6283,53 +7030,257 @@ function sqrRecoveryReference(group,report){
    return {path:rows[0].registered.path,label:'Unranked subframe'};
 }
 
+function sqrRegionSelector(parent){
+   const box=new ComboBox(parent);
+   for(const name of ['Usable field',...SQR_REGIONS.slice(1)])box.addItem(name);
+   return box;
+}
+function sqrRegionRotationSelector(parent){
+   const box=new ComboBox(parent);
+   for(const name of ['Off','Image only','Blink with reference'])box.addItem(name);
+   return box;
+}
+function sqrMosaicSize(parent,value){
+   const size=sqrNumber(parent,'Mosaic corner (%):',value,1,50);
+   size.setReal(false);size.edit.setScaledFixedWidth(40);
+   size.toolTip='Width and height of each tile as a percentage of the common usable field (1–50%). Smaller tiles show corner stars at higher zoom. Applies only to the blink mosaic.';
+   return size;
+}
+function sqrNextRegion(index,imageOnly){
+   const next=(index+1)%SQR_REGIONS.length;
+   return imageOnly&&next===0?1:next;
+}
+// Convert a full-image rectangle to one or more clipped overlay rectangles.
+// Each mosaic tile has its own origin. Never paint across a seam.
+function sqrPreviewRects(rect,box,draw){
+   const tiles=Array.isArray(rect[0])?rect:[rect];
+   for(let i=0;i<tiles.length;++i){
+      const [x,y,r,b]=tiles[i],left=Math.max(x,box[0]),top=Math.max(y,box[1]),
+            right=Math.min(r,box[2]),bottom=Math.min(b,box[3]);
+      if(left>=right||top>=bottom)continue;
+      const dx=(i%2)*(r-x)-x,dy=Math.floor(i/2)*(b-y)-y;
+      draw(left+dx,top+dy,right+dx,bottom+dy);
+   }
+}
+
+// Both secondary blink pages share the same controls, region sequence,
+// rendered bitmap ownership and viewport behavior. Their image lists,
+// comparison sources and overlays remain page-specific.
+class SQRComparisonBlink {
+   constructor(page,masters,o,row){
+      this.page=page;this.masters=masters;
+      const label=new Label(page);label.text='Blink mode:';
+      this.mode=new ComboBox(page);
+      for(const name of ['WBPP master','Best scoring subframe',masters?'Rotate reviewed masters':'Rotate rejected originals',
+         'Corner mosaic / master','Corner mosaic / best subframe'])this.mode.addItem(name);
+      this.mode.toolTip='Compare with the original WBPP master or the best retained subframe. Before measurement the best available WBPP weight or PSF count is used. Rotation follows the list on this tab.';
+      this.rotationLabel=new Label(page);this.rotationLabel.text='Rotate regions:';
+      this.rotation=sqrRegionRotationSelector(page);this.region=sqrRegionSelector(page);
+      this.rotation.toolTip='Image only cycles through the center and four corners. Blink with reference alternates both images in each region, including the usable field.';
+      this.region.toolTip='Use the common measured field and corner size. Before measurement, regions use the full image and the configured corner size.';
+      this.region.addItem('Full image');
+      this.size=sqrMosaicSize(page,o.mosaicCornerPercent);
+      for(const c of [label,this.mode,this.rotationLabel,this.rotation,this.region,this.size])row.add(c,0,Alignment.Center);
+      this.stretch=new CheckBox(page);this.stretch.text='Display STF';
+      this.align=new CheckBox(page);this.align.text='Align preview brightness';
+      this.align.toolTip='Match background and contrast to the reference for display only. Measurements and files stay unchanged.';
+      this.restore(o);
+      const change=()=>{
+         if(page.ownerDialog.running)return;
+         this.normalize();this.sequenceDisplay=null;
+         if(masters)page.loadPair();else page.load();
+         page.ownerDialog.syncOptions();
+      };
+      this.mode.onItemSelected=()=>{if(this.mode.currentItem>=2)this.rotation.currentItem=0;change();};
+      this.rotation.onItemSelected=()=>{if(this.rotating&&this.sequence)this.mode.currentItem=masters?0:1;change();};
+      this.region.onItemSelected=this.size.onValueUpdated=this.align.onCheck=this.stretch.onCheck=change;
+   }
+   get mosaic(){return this.mode.currentItem>=3;}
+   get best(){return this.mode.currentItem===1||this.mode.currentItem===4;}
+   get sequence(){return this.mode.currentItem===2;}
+   get imageOnly(){return this.rotation.currentItem===1;}
+   get rotating(){return this.rotation.currentItem>0;}
+   get wantsReference(){return !this.imageOnly&&!this.sequence;}
+   normalize(){
+      if(this.mosaic||this.sequence)this.rotation.currentItem=0;
+      if(this.rotating&&this.region.currentItem>=SQR_REGIONS.length)this.region.currentItem=0;
+      if(this.imageOnly&&!this.region.currentItem)this.region.currentItem=1;
+      this.rotationLabel.visible=this.rotation.visible=this.region.visible=!this.mosaic;
+      this.size.visible=this.mosaic;
+      this.setAvailable(this.available);
+   }
+   setAvailable(on){
+      this.available=!!on;
+      this.mode.enabled=!!on&&!this.imageOnly;
+      this.rotation.enabled=this.region.enabled=!!on&&!this.mosaic;
+      this.size.enabled=!!on&&this.mosaic;
+      this.align.enabled=!!on&&!this.imageOnly;
+      this.stretch.enabled=!!on;
+   }
+   restore(o){
+      const s=(this.masters?o.masterPlayback:o.recoveryPlayback)||{};
+      const index=(box,i,fallback)=>Number.isInteger(i)&&i>=0&&i<box.numberOfItems?i:fallback;
+      this.mode.currentItem=index(this.mode,s.mode,this.masters?0:1);
+      this.rotation.currentItem=index(this.rotation,s.rotation,0);
+      this.region.currentItem=index(this.region,s.region,0);
+      this.size.setValue(Number.isFinite(s.size)?Math.max(1,Math.min(50,Math.round(s.size))):o.mosaicCornerPercent);
+      this.seconds=sqrBlinkInterval(s.interval??o.blinkInterval);
+      if(this.page.interval){
+         this.page.interval.setValue(this.seconds);
+         this.page.clock.interval=this.seconds;
+      }
+      this.stretch.checked=s.stretch??(this.masters?o.displaySTF:true);
+      this.align.checked=s.align??!this.masters;
+      this.normalize();
+   }
+   settings(){
+      return {mode:this.mode.currentItem,rotation:this.rotation.currentItem,region:this.region.currentItem,
+         size:this.size.value,stretch:this.stretch.checked,align:this.align.checked,interval:this.page.interval.value};
+   }
+   geometry(group,o){
+      const full=[0,0,group.width,group.height];
+      const regions=group.measureSignature&&group.regions?group.regions:sqrRegions(full,o.patch);
+      if(this.mosaic)return [sqrRegions(regions[0],this.size.value).slice(2)];
+      if(this.rotating)return this.imageOnly?regions.slice(1):regions;
+      return [regions[this.region.currentItem]||full];
+   }
+   clear(keepReference=false){
+      const cache=this.page.referenceCache;
+      if(this.pairs)for(const pair of this.pairs)for(const b of pair)if(b!==cache.data?.bitmap)b.clear();
+      this.pairs=null;this.key=null;
+      if(!keepReference){cache.data?.bitmap.clear();cache.data=null;}
+   }
+   // A cycle owns just one source pair's bitmaps. Advancing a region never
+   // reopens an image, fits another gradient or measures object SNR.
+   render(path,reference,group,o,raw){
+      const p=this.page,rects=this.geometry(group,o),ref=this.wantsReference?reference:'';
+      const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,
+         removeGradient:p.removeGradient.checked,rawGrid:raw?[group.width,group.height]:null};
+      const mode=JSON.stringify([rects,options,this.mode.currentItem,this.rotation.currentItem,group.master]);
+      const key=JSON.stringify([mode,path,sqrFingerprint(path),ref,ref?sqrFingerprint(ref):'']);
+      if(this.key!==key){
+         this.clear(!!ref&&!this.rotating);
+         this.rects=rects;
+         if(this.rotating)this.pairs=sqrRegionFrames(path,ref,options,rects,this.masters);
+         else if(ref)this.pairs=[sqrFrames(path,ref,options,rects[0],this.masters,p.referenceCache)];
+         else{
+            const baseline=this.sequence&&this.sequenceDisplay?.mode===mode?this.sequenceDisplay.display:null;
+            const frame=sqrRotationFrame(path,options,rects[0],baseline,this.masters);
+            this.pairs=[[frame.bitmap]];
+            this.sequenceDisplay=this.sequence?{mode,display:frame.display}:null;
+         }
+         this.key=key;
+      }
+      return this.selectedPair();
+   }
+   selectedPair(){
+      const i=this.rotating?this.region.currentItem-(this.imageOnly?1:0):0;
+      this.rect=this.rects[i];
+      return this.pairs[i];
+   }
+   controls(count){
+      const p=this.page,pair=this.selectedPair();
+      this.setAvailable(true);
+      p.play.enabled=p.step.enabled=this.sequence?count>1:this.imageOnly||pair.length===2;
+      p.step.toolTip=this.sequence?'Pause and show the next image in the list.':this.imageOnly?'Pause and show the next region.':
+         this.rotating?'Pause and advance from image to reference, then to the next region.':'Pause and show the other image.';
+   }
+   advance(){
+      const p=this.page;
+      if(!this.pairs||!p.step.enabled)return;
+      if(this.sequence){
+         if(this.masters){
+            p.versionList.currentItem=(p.versionList.currentItem+1)%p.versions.length;
+            p.loadPair();
+         }else p.advance(1);
+         return;
+      }
+      let side=1-(this.masters?p.indexShown:p.side);
+      if(this.rotating&&(this.imageOnly||!side)){
+         this.region.currentItem=sqrNextRegion(this.region.currentItem,this.imageOnly);
+         side=0;
+      }
+      if(this.masters){p.pair=this.selectedPair();p.showImage(side);}
+      else{p.frames=this.selectedPair();p.showFrame(side);}
+   }
+   show(bitmap){
+      const view=this.page.view;
+      const first=!view.isValid;
+      if(first)view.setImage(bitmap);else view.regenerate(bitmap);
+      if(first||this.mosaic&&this.mosaicPercent!==this.size.value){
+         this.fitPending=true;
+         if(view.visible)this.reveal();
+      }
+      this.mosaicPercent=this.mosaic?this.size.value:null;
+      view.refreshPixelReadout();
+   }
+   // ImageView's default onShow fits every time a tab is revealed. Defer
+   // fitting only a newly loaded image that did not have a visible viewport.
+   reveal(){
+      const view=this.page.view;
+      if(this.fitPending&&view.isValid&&this.pairs){
+         const bitmap=this.selectedPair()[0];
+         if(this.mosaic)view.zoomToRect(0,0,bitmap.width,bitmap.height);
+         else view.zoomToFit();
+         this.fitPending=false;
+      }
+      view.scrollbox.viewport.update();
+   }
+   get suffix(){return ' · '+(this.mosaic?'Corner mosaic':this.region.itemText(this.region.currentItem));}
+}
+
 // Session-private files stay available for measurement, blinking and repeated
 // integrations. Only explicitly approved rows enter the review view.
 class SQRRecoveryPage extends Control {
    constructor(parent,owner,o){
       super(parent);this.ownerDialog=owner;this.contexts=new Map;this.frames=[];this.paths=[];this.referenceCache={};
-      this.list=new ComboBox(this);this.list.setScaledFixedWidth(360);
-      this.list.onItemSelected=()=>{this.playing(false);this.load();};
       this.prepareButton=sqrButton(this,'Prepare recovery',()=>this.entry?this.undoPreparation():this.prepare());
-      this.include=new CheckBox(this);this.include.text='Add to Review';
-      this.include.toolTip='Approve the displayed border mask. Uncheck to remove this light from Review and integration.';
-      this.include.onCheck=v=>this.approve(v);
+      this.include=sqrTool(this,':/icons/check.png','Add to Review',()=>this.approve(!this.entry?.approved));
+      this.include.checkable=true;
       this.overlay=new CheckBox(this);this.overlay.text='Show mask';this.overlay.checked=true;
       this.overlay.onCheck=()=>this.view.scrollbox.viewport.update();
-      this.mode=new ComboBox(this);for(let name of ['Blink WBPP master','Blink best subframe'])this.mode.addItem(name);
-      this.mode.toolTip='Compare the raw or aligned light. Best uses the highest retained rank for the selected Score. Before measurement it uses WBPP weight or PSF count.';
-      this.mode.currentItem=0;this.mode.onItemSelected=()=>this.load();
-      this.clock=new Timer(sqrBlinkInterval(o.blinkInterval),true,this);
+      const row=new HorizontalSizer;row.spacing=6;
+      this.blink=new SQRComparisonBlink(this,false,o,row);this.mode=this.blink.mode;
+      this.clock=new Timer(this.blink.seconds,true,this);
       this.clock.onTimeout=()=>{if(!this.active||owner.running||owner.tabs.currentPageIndex!==5)return;
-         this.showFrame(1-this.side);};
+         this.blink.advance();};
       this.interval=sqrNumber(this,'Interval (s):',this.clock.interval,.1,10,2);this.interval.edit.setScaledFixedWidth(48);
       this.interval.onValueUpdated=v=>{this.clock.interval=sqrBlinkInterval(v);if(this.active)this.clock.start();};
-      this.play=sqrTool(this,':/icons/play.png','Blink the selected light with the reference, or pause.',()=>this.playing(!this.active));
+      this.play=sqrTool(this,':/icons/play.png','Play the selected comparison or rotation.',()=>this.playing(!this.active));
       this.step=sqrTool(this,':/icons/step-forward.png','Pause and switch between the light and its reference.',()=>{
-         this.playing(false);this.showFrame(1-this.side);});
+         this.playing(false);this.blink.advance();});
       this.prev=sqrTool(this,':/icons/arrow-left.png','Previous rejected original.',()=>this.advance(-1));
       this.next=sqrTool(this,':/icons/arrow-right.png','Next rejected original.',()=>this.advance(1));
-      this.view=new ImageView(this);sqrInstallPixelReadout(this.view,()=>this.frames[this.side]||null);
-      this.view.appendTopControl(this.overlay);
+      this.next.icon=this.prev.icon.mirroredHorizontally();
+      this.view=new ImageView(this);
+      this.list=sqrBlinkImageSelector(this,'Rejected original:');
+      this.list.onItemSelected=()=>this.load();
+      sqrInstallPixelReadout(this.view,()=>this.frames[this.side]||null);
+      this.view.onShow=()=>this.blink.reveal();
+      this.removeGradient=sqrGradientControl(this,o.removeRecoveryGradient,()=>{this.load(true);owner.syncOptions();});
+      sqrAppendBlinkOptions(this.view,this.blink.stretch,this.blink.align,this.removeGradient,this.overlay);
       this.view.onCustomPaint=g=>{
          const mask=this.entry?.borderMask;
-         if(!mask||this.side||!this.overlay.checked)return;
+         if(!mask?.rects.length||!this.frames.length||this.side||!this.overlay.checked)return;
          const brush=new Brush(0xb0ed4552);
-         for(let r of mask.rects)g.fillRect(...r,brush);
-         g.pen=new Pen(0xffffd451,0);g.drawRect(...mask.center);
+         for(const r of mask.rects)sqrPreviewRects(this.blink.rect,r,(...box)=>g.fillRect(...box,brush));
+         g.pen=new Pen(0xffffd451,0);sqrPreviewRects(this.blink.rect,mask.center,(...box)=>g.drawRect(...box));
       };
-      let row=new HorizontalSizer;row.spacing=6;
-      for(let c of [this.mode,this.prepareButton,this.include])row.add(c,0,Alignment.Center);
       row.addStretch();for(let c of [this.interval,this.play,this.step])row.add(c,0,Alignment.Center);
-      row.addStretch();row.add(this.prev,0,Alignment.Center);row.add(this.next,0,Alignment.Center);
-      this.view.appendTopControl(this.list);
+      row.addStretch();for(let c of [this.prepareButton,this.prev,this.next,this.include])row.add(c,0,Alignment.Center);
       this.caption=new Label(this);sqrLayoutBlinkPage(this,this.view,row,this.caption);
-      this.onShow=()=>this.refresh(true);this.onHide=()=>this.playing(false);
+      this.onShow=()=>{
+         this.refresh(true);
+         if(this.resumeGroup&&this.resumeGroup===owner.group())this.playing(true);
+         this.resumeGroup=null;
+      };
+      this.onHide=()=>{this.resumeGroup=this.active?owner.group():null;this.playing(false);};
    }
    playing(on){
       this.active=!!on&&this.play.enabled;this.clock.stop();
       if(this.active)this.clock.start();
       this.play.icon=this.scaledResource(this.active?':/icons/media-stop.png':':/icons/play.png');
+      this.play.toolTip=this.active?'Stop playback.':'Play the selected comparison or rotation.';
    }
    // Only dispose of paths recorded during preparation. Leave failed removals
    // in the group's cleanup list for another attempt when the session closes.
@@ -6352,10 +7303,7 @@ class SQRRecoveryPage extends Control {
       this.contexts.clear();this.context=null;this.entry=null;this.paths=[];this.list.clear();
    }
    clearFrames(keepReference=false){
-      // The reference bitmap belongs to the cache and can serve the next original.
-      if(this.frames.length)this.frames[0].clear();
-      this.frames=[];this.key='';
-      if(!keepReference){this.referenceCache.data?.bitmap.clear();this.referenceCache={};}
+      this.blink.clear(keepReference);this.frames=[];
    }
    refresh(show=false){
       const d=this.ownerDialog,g=d.group(),o=d.options();
@@ -6372,15 +7320,20 @@ class SQRRecoveryPage extends Control {
       if(!c){c={files:[],entries:new Map,paths:[],index:0};this.contexts.set(g,c);}
       this.context=c;
       if(!c.listed){
+         const selected=c.paths[c.index];
+         c.paths=[];
          const template=g.rows.find(r=>r.original)?.original;
          if(template){
             const sources=sqrRecoverySources(o,sqrDecisionRows(d.session)),listed=sqrRecoveryIndex();
+            // A returned light's physical source is now in the backup folder.
+            // Keep its prepared preview available across other Undo operations.
+            for(const [path,r] of c.entries)if(r.returnedTo){listed.add(r.original);c.paths.push(path);}
             for(let path of sqrWalk(o.destination,[],true))try{
                const m=sqrRecoveryCandidate(o,{template,sources},path);
                if(!listed.has(m)){listed.add(m);c.paths.push(path);}
             }catch(_){/* Other filters and already registered lights are not candidates. */}
          }
-         c.listed=true;
+         c.paths.sort();c.index=Math.max(0,c.paths.indexOf(selected));c.listed=true;
       }
       this.paths=c.paths;this.rebuildList();this.load();
    }
@@ -6392,68 +7345,63 @@ class SQRRecoveryPage extends Control {
       }
       if(this.paths.length)this.list.currentItem=c.index;
    }
-   get blinkBest(){return this.mode.currentItem===1;}
+   get blinkBest(){return this.blink.best;}
    advance(step){
       let n=this.paths.length;if(n<2)return;
-      this.playing(false);
       this.list.currentItem=(this.list.currentItem+step+n)%n;this.load();
    }
-   load(){
+   load(keepSide=false){
       const d=this.ownerDialog,g=d.group(),c=this.context,i=this.list.currentItem,path=this.paths[i];
       if(c&&path)c.index=i;
       const entry=this.entry=c?.entries.get(path);
-      const reference=!path||!g?null:this.blinkBest?sqrRecoveryReference(g,d.session?.wbppLog):{path:g.master,label:'WBPP master'};
+      const reference=!path||!g||!this.blink.wantsReference?null:this.blinkBest?sqrRecoveryReference(g,d.session?.wbppLog):{path:g.master,label:'WBPP master'};
       const ref=this.ref=reference?.path;
       this.referenceLabel=reference?.label;
       this.list.toolTip=path||'';this.include.checked=!!entry?.approved;
-      this.list.enabled=this.mode.enabled=this.prepareButton.enabled=!!path;
+      this.include.toolTip=entry?.approved?'Remove from Review and integration. Keep the prepared copy and its measurements.':
+         !entry?'Prepare a recovery and inspect its mask before adding it to Review.':
+         entry.borderMask.reason||(entry.borderMask.detected?'Add to Review. Approve the mask and measure this light now.':
+            'Add to Review. No border obstruction detected. Inspect the aligned light before approving it.');
+      this.list.enabled=this.prepareButton.enabled=this.removeGradient.enabled=!!path;
+      this.blink.setAvailable(!!path);
       this.prepareButton.text=entry?'Undo preparation':'Prepare recovery';
       this.prepareButton.toolTip=entry?'Discard this prepared copy, mask and measurements. Remove it from Review and future integrations. The original stays in place.':
          'Calibrate and align a temporary copy of this original and inspect its border mask.';
-      this.overlay.enabled=!!entry;this.include.enabled=!!entry&&!entry.borderMask.reason;
+      this.overlay.enabled=!!entry?.borderMask.rects.length;this.include.enabled=!!entry&&!entry.borderMask.reason;
+      if(entry?.returnedTo){
+         this.include.enabled=this.prepareButton.enabled=false;
+         this.include.toolTip=this.prepareButton.toolTip='Masked light returned to '+entry.returnedTo+'. Use Undo moved originals before changing this preparation.';
+      }
       this.prev.enabled=this.next.enabled=this.paths.length>1;
-      this.play.enabled=this.step.enabled=!!ref;
-      if(!this.play.enabled)this.playing(false);
-      // Keep Play active while swapping the reference. Suspend timer callbacks
-      // until both bitmaps are ready, then give the displayed side a full interval.
-      else if(this.active)this.clock.stop();
+      this.clock.stop();
       try{
-         if(!path){this.view.reset();this.clearFrames();this.caption.text='No matching pre-WBPP originals for this group.';return;}
+         if(!path){this.playing(false);this.play.enabled=this.step.enabled=false;this.view.reset();this.clearFrames();this.caption.text='No matching pre-WBPP originals for this group.';return;}
          const src=entry?.unmasked||path;
-         const key=JSON.stringify([src,sqrFingerprint(src),ref,ref?sqrFingerprint(ref):'']);
-         if(key!==this.key){
-            this.clearFrames(!!ref);
-            const options={displaySTF:true,alignBrightness:true},rect=[0,0,g.width,g.height];
-            if(entry&&ref)this.frames=sqrFrames(src,ref,options,rect,false,this.referenceCache);
-            else{
-               // A raw light can have a different size, orientation and pedestal.
-               // Stretch it independently and leave its sensor pixels unregistered.
-               const im=sqrReadImage(src);
-               try{im.applyDisplayFunction(im.computeAutoStretch());im.truncate();this.frames=[im.render()];}
-               finally{im.free();}
-               if(ref)this.frames.push(sqrReferenceDisplay(ref,options,rect,this.referenceCache).bitmap);
-            }
-            this.key=key;
-         }
-         this.showFrame(this.active?this.side:0);
-         if(this.active)this.clock.start();
+         this.frames=this.blink.render(src,ref,g,d.options(),!entry);
+         this.blink.controls(this.paths.length);
+         this.showFrame(keepSide&&this.frames[this.side]?this.side:0);
+         if(!this.play.enabled)this.playing(false);else if(this.active)this.clock.start();
       }catch(e){this.playing(false);this.play.enabled=this.step.enabled=false;
-         this.include.enabled=!!entry?.approved;this.view.reset();this.clearFrames();this.caption.text=String(e);}
+         this.include.enabled=!!entry?.approved&&!entry.returnedTo;this.view.reset();this.clearFrames();this.caption.text=String(e);}
    }
    showFrame(side){
       const b=this.frames[side],e=this.entry;if(!b)return;
       this.side=side;
-      if(!this.view.isValid||this.w!==b.width||this.h!==b.height){
-         this.view.setImage(b);this.view.zoomToFit();this.w=b.width;this.h=b.height;
-      }else this.view.regenerate(b);
-      this.view.refreshPixelReadout();
+      this.blink.show(b);
       let file=this.paths[this.list.currentItem],title=side?this.referenceLabel:!e?'Raw original':e.approved?'Recovered':'Aligned original';
-      let note=!e?'Raw preview is unaligned. Prepare recovery to align the light and inspect the mask.':
-         'Red mask '+e.borderMask.percent.toFixed(2)+'% · yellow protected center. '+
-         (e.borderMask.reason||(e.approved?(e.reject?'Excluded in Review.':'Approved for Review.'):'Check the boundary before adding to Review.'));
-      if(this.blinkBest&&!this.ref)title+=' / No retained subframe. Select Blink WBPP master.';
-      else if(this.blinkBest&&!side)title+=' / '+this.referenceLabel;
-      this.caption.text=(this.list.currentItem+1)+' / '+this.paths.length+' · '+title+' · '+sqrFileName(side?this.ref:file)+'\n'+note;
+      let note='Raw preview matches the WBPP image size. Prepare recovery for star alignment and mask inspection.';
+      if(e){
+         const mask=e.borderMask;
+         note=mask.detected||mask.reason?'Red mask '+mask.percent.toFixed(2)+'% · yellow protected center. ':
+            'No border obstruction detected. '+(mask.rects.length?'Registration gaps excluded: '+mask.percent.toFixed(2)+'%. ':'');
+         note+=mask.reason||(e.approved?(e.reject?'Excluded in Review.':'Added to Review.'):'Inspect the light, then click the green checkmark to add to Review.');
+      }
+      if(e?.returnedTo)note+=' Raw light returned.';
+      else if(e?.returnError)note+=' Raw return unavailable. '+e.returnError;
+      if(e?.approved&&Number.isFinite(e.score))note+=' Estimated Score '+sqrFmt(e.score,3)+'.';
+      if(this.blinkBest&&!this.ref&&this.blink.wantsReference)title+=' / No retained subframe. Select WBPP master.';
+      else if(this.blinkBest&&!side&&this.referenceLabel)title+=' / '+this.referenceLabel;
+      this.caption.text=(this.list.currentItem+1)+' / '+this.paths.length+' · '+title+this.blink.suffix+' · '+sqrFileName(side?this.ref:file)+'\n'+note;
    }
    prepare(){
       const d=this.ownerDialog,c=this.context,g=d.group(),o=d.options(),path=this.paths[this.list.currentItem];
@@ -6481,7 +7429,7 @@ class SQRRecoveryPage extends Control {
    }
    undoPreparation(){
       const d=this.ownerDialog,c=this.context,r=this.entry,path=this.paths[this.list.currentItem];
-      if(d.running||!r||c?.entries.get(path)!==r)return;
+      if(d.running||!r||r.returnedTo||c?.entries.get(path)!==r)return;
       this.playing(false);
       try{
          if(r.approved)this.setApproval(false);
@@ -6491,45 +7439,63 @@ class SQRRecoveryPage extends Control {
    }
    approve(yes){
       const d=this.ownerDialog;
-      if(!this.entry||d.running||!!yes===!!this.entry.approved)return;
+      if(!this.entry||this.entry.returnedTo||d.running||!!yes===!!this.entry.approved)return;
       this.playing(false);
       try{this.setApproval(yes);}catch(e){d.error(e);}finally{this.load();}
+   }
+   measureForReview(g,r){
+      const d=this.ownerDialog,o=d.options(),abort=console.abortEnabled;
+      // Region availability is independent of the switch that includes corners in Score.
+      const corners=!!g.measureSignature&&sqrGroupHasCorners(g);
+      o.observingSite=sqrRunSite(d.session).site||sqrFallbackSite(o);
+      d.busy(true);
+      try{
+         console.abortEnabled=true;
+         sqrMeasureRecovered(g,o,sqrActiveRegions({measureCorners:corners}),text=>{this.caption.text=text;},[r]);
+         // Ranking normally supplies these display values. Before the first
+         // group measurement, leave all ordinary rows and rankings untouched.
+         if(!g.measureSignature){
+            sqrReassessMetrics(r,o.minStars);
+            r.skyBackground=sqrSkyBackground(r,false);
+            r.mainIssue='Border mask '+r.recovery.percent.toFixed(1)+'%';r.mainIssueDetail=SQR_RECOVERY_INFO;
+         }
+      }finally{console.abortEnabled=abort;d.busy(false);}
    }
    setApproval(yes){
       const d=this.ownerDialog,g=d.group(),r=this.entry;
       g.recoveredRows??=[];
       if(yes){
-         sqrValidateRecovery(r,g,d.options());
-         if(r.measureSignature!==sqrRecoverySignature(g)||r.cornerSignature!==JSON.stringify(g.regions?.slice(1))){
-            r.metrics={};r.measureSignature='';r.clearRegions=null;delete r.backgroundMeans;sqrClearTransparency(r);
-         }
          sqrCheckNewRecovery(g,r.original);
+         // Validate and measure before committing the decision. A failure or
+         // cancellation leaves the prepared light available for another try.
+         this.measureForReview(g,r);
          r.approved=true;r.reject=false;g.recoveredRows.push(r);
          d.candidatesOnly.checked=false;d.selectionCleared=false;d.clearFrames(false);d.current=r;
       }else{
          g.recoveredRows=g.recoveredRows.filter(e=>e!==r);r.approved=false;
+         r.score=r.scoreWithoutCorners=r.scoreWithCorners=r.scoreCorrelated=r.scoreRankOfRanks=null;
+         r.recoveryEstimate=null;
          if(d.current===r){d.clearFrames(false);d.current=null;}
       }
       d.syncOptions();sqrApplyGuiding(d.session,d.parsedGuideLog,d.logClock,d.guideFiles.length>0);
       if(g.rows.some(e=>e.metrics[0]))sqrRank(d.session);
       d.populateRows(false);this.rebuildList();
+      if(yes)d.setStatus('Added to Review: '+r.recovery.name+'. '+(!r.metrics[0]?.valid?
+         r.metrics[0]?.error||'Field measurements unavailable.':g.measureSignature?'Measurements updated.':
+         'Field measured. Measure the group to complete relative indicators.'));
    }
 }
 class SQRMasterBlinkPage extends Control {
    constructor(parent,owner,o){
       super(parent);this.ownerDialog=owner;this.selections=new Map;this.referenceCache={};this.versions=[];this.indexShown=0;
-      this.versionList=new ComboBox(this);this.versionList.setScaledFixedWidth(380);
-      this.versionList.toolTip='Choose the reviewed integration to compare with the original WBPP master.';
-      this.versionList.onItemSelected=()=>this.loadPair();
-      let label=new Label(this);label.text='Reviewed master:';
-      this.clock=new Timer(sqrBlinkInterval(o.blinkInterval),true,this);
-      this.clock.onTimeout=()=>{if(this.playing&&this.ownerDialog.tabs.currentPageIndex===4&&!this.ownerDialog.running)this.showImage(1-this.indexShown);};
+      const row=new HorizontalSizer;row.spacing=6;
+      this.blink=new SQRComparisonBlink(this,true,o,row);
+      this.clock=new Timer(this.blink.seconds,true,this);
+      this.clock.onTimeout=()=>{if(this.playing&&this.ownerDialog.tabs.currentPageIndex===4&&!this.ownerDialog.running)this.blink.advance();};
       this.interval=sqrNumber(this,'Interval (s):',this.clock.interval,.1,10,2);this.interval.edit.setScaledFixedWidth(48);
       this.interval.onValueUpdated=v=>{this.clock.interval=sqrBlinkInterval(v);if(this.playing)this.clock.start();};
       this.play=sqrTool(this,':/icons/play.png','Blink the two masters.',()=>this.setPlaying(!this.playing));
-      this.step=sqrTool(this,':/icons/step-forward.png','Pause and show the other master.',()=>{this.setPlaying(false);if(this.pair)this.showImage(1-this.indexShown);});
-      let row=new HorizontalSizer;row.spacing=8;
-      row.add(label,0,Alignment.Center);row.add(this.versionList,0,Alignment.Center);
+      this.step=sqrTool(this,':/icons/step-forward.png','Pause and show the other master.',()=>{this.setPlaying(false);this.blink.advance();});
       row.addStretch();
       for(let control of [this.interval,this.play,this.step])row.add(control,0,Alignment.Center);
       row.addStretch();
@@ -6541,10 +7507,14 @@ class SQRMasterBlinkPage extends Control {
       this.compareSNR.toolTip='Measure all reviewed versions using the original master’s ROI. Requires a valid original object SNR.';
       for(let button of [this.drawROI,this.clearROI,this.compareSNR])row.add(button,0,Alignment.Center);
       this.view=new ImageView(this);
-      this.view.onShow=()=>{if(this.fitOnShow&&this.view.isValid){this.view.zoomToFit();this.fitOnShow=false;}this.view.scrollbox.viewport.update();};
+      this.versionList=sqrBlinkImageSelector(this,'Reviewed master:');
+      this.versionList.toolTip='Choose the reviewed integration to compare with the original WBPP master.';
+      this.versionList.onItemSelected=()=>this.loadPair();
+      this.view.onShow=()=>this.blink.reveal();
       sqrInstallPixelReadout(this.view,()=>this.pair?.[this.indexShown]||null);
-      this.stretch=new CheckBox(this);this.stretch.text='Display STF';this.stretch.checked=o.displaySTF;this.stretch.toolTip='Apply the original master’s display stretch to both images.';
-      this.stretch.onCheck=()=>this.loadPair();this.view.appendTopControl(this.stretch);
+      this.stretch=this.blink.stretch;this.stretch.toolTip='Apply the reference display stretch to both previews.';
+      this.removeGradient=sqrGradientControl(this,o.removeMasterGradient,()=>{this.loadPair(true);owner.syncOptions();});
+      sqrAppendBlinkOptions(this.view,this.stretch,this.blink.align,this.removeGradient);
       // The status label stretches. Put the readout after it, at the far
       // right, without changing the height shared with the frame toolbar.
       this.objectSNR=new Label(this.view.toolBar_Control);
@@ -6554,13 +7524,17 @@ class SQRMasterBlinkPage extends Control {
       this.view.toolBar_Control.sizer.add(this.objectSNR,0,Alignment.Center);
       this.view.onCustomPaint=g=>{
          if(!this.pair||!this.objectROI)return;
-         g.pen=new Pen(0xffffd451,0);g.drawRect(...this.objectROI);
+         g.pen=new Pen(0xffffd451,0);sqrPreviewRects(this.blink.rect,this.objectROI,(...box)=>g.drawRect(...box));
       };
       this.caption=new Label(this);
       sqrLayoutBlinkPage(this,this.view,row,this.caption);
       this.empty('Load the WBPP file list to compare masters.');
-      this.onShow=()=>this.refresh(undefined,true);
-      this.onHide=()=>this.setPlaying(false);
+      this.onShow=()=>{
+         this.refresh(undefined,true);
+         if(this.resumeGroup&&this.resumeGroup===owner.group())this.setPlaying(true);
+         this.resumeGroup=null;
+      };
+      this.onHide=()=>{this.resumeGroup=this.playing?owner.group():null;this.setPlaying(false);};
    }
    compareVersions(){
       if(!this.pair||!this.objectROI||this.ownerDialog.running)return;
@@ -6608,7 +7582,7 @@ class SQRMasterBlinkPage extends Control {
       this.loadPair();
    }
    // Retain one mask for the current field and scalar results per version.
-   // Playback, zoom and STF changes require no new photometry.
+   // Playback, zoom and display corrections require no new photometry.
    updateObjectSNR(originalKey,reviewedKey){
       this.objectROI=this.pair?this.ownerDialog.masterROIs[sqrMasterROIKey(this.ownerDialog.group())]?.roi:null;
       this.drawROI.enabled=!!this.pair;this.clearROI.enabled=!!this.objectROI;
@@ -6639,17 +7613,17 @@ class SQRMasterBlinkPage extends Control {
       }
    }
    setPlaying(on){
-      this.playing=!!on&&!!this.pair;this.clock.stop();if(this.playing)this.clock.start();
+      this.playing=!!on&&!!this.pair&&this.play.enabled;this.clock.stop();if(this.playing)this.clock.start();
       this.play.icon=this.scaledResource(this.playing?':/icons/media-stop.png':':/icons/play.png');
-      this.play.toolTip=this.playing?'Stop blinking.':'Blink the two masters.';
+      this.play.toolTip=this.playing?'Stop playback.':'Play the selected comparison or rotation.';
    }
    clearPair(){
-      this.setPlaying(false);if(this.pair)this.pair[0].clear();this.pair=null;this.loadedKey=null;this.updateObjectSNR();
-      if(this.referenceCache.data)this.referenceCache.data.bitmap.clear();this.referenceCache={};
+      this.setPlaying(false);this.blink.clear();this.pair=null;this.loadedKey=null;this.updateObjectSNR();
    }
    empty(message){
       this.clearPair();this.view.reset();this.view.setStatusMessage(message);this.view.clearPixelReadout();
-      this.caption.text=message;this.caption.toolTip='';this.play.enabled=this.step.enabled=this.stretch.enabled=false;
+      this.blink.setAvailable(false);
+      this.caption.text=message;this.caption.toolTip='';this.play.enabled=this.step.enabled=this.stretch.enabled=this.removeGradient.enabled=false;
       this.versionList.enabled=this.versions.length>0;
    }
    refresh(preferPath,revealing=false){
@@ -6667,31 +7641,34 @@ class SQRMasterBlinkPage extends Control {
          this.versionList.currentItem=Math.max(0,this.versions.findIndex(v=>v.path===selected));this.loadPair();
       }catch(e){this.empty('Cannot list the reviewed masters. '+e);}
    }
-   loadPair(){
+   loadPair(keepSide=false){
       let v=this.versions[this.versionList.currentItem],ref=this.ownerDialog.group()?.master;if(!v)return;
       this.selections.set(this.selectionKey,v.path);this.versionList.toolTip=v.label+'\n'+v.path;
       if(!ref||!File.exists(ref)){this.empty('The original WBPP master for this group is unavailable. Restore it and refresh the file list.');return;}
-      let continuePlaying=this.playing;
+      const group=this.ownerDialog.group(),continuePlaying=this.playing;
+      this.clock.stop();
       try{
          const originalKey=JSON.stringify([ref,sqrFingerprint(ref)]),reviewedKey=JSON.stringify([v.path,sqrFingerprint(v.path)]);
-         const key=JSON.stringify([originalKey,reviewedKey,this.stretch.checked]);
-         if(this.pair&&this.loadedKey===key){this.updateObjectSNR(originalKey,reviewedKey);return;}
-         this.setPlaying(false);if(this.pair)this.pair[0].clear();this.pair=null;
-         // Only the selected integration and the common WBPP reference are rendered.
-         // Timer ticks reuse both bitmaps and leave the viewport transform intact.
-         this.pair=sqrFrames(v.path,ref,{displaySTF:this.stretch.checked,alignBrightness:false},[0,0,v.width,v.height],true,this.referenceCache);
+         // Object SNR is always a master-to-master comparison, even while
+         // inspecting a different visual reference or a single region.
+         this.reference=this.blink.best&&this.blink.wantsReference?
+            sqrRecoveryReference(group,this.ownerDialog.session.wbppLog):{path:ref,label:'Original WBPP master'};
+         const previous=this.pair;
+         this.pair=this.blink.render(v.path,this.reference?.path,group,this.ownerDialog.options(),false);
          this.view.setStatusMessage('');
-         this.loadedKey=key;this.refPath=ref;this.reviewedPath=v.path;
-         let fit=!this.view.isValid||this.imageW!==v.width||this.imageH!==v.height;this.imageW=v.width;this.imageH=v.height;
+         this.loadedKey=this.blink.key;this.refPath=ref;this.reviewedPath=v.path;
+         this.imageW=v.width;this.imageH=v.height;
          this.updateObjectSNR(originalKey,reviewedKey);
-         this.showImage(0,fit);this.play.enabled=this.step.enabled=this.stretch.enabled=true;this.setPlaying(continuePlaying);
+         this.showImage((keepSide||previous===this.pair)&&this.pair[this.indexShown]?this.indexShown:0);
+         this.blink.controls(this.versions.length);
+         this.stretch.enabled=this.removeGradient.enabled=true;this.setPlaying(continuePlaying);
       }catch(e){this.empty('Cannot compare these masters. '+e);}
    }
-   showImage(index,fit=false){
-      this.indexShown=index;let bitmap=this.pair[index],path=index?this.refPath:this.reviewedPath;
-      if(fit){this.view.setImage(bitmap);if(this.view.visible)this.view.zoomToFit();this.fitOnShow=!this.view.visible;}
-      else this.view.regenerate(bitmap);
-      this.view.refreshPixelReadout();this.caption.text=(index?'Original WBPP master':'Reviewed master')+'   '+sqrFileName(path);this.caption.toolTip=path;
+   showImage(index){
+      this.indexShown=index;const path=index?this.reference.path:this.reviewedPath;
+      this.blink.show(this.pair[index]);
+      this.caption.text=(index?this.reference.label:'Reviewed master')+this.blink.suffix+' · '+sqrFileName(path)+
+         (!this.reference?'\nNo retained subframe. Select WBPP master.':'');this.caption.toolTip=path;
    }
 }
 class SQRDialog extends Dialog {
@@ -6958,27 +7935,18 @@ class SQRDialog extends Dialog {
       this.displaySTF=new CheckBox(this.blinkPage);this.displaySTF.text='Display STF';this.displaySTF.checked=o.displaySTF;
       this.alignBrightness=new CheckBox(this.blinkPage);this.alignBrightness.text='Align preview brightness';this.alignBrightness.checked=o.alignBrightness;
       this.alignBrightness.toolTip='Display-only background and contrast alignment. Turn off to compare transparency differences. Source pixels and quality measurements are unchanged.';
-      this.removeGradient=new CheckBox(this.blinkPage);this.removeGradient.text='Remove linear gradient';this.removeGradient.checked=!!o.removeGradient;
-      this.removeGradient.toolTip='Display only. Fit each channel across the full frame and remove the slope before brightness alignment and STF.';
-      this.viewer.appendTopControl(this.displaySTF);this.viewer.appendTopControl(this.alignBrightness);this.viewer.appendTopControl(this.removeGradient);
-      this.removeGradient.onCheck=()=>{this.reloadBlink(true);this.syncOptions();};
-      this.keepTrail=sqrButton(this.blinkPage,'Keep despite trail',()=>{
-         if(this.running||!this.current?.trailReview)return;
-         this.current.metrics[0].trailReviewed=true;this.populateRows(false);this.ensurePreview();
-      });
-      this.keepTrail.toolTip='Acknowledge the detected trail and keep this subframe. Other REVIEW reasons still apply.';
-      this.viewer.appendTopControl(this.keepTrail);this.keepTrail.hide();
+      this.removeGradient=sqrGradientControl(this.blinkPage,o.removeGradient,()=>{this.reloadBlink(true);this.syncOptions();});
+      sqrAppendBlinkOptions(this.viewer,this.displaySTF,this.alignBrightness,this.removeGradient);
       this.reference=new ComboBox(this.blinkPage);for(let n of ['Filter master','Best scoring subframe','Rotate subframes (Review order)','Corner mosaic / master','Corner mosaic / best subframe','Trail mask / original'])this.reference.addItem(n);this.reference.currentItem=Math.max(0,SQR_BLINK_MODES.indexOf(o.reference));
       this.reference.toolTip='Compare with the filter master or best scoring kept subframe, or rotate through visible subframes in Review order. Corner mosaic blinks the same four corners of the usable field for both images. Adjust Mosaic corner (%) to frame them more tightly. Subframe rotation follows the current sort direction and REVIEW-only filter and skips the master.';
       this.reference.onItemSelected=()=>{if(this.running)return;const enteringMosaic=this.isCornerMosaic()&&!this.mosaicModeShown;if(this.reference.currentItem>=2)this.regionRotation.currentItem=0;this.updateButtons();this.reloadBlink(!enteringMosaic);this.syncOptions();};
-      this.region=new ComboBox(this.blinkPage);for(let n of ['Usable field','Center','Top left','Top right','Bottom left','Bottom right'])this.region.addItem(n);
+      this.region=sqrRegionSelector(this.blinkPage);
       this.region.onItemSelected=()=>this.reloadBlink(true);
-      this.regionRotation=new ComboBox(this.blinkPage);for(let n of ['Off','Image only','Blink with reference'])this.regionRotation.addItem(n);
+      this.regionRotation=sqrRegionRotationSelector(this.blinkPage);
       this.regionRotation.currentItem=Math.max(0,['off','image','blink'].indexOf(o.regionRotation));this.normalizeRegionRotation();
       this.regionRotation.toolTip='Image only cycles Center, Top left, Top right, Bottom left and Bottom right, skipping Usable field; no reference is needed. Blink with reference includes Usable field and shows image then reference in each region before advancing. Rotation keeps the selected image and zoom. Choosing Rotate subframes switches region rotation off.';
       this.regionRotation.onItemSelected=()=>{if(this.running)return;this.normalizeRegionRotation();this.updateButtons();this.reloadBlink(true);this.syncOptions();};
-      this.mosaicSize=sqrNumber(this.blinkPage,'Mosaic corner (%):',o.mosaicCornerPercent,1,50);this.mosaicSize.setReal(false);this.mosaicSize.edit.setScaledFixedWidth(40);
-      this.mosaicSize.toolTip='Width and height of each tile as a percentage of the common usable field (1–50%). Smaller tiles show corner stars at higher zoom. Applies only to the blink mosaic.';
+      this.mosaicSize=sqrMosaicSize(this.blinkPage,o.mosaicCornerPercent);
       this.mosaicSize.onValueUpdated=()=>{this.syncOptions();if(this.isCornerMosaic())this.reloadBlink(false);};
       this.displaySTF.onCheck=this.alignBrightness.onCheck=()=>{if(this.current)this.inspect();};
       this.blinkInterval=sqrNumber(this.blinkPage,'Interval (s):',this.timer.interval,.1,10,2);this.blinkInterval.edit.setScaledFixedWidth(64);
@@ -7083,7 +8051,7 @@ class SQRDialog extends Dialog {
       this.reset=sqrTool(this,':/process-interface/reset.png','Reset evaluation and display settings. Folder paths are retained.',()=>this.resetSettings());
       this.moveButton=sqrTool(this,':/icons/file-copy.png','Move rejected originals',()=>this.moveRejected());
       this.preferredTrailWidth=o.trailWidth;
-      this.trailButton=sqrTool(this,':/icons/brush.png','Remove trails. Select a retained registered subframe with a measured Trails count of at least one.',()=>this.editRegisteredTrail());
+      this.trailButton=sqrTool(this,':/icons/brush.png','Remove trails',()=>this.editRegisteredTrail());
       this.table.onNodeSelectionUpdated=()=>{if(!this.populating)this.updateSelectionActions();};
       this.masterButton=sqrTool(this,':/icons/documents-add.png','Integrate retained lights',()=>this.createReviewedMaster());
       const integrationIcon=CoreApplication.rscDirPath+'/icons/module/ImageIntegration/ImageIntegration.svg';
@@ -7179,6 +8147,8 @@ class SQRDialog extends Dialog {
       o.qualityCollapsed=this.qualityCollapsed;o.inputsCollapsed=this.inputsCollapsed;o.reviewInfoCollapsed=this.reviewInfoCollapsed;o.messagesCollapsed=this.messagesCollapsed;
       o.scatterX=sqrKPIKey(this.scatterKPIs[this.scatterX.currentItem]);o.scatterY=sqrKPIKey(this.scatterKPIs[this.scatterY.currentItem]);
       o.reviewOrder=SQR_REVIEW_SORTS[this.order.currentItem][0];o.reviewReverse=this.reviewReverse;
+      o.removeMasterGradient=this.masterBlink.removeGradient.checked;o.removeRecoveryGradient=this.recoveryPage.removeGradient.checked;
+      o.masterPlayback=this.masterBlink.blink.settings();o.recoveryPlayback=this.recoveryPage.blink.settings();
       o.maxFits=this.maxFits;o.displaySTF=this.displaySTF.checked;o.alignBrightness=this.alignBrightness.checked;o.removeGradient=this.removeGradient.checked;o.histogramOrder=this.histogramOrder.currentItem===1?'time':'value';return o;}
    savedOptions(){let o=this.options();delete o.measureCorners;return o;}
    rememberMasterROI(group,roi,useROI){
@@ -7422,7 +8392,7 @@ class SQRDialog extends Dialog {
       if(this.isRotating()){this.navigate(1);return;}
       if(!this.frames)return;
       if(this.isRegionRotating()&&(this.regionRotation.currentItem===1||this.frame===1)){
-         let next=(this.region.currentItem+1)%this.region.numberOfItems;this.region.currentItem=this.regionRotation.currentItem===1&&next===0?1:next;
+         this.region.currentItem=sqrNextRegion(this.region.currentItem,this.regionRotation.currentItem===1);
          if(!this.inspect(true,true,this.blinking))return;
       }else this.showFrame(1-this.frame);
       if(this.blinking)this.timer.start();
@@ -7613,8 +8583,12 @@ class SQRDialog extends Dialog {
       if(this.tabs.currentPageIndex===5)this.recoveryPage.load();
       this.status.text='Measurement settings changed.'+(hadCorners?' Corner measurements were cleared.':'')+' Click Measure corners beside the magnifier to measure the previews, or use the magnifier for field measurements.';
    }
-   rerank(){if(this.running)return;if(!this.session){this.updateScoreWeightControls();this.updateHistogram();return;}try{this.syncOptions();for(let g of this.session.groups)for(let r of sqrGroupRows(g))r.guidingIgnored=sqrIgnoreGuiding(r,this.session.options);if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);this.populateRows();
-      if(this.tabs.currentPageIndex===5&&this.recoveryPage.blinkBest)this.recoveryPage.load();
+   rerank(){if(this.running)return;if(!this.session){this.updateScoreWeightControls();this.updateHistogram();return;}try{this.syncOptions();for(let g of this.session.groups)for(let r of sqrGroupRows(g))r.guidingIgnored=sqrIgnoreGuiding(r,this.session.options);
+      if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);
+      else for(let g of this.session.groups)for(let r of g.recoveredRows||[])sqrReassessMetrics(r,this.session.options.minStars);
+      this.populateRows();
+      if(this.tabs.currentPageIndex===5)this.recoveryPage.load();
+      if(this.tabs.currentPageIndex===4&&this.masterBlink.blink.best)this.masterBlink.loadPair();
    }catch(e){this.error(e);}}
    busy(value){this.running=value;for(let c of [...this.inputControls,this.inputsBar,this.qualityBar,this.settings,this.groupSelect,this.tabs,this.instance,this.calculate,this.measureCornersButton,this.configurationButton,this.reset,this.moveButton,this.undoMoveButton,this.closeButton,this.helpButton])c.enabled=!value;this.updateLogOffsetControls();this.autorunTimes.enabled=!value&&!!this.loadedLogFolder;this.updateButtons();}
    // Override only the face color. PixInsight supplies the standard border,
@@ -7651,7 +8625,7 @@ class SQRDialog extends Dialog {
       let destinationSet=!!this.folders.destination.edit.text.trim(),scanned=!!this.session&&!this.scanRequired;
       this.updateSelectionActions();
       const decisions=sqrDecisionRows(this.session);
-      let pending=decisions.some(r=>r.reject&&!r.moved);
+      let pending=decisions.some(r=>(r.reject&&!r.moved)||sqrPendingTrail(r))||this.session?.groups?.some(g=>g.recoveredRows?.some(sqrPendingReturn));
       this.moveButton.enabled=!this.running&&scanned&&destinationSet&&pending;
       this.undoMoveButton.enabled=!this.running&&this.hasInputFolders()&&destinationSet;
       const fromWBPP=this.inputMode()==='import'&&sqrImportedRun(this.session?.options);
@@ -7670,7 +8644,7 @@ class SQRDialog extends Dialog {
       this.masterButton.toolTip=integrationTip;
       let unavailable=!destinationSet?'Choose a folder in Rejected originals under Input files and observing conditions.':
          !this.hasInputFolders()?'Select both image folders or import WBPP.':this.running?'Wait for the current operation to finish.':'';
-      this.moveButton.toolTip='Move rejected originals. '+(unavailable||(!scanned?'Load the file list and mark an original to move.':!pending?'Mark at least one original as rejected.':'Confirm the list to move only original lights marked Reject across all groups.'));
+      this.moveButton.toolTip='Move rejected originals. '+(unavailable||(!scanned?'Load the file list first.':!pending?'Mark a light Reject, save a trail repair or add a recovered light to Review.':'Move rejected lights and return retained recoveries. For kept trail repairs, leave originals unchanged, save raw copies or overwrite with backups for Undo.'));
       this.undoMoveButton.toolTip=unavailable?'Undo moved originals: '+unavailable:'Undo moved originals. Loads the file list if needed. Select a moved row to restore that file, or choose a move journal to restore several files, including after reopening the script.';
       let rotation=this.isRotating(),count=rotation?this.rotationRows().length:0,canRotate=ready&&!!this.group()?.regions;
       this.play.enabled=rotation?canRotate&&count>1:!!this.frames&&!this.running;
@@ -7735,10 +8709,11 @@ class SQRDialog extends Dialog {
       let kpiCell=(value,digits=3)=>Number.isFinite(value)?sqrFmt(value,digits):'—';
       let correlationReport=sqrScoreCorrelationReport(g?.correlationScoring);
       if(g)for(let r of rows){let node=new TreeBoxNode(this.table);node.row=r;this.reviewNodes.set(r,node);if(!r.isMaster&&!r.moved)node.setIcon(4,this.rejectIcons[r.reject?1:0]);
-         let scoreInfo=kpi=>r.recovery?SQR_RECOVERY_INFO:r.isMaster?SQR_MASTER_SCORE_INFO:sqrKPIScoreInfo(kpi,this.session.options,!!this.session.guiding?.enabled,g.correlationScoring);
+         let scoreInfo=kpi=>r.isMaster?SQR_MASTER_SCORE_INFO:sqrKPIScoreInfo(kpi,this.session.options,!!this.session.guiding?.enabled,g.correlationScoring);
          let guideReport=sqrGuideReport(r)+(r.guiding&&!r.guiding.scorable?'\n* Partial/unusable for Score.'+(r.guidingIgnored?'':' Inspect manually.'):'');
          let m=r.metrics[0]||{},cells=[r.rankWithoutCorners===null||r.rankWithoutCorners===undefined?'—':String(r.rankWithoutCorners),r.rankWithCorners===null||r.rankWithCorners===undefined?'—':String(r.rankWithCorners),Number.isFinite(r.rankCorrelated)?String(r.rankCorrelated):'—',Number.isFinite(r.rankOfRanks)?String(r.rankOfRanks):'—',r.isMaster?'—':r.moved?'Moved':'',r.recovery?'Recovered':r.isMaster?'Master':sqrNeedsReview(r)?'REVIEW':'',r.recovery?.name||sqrFileName(r.registered.path),sqrAcquisitionText(r),sqrFmt(r.score,3),sqrFmt(m.signal),sqrFmt(m.fwhm,1),Number.isFinite(m.stars)?String(m.stars):'—',r.mainIssue||'—',kpiCell(sqrEccentricityValid(m)?m.eccentricity:null),kpiCell(sqrKPIValue(r,SQR_KPIS.find(k=>k.key==='cornerSeverity'))),sqrMeanQualityLabel(r),(Number.isFinite(r.guideQuality)?sqrGuideNumber(r.guideQuality):'—'),sqrGuideCell(r,'guideAvg'),sqrGuideCell(r,'guideMin'),sqrGuideCell(r,'guideMax'),r.worstCorner||'—',r.match,Number.isFinite(r.skyBackground)?sqrFmt(r.skyBackground,6):'—',Number.isFinite(r.relativeTransparency)?sqrPercent(r.relativeTransparency):'—',Number.isFinite(r.skyQuality)?sqrPercent(r.skyQuality):'—'];
          if(r.isMaster)cells[8]='—'; // Score is inapplicable, not an unmeasured subframe value.
+         if(r.recovery&&Number.isFinite(r.score))cells[8]='≈'+cells[8];
          cells.push(r.isMaster?'—':kpiCell(r.cloudExtinction,4));
          cells.push(Number.isInteger(m.trails)?String(m.trails):'—');
          cells.push(...extraKPIs.map(c=>kpiCell(sqrKPIValue(r,c),c.metric==='fwhm'?1:3)));
@@ -7765,7 +8740,7 @@ class SQRDialog extends Dialog {
          node.setToolTip(24,sqrSkyQualityDescription(r)+'\n'+scoreInfo(SQR_KPIS.find(k=>k.key==='skyQuality')));
          node.setToolTip(25,sqrCloudExtinctionDescription(r)+'\nExcluded from Score (comparison only).');
          node.setToolTip(26,r.isMaster?'Subframes only.':!Number.isInteger(m.trails)?'Trail count unavailable.':
-            m.trails+' linear trail(s) detected in the common usable field.'+(r.trailBands?.length?' Saved trail mask.':m.trailReviewed?' Inspected and kept.':r.trailReview?' Inspect in Blink before deciding.':''));
+            m.trails+' linear trail(s) detected in the common usable field.'+(r.trailBands?.length?' Saved trail mask.':r.trailReview?' Inspect in Blink before deciding.':''));
          node.setToolTip(8,r.mainIssueDetail||'Measure the image to calculate its weighted quality Score.');
          node.setToolTip(15,r.belowMeanDetail||'Measure the image to calculate the percentage of assessed indicators with worse-than-mean quality. Score is excluded.');
          node.setToolTip(12,r.mainIssueDetail||'Measure the image to identify the largest weighted contribution to Score.');
@@ -7773,8 +8748,10 @@ class SQRDialog extends Dialog {
             const rect=r.clearRegions?.[0];
             const note=SQR_RECOVERY_INFO+'\nExcluded: '+r.recovery.percent.toFixed(2)+'%.'+
                (rect?' PSF field: '+(rect[2]-rect[0])+' × '+(rect[3]-rect[1])+' px.':'')+' '+(m.error||'');
-            for(let column of [0,1,2,3,5,8,9,10,11,12])node.setToolTip(column,note);
-            node.setToolTip(6,r.original.path);node.setToolTip(4,'Exclude from integration only. This original stays in the rejected folder.');
+            for(let column of [0,1,2,3,5,10,12])node.setToolTip(column,note);
+            const estimate=sqrRecoveryScoreTip(r);
+            for(let column of [8,9,11])node.setToolTip(column,estimate);
+            node.setToolTip(6,r.returnedTo||r.original.path);node.setToolTip(4,sqrRejectTip(r));
          }
          if(r.isMaster)for(let column of [0,1,2,3,8,12])node.setToolTip(column,SQR_MASTER_SCORE_INFO);
       }
@@ -7804,13 +8781,22 @@ class SQRDialog extends Dialog {
       }finally{this.updatingScatterKPIs=false;}
    }
    updatePlots(){this.updateHistogram();this.updateScatter();}
+   // Reject clicks from the old chart immediately. Multiple hidden changes
+   // need just one redraw with the latest selection when the tab opens.
+   invalidateHistogram(){
+      if(!this.plotDirty)++this.plotGeneration;
+      this.plotDirty=true;this.plotReady=false;
+   }
+   invalidateScatter(){
+      if(!this.scatterDirty)++this.scatterGeneration;
+      this.scatterDirty=true;this.scatterReady=false;
+   }
    updateScatter(){
       this.refreshScatterKPIs();
       // Build each page once for its initial layout. Later hidden refreshes
       // reconcile selectors but defer statistics/HTML until the tab is opened.
       // Invalidate any queued click from the previously rendered generation.
-      if(this.scatterData&&this.tabs&&this.tabs.currentPageIndex!==3){
-         if(!this.scatterDirty)++this.scatterGeneration;this.scatterDirty=true;this.scatterReady=false;return;}
+      if(this.scatterData&&this.tabs&&this.tabs.currentPageIndex!==3)return this.invalidateScatter();
       this.scatterDirty=false;
       let xKPI=this.scatterKPIs[this.scatterX.currentItem],yKPI=this.scatterKPIs[this.scatterY.currentItem];
       for(let [control,kpi] of [[this.scatterX,xKPI],[this.scatterY,yKPI]])control.toolTip=kpi.direction+(kpi.corners?' · Requires regional measurements; stored values remain available with corner scoring off.':kpi.guiding?' · Requires guiding logs matched to the exposure.':'');
@@ -7827,8 +8813,7 @@ class SQRDialog extends Dialog {
          this.availableKPIs=available;this.kpiSelect.currentItem=Math.max(0,available.indexOf(kpi));this.updatingKPIs=false;
          kpi=available[this.kpiSelect.currentItem];
       }
-      if(this.histogramData&&this.tabs&&this.tabs.currentPageIndex!==2){
-         if(!this.plotDirty)++this.plotGeneration;this.plotDirty=true;this.plotReady=false;return;}
+      if(this.histogramData&&this.tabs&&this.tabs.currentPageIndex!==2)return this.invalidateHistogram();
       this.plotDirty=false;
       let options=this.options(),scale=sqrSessionPixelScale(this.session),fwhmModel=sqrFWHMModel(this.fwhmOptions,scale,g?.filter);
       let sky=kpi.key==='skyBackground',calibration=sky?sqrCurrentSkyCalibration(this.session,g):null;
@@ -7864,7 +8849,6 @@ class SQRDialog extends Dialog {
       return true;
    }
    updateDetails(){let r=this.current,info=sqrReviewDetails(r);
-      this.keepTrail.visible=!!r?.trailReview;
       for(let [control,key] of [[this.details,'summary'],[this.detailMetrics,'metrics'],[this.detailSource,'source']]){control.text=info[key];control.toolTip=info[key+'Tip'];}
       if(!r){this.frameLabel.text='No frame selected';return;}
       this.frameLabel.text=(this.isRotating()?'SUBFRAME '+(this.rotationRows().indexOf(r)+1)+' / '+this.rotationRows().length+': ':this.frame===0?(r.isMaster?'MASTER: ':r.trailBands?.length?'MASKED: ':'REGISTERED: '):(this.loadedReference?.label||'REFERENCE')+': ')+(this.frame===0?sqrFileName(r.registered.path):sqrFileName(this.loadedReference?.path||''))+(this.isCornerMosaic()?' · Corner mosaic (TL / TR above BL / BR)':this.isRegionRotating()?' · '+(this.region.currentItem?SQR_REGIONS[this.region.currentItem]:'Usable field'):'')+(r.isMaster?'\nINTEGRATED MASTER · cannot be rejected':r.moved?'\nOriginal already moved':'');
@@ -7986,13 +8970,14 @@ class SQRDialog extends Dialog {
          // scroll positions, clamped to the new bounds when changing regions.
          this.setPreviewImage(this.frames[0],keepView);
          if(openBlink&&this.tabs.currentPageIndex!==1)this.tabs.currentPageIndex=1;this.showFrame(0);
-         this.viewer.setStatusMessage((this.isCornerMosaic()?'Corner mosaic · ':'')+'Blink against '+reference.label.toLowerCase()+': '+sqrFileName(reference.path));
+         this.viewer.setStatusMessage('');
          this.status.text=this.options().reference==='trail'?'Black pixels are excluded from integration. Blink to compare with the unmasked registered light.':sqrKey(reference.path)===sqrKey(r.registered.path)?'This image is also the selected blink reference.':r.isMaster?'Integrated master compared with the selected reference. The master cannot be rejected.':'Blink uses identical coordinates and zoom. Mark Keep or Reject, then review the next frame.';
          return true;
       }catch(e){this.clearPreviewKeepingView();this.error(e);return false;}finally{this.running=false;this.updateButtons();}}
-   // Synchronize selection without rebuilding the table or hidden quality plot
-   // on every timer tick. The plot is refreshed when its tab is opened.
+   // Arrows and subframe rotation bypass selectRow to preserve playback.
+   // Only the selection changes, so skip the KPI scans for hidden plots.
    selectBlinkRow(row){
+      if(this.current!==row){this.invalidateHistogram();this.invalidateScatter();}
       this.current=row;this.selectionCleared=false;this.populating=true;
       try{this.table.deselectAllNodes();let node=this.reviewNodes?.get(row);if(node){this.table.currentNode=node;node.selected=true;}}
       finally{this.populating=false;}
@@ -8047,10 +9032,12 @@ class SQRDialog extends Dialog {
       if(this.inspect(true,preserveView,resume)&&resume)this.startBlink();}
    selectedScoreCutoff(){
       const r=this.current;
-      return this.session&&!this.running&&!this.scanRequired&&Number.isFinite(r?.score)&&!r.isMaster&&this.reviewNodes?.get(r)?.selected?r:null;
+      return this.session&&!this.running&&!this.scanRequired&&Number.isFinite(r?.score)&&!r.isMaster&&!r.recovery&&this.reviewNodes?.get(r)?.selected?r:null;
    }
    updateSelectionActions(){
       this.trailButton.enabled=this.canEditRegisteredTrail();
+      this.trailButton.toolTip=sqrTrailExported(this.current)?SQR_TRAIL_UNDO:
+         'Remove trails. Select a retained registered subframe with a measured Trails count of at least one.';
       const cutoff=this.selectedScoreCutoff(),count=cutoff?sqrLowerScoreTargets(this.group(),cutoff).length:0;
       this.rejectLowerButton.enabled=count>0;
       this.rejectLowerButton.toolTip='Reject lower scores. '+(count?'Mark '+count+' lower-scoring subframe'+(count===1?'':'s')+' in this group, including rows hidden by the REVIEW filter. The comparison uses the full-precision Score.':
@@ -8098,6 +9085,8 @@ class SQRDialog extends Dialog {
       this.setBlinkInterval(o.blinkInterval);
       this.mosaicSize.setValue(o.mosaicCornerPercent);
       this.preferredTrailWidth=o.trailWidth;
+      this.masterBlink.removeGradient.checked=!!o.removeMasterGradient;this.recoveryPage.removeGradient.checked=!!o.removeRecoveryGradient;
+      this.masterBlink.blink.restore(o);this.recoveryPage.blink.restore(o);
       this.maxFits=o.maxFits;this.displaySTF.checked=o.displaySTF;this.alignBrightness.checked=o.alignBrightness;this.removeGradient.checked=!!o.removeGradient;this.histogramOrder.currentItem=o.histogramOrder==='time'?1:0;
       this.setScatterOptions(o);
       this.order.currentItem=sqrReviewOrderIndex(o.reviewOrder);this.reviewReverse=!!o.reviewReverse;this.loadAutorun(false);if(this.session){this.syncOptions();if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);}this.populateGroups();this.setInputsCollapsed(o.inputsCollapsed);this.setQualityCollapsed(o.qualityCollapsed);this.setReviewInfoCollapsed(o.reviewInfoCollapsed);this.setMessagesCollapsed(o.messagesCollapsed);}
@@ -8118,15 +9107,17 @@ class SQRDialog extends Dialog {
       this.setBlinkInterval(defaults.blinkInterval);
       this.mosaicSize.setValue(defaults.mosaicCornerPercent);
       this.preferredTrailWidth=defaults.trailWidth;
+      this.masterBlink.removeGradient.checked=defaults.removeMasterGradient;this.recoveryPage.removeGradient.checked=defaults.removeRecoveryGradient;
+      this.masterBlink.blink.restore(defaults);this.recoveryPage.blink.restore(defaults);
       this.displaySTF.checked=defaults.displaySTF;this.alignBrightness.checked=defaults.alignBrightness;this.removeGradient.checked=!!defaults.removeGradient;this.histogramOrder.currentItem=0;this.order.currentItem=sqrReviewOrderIndex(defaults.reviewOrder);this.reviewReverse=defaults.reviewReverse;this.setInputsCollapsed(defaults.inputsCollapsed);this.setQualityCollapsed(defaults.qualityCollapsed);this.setReviewInfoCollapsed(defaults.reviewInfoCollapsed);this.setMessagesCollapsed(defaults.messagesCollapsed);this.invalidateMeasurements();if(!this.session)this.updateHistogram();this.status.text='Evaluation defaults restored. Folder paths retained.';}
    canEditRegisteredTrail(){
       const row=this.current,count=row?.metrics?.[0]?.trails;
       return !!this.session&&!this.running&&!this.scanRequired&&sqrRetainedRegistered(row)&&!row.recovery&&
-         Number.isInteger(count)&&count>0&&!!this.reviewNodes?.get(row)?.selected;
+         !sqrTrailExported(row)&&Number.isInteger(count)&&count>0&&!!this.reviewNodes?.get(row)?.selected;
    }
    editRegisteredTrail(){
       if(!this.canEditRegisteredTrail())return;
-      let r=this.current,g=this.group();
+      let r=this.current,g=this.group(),reveal=false;
       this.stopBlink();let image=null;
       try{
          this.busy(true);image=sqrReadImage(r.registered.path);
@@ -8135,12 +9126,17 @@ class SQRDialog extends Dialog {
          image.free();image=null;
          sqrSaveTrailBands(this.session.options.wbpp,r,editor.bands);
          this.preferredTrailWidth=editor.preferredWidth;
-         sqrRefreshTrailReview(g);this.clearFrames(false);this.clearReferenceDisplay();this.populateRows(false);
+         sqrRefreshTrailReview(g);
+         // Keep the repaired light selected for the mask/original comparison
+         // when saving resolved its last REVIEW reason.
+         reveal=this.candidatesOnly.checked&&r.trailBands.length>0&&!sqrNeedsReview(r);
+         if(reveal)this.candidatesOnly.checked=false;
+         this.clearFrames(false);this.clearReferenceDisplay();this.populateRows(false);
       }catch(e){this.error(e);return;}finally{if(image)image.free();this.busy(false);}
       if(r.trailBands.length){
          this.selectBlinkRow(r);this.regionRotation.currentItem=0;this.reference.currentItem=SQR_BLINK_MODES.indexOf('trail');this.updateButtons();
          this.region.currentItem=0;
-         if(this.inspect(true,false))this.status.text='Saved repaired image: '+r.trailCopy;
+         if(this.inspect(true,false))this.status.text='Saved repaired image: '+r.trailCopy+(reveal?'\nREVIEW-only filter cleared to show the repaired light.':'');
          this.syncOptions();
       }else{if(this.options().reference==='trail')this.reference.currentItem=0;this.ensurePreview();this.status.text='Trail mask removed.';}
    }
@@ -8188,25 +9184,47 @@ class SQRDialog extends Dialog {
    moveRejected(rethrow=false){
       if(!this.session||this.running||this.scanRequired||!this.folders.destination.edit.text.trim())return;this.syncOptions();this.stopBlink();
       try{
-         let plan=sqrMovePlan(this.session),destination=sqrPath(this.session.options.destination);
-         let text='Move '+plan.length+' rejected original light file(s) from this review?\n\nDestination: '+destination+'\n\n'+
-            plan.map(p=>p.target.slice(destination.length+1)).join('\n')+'\n\nThe move preserves the relative folders and records an undo journal.';
+         const count=sqrDecisionRows(this.session).filter(sqrPendingTrail).length;
+         let choice='skip';
+         if(count){
+            const dialog=new SQRTrailMoveDialog(count);
+            if(!dialog.execute())return;
+            choice=dialog.choice();
+         }
+         let plan=sqrMovePlan(this.session,choice),destination=sqrPath(this.session.options.destination);
+         if(!plan.length){this.status.text='Trail-repaired originals left unchanged. No other moves pending.';return;}
+         const returns=plan.filter(p=>p.kind==='recovery'),rejects=plan.filter(p=>!p.kind),trails=plan.filter(sqrTrailMove);
+         let text='Confirm moves across all groups?';
+         if(rejects.length)text+='\n\nMove '+rejects.length+' rejected light(s) to '+destination+'\n'+
+            rejects.map(p=>p.target.slice(destination.length+1)).join('\n');
+         if(returns.length)text+='\n\nReturn '+returns.length+' uncalibrated light(s) to '+sqrPath(this.session.options.originals)+'\n'+
+            returns.map(p=>p.relative+(p.mask.rects.length?'  ('+p.mask.percent.toFixed(2)+'% set to zero)':'  (unchanged copy)')).join('\n')+
+            '\n\nUntouched exposures go to '+destination+'/.sqr-recovery-backups. A new WBPP calibration can change the zeros.';
+         if(trails.length){
+            text+='\n\n'+(choice==='overwrite'?'OVERWRITE '+trails.length+' original light(s) after backup to '+destination+'/.sqr-recovery-backups':
+               'Save '+trails.length+' trail-masked raw '+(trails.length===1?'copy':'copies')+' beside the originals')+'\n'+trails.map(p=>p.target).join('\n')+
+               '\n\nWBPP calibration can change the zeros. The saved WBPP file list stays unchanged.';
+         }else if(count)text+='\n\nLeave '+count+' trail-repaired original(s) unchanged.';
+         text+='\n\nRelative folders are preserved. An undo journal will be saved in Rejected originals.';
          if(new MessageBox(text,'Move rejected originals',StdIcon.Question,StdButton.Yes,StdButton.No).execute()!==StdButton.Yes)return;
-         this.busy(true);let result=sqrMove(this.session,s=>this.setStatus(s));
-         this.populateRows();this.status.text='Moved '+result.count+' original lights. Journal: '+result.journal;return result;
-      }catch(e){this.populateRows();if(rethrow)throw e;this.error(e);}finally{this.lastMoveJournal=this.session?.lastMoveJournal||this.lastMoveJournal;this.busy(false);}}
+         this.busy(true);let result=sqrMove(this.session,s=>this.setStatus(s),plan);
+         this.populateRows();this.status.text='Moved out '+rejects.length+' rejected lights and returned '+returns.length+' raw lights.'+
+            (trails.length?' Trail repairs '+(choice==='overwrite'?'applied to originals':'saved as copies')+': '+trails.length+'.':'')+' Journal: '+result.journal;return result;
+      }catch(e){this.populateRows();if(rethrow)throw e;this.error(e);}finally{this.lastMoveJournal=this.session?.lastMoveJournal||this.lastMoveJournal;this.busy(false);this.recoveryPage.refresh();}}
    restoreRejected(){
       if(this.running||!this.hasInputFolders()||!this.folders.destination.edit.text.trim())return;
       if(this.scanRequired&&!this.refreshFileList())return;
       this.syncOptions();this.stopBlink();let abort=console.abortEnabled;
       try{
          let path=this.current?.moveJournal||this.session?.lastMoveJournal||this.lastMoveJournal||'';
-         let dialog=new SQRRestoreDialog(path&&File.exists(path)?path:'',this.current?.moved?this.current.original?.path||'':'',this.folders.destination.edit.text);
+         const source=this.current?.moved||this.current?.returnedTo||sqrTrailExported(this.current)?this.current.trailSource||this.current.original?.path||'':'';
+         let dialog=new SQRRestoreDialog(path&&File.exists(path)?path:'',source,this.folders.destination.edit.text);
          if(!dialog.execute())return;
          this.busy(true);console.abortEnabled=true;
+         if(dialog.plan.some(p=>p.kind==='recovery'))for(const c of this.recoveryPage.contexts.values())c.listed=false;
          let result=sqrRestore(dialog.record.path,dialog.indices(),this.session,s=>this.setStatus(s),dialog.plan);
-         this.populateRows();this.status.text='Restored '+result.count+' original lights and cleared their rejection marks. Undo journal: '+result.journal;
-      }catch(e){this.populateRows();this.error(e);}finally{console.abortEnabled=abort;this.busy(false);}
+         this.populateRows();this.status.text='Restored '+result.count+' original lights to their previous locations. Undo journal: '+result.journal;
+      }catch(e){this.populateRows();this.error(e);}finally{console.abortEnabled=abort;this.busy(false);this.recoveryPage.refresh();}
    }
 }
 
