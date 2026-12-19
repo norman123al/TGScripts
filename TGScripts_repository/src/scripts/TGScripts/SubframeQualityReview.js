@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.88.10 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.0.4 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -55,10 +55,9 @@
  * sqrMove and sqrRestore change original-file locations after plan confirmation.
  * Process instances store options, not measured sessions or pending decisions.
  */
-// Release policy: PATCH for fixes/performance; MINOR for new features or
-// meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
-// release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.88.10';
+// Release policy: PATCH for fixes/performance, MINOR for new features or
+// meaningful behavior changes, and MAJOR for incompatible changes.
+const SQR_VERSION='1.0.4';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -71,7 +70,7 @@ const SQR_TRAIL_REVIEW_LIMIT=40;
  * corner measurement is opt-in, and no rejection flag is an option. */
 function sqrDefaults(){return {wbpp:'',originals:'',destination:'',wbppImport:null,observingSite:null,siteHeadersOnly:false,percent:10,measureCorners:false,reference:'best',trailWidth:9,
    patch:22,autoCornerSize:true,margin:2,minStars:10,signalWeight:40,starsWeight:15,fwhmWeight:100,eccentricityWeight:40,cornerWeight:20,backgroundWeight:20,skyScoreKPI:'skyQuality',belowMeanWeight:20,guideWeight:25,correlationOnly:false,rankOfRanks:false,
-   maxFits:2000,displaySTF:true,alignBrightness:true,removeGradient:false,removeMasterGradient:false,removeRecoveryGradient:false,
+   maxFits:2000,displaySTF:true,blinkView:'normal',alignBrightness:true,removeGradient:false,removeMasterGradient:false,removeRecoveryGradient:false,
    blinkInterval:.75,mosaicCornerPercent:10,regionRotation:'off',reviewOrder:0,reviewReverse:false,histogramOrder:'value',scatterX:'0:fwhm',scatterY:'0:signal',logFolder:'',logTimeZone:'auto',logUTCOffset:0,guidingMode:'available',qualityCollapsed:false,inputsCollapsed:false,reviewInfoCollapsed:false,messagesCollapsed:false,
    fwhmEnabled:true,fwhmAperture:0,fwhmSeeing:0,fwhmGoodPercent:115,fwhmMediumPercent:135,fwhmSeeingGood:1.5,fwhmSeeingMedium:2.5,fwhmAltitude:45,fwhmOptics:0,fwhmWavelengths:{},
    bortleClass:6,sqmReading:0,sqmTime:'',sqmTimeFromLog:false,recommendation:{snrPercent:95,minFrames:20,includeRejected:false,useROI:false,roi:null,geometry:null,plotKPI:'score'}};}
@@ -270,7 +269,7 @@ function sqrCurrentSkyCalibration(session,group){
    let c=sqrSkyCalibration({...group,skyCalibration:stored||group.skyCalibration});if(!c)return null;
    if((c.method==='sqm')!==!!sqm)return null;
    let row=sqrSkyReference(session,group);if(!row||row.registered.path!==c.path)return null;
-   if(!sqm)return c;
+   if(!sqm)return JSON.stringify(c.gaiaObservation)===JSON.stringify(sqrGaiaObservation(session,row))?c:null;
    let time=sqrSQMTime(o,session).time,bg=sqrSkyBackground(row,!!o.measureCorners);
    if(time===null||c.sqmReading!==sqm||c.measurementTime!==time||!(bg>c.pedestal))return null;
    return {...c,anchorBackground:bg,backgroundBasis:o.measureCorners?'preview minimum':'whole image'};
@@ -295,16 +294,19 @@ function sqrBortleModel(options,group=null,session=null,calibration=undefined){
 function sqrBortleGrade(value,m){return m.goodValue!==null&&value<m.goodValue?'Good':m.mediumValue!==null&&value>m.mediumValue?'Bad':'Medium';}
 function sqrSkyPlotDetails(m){
    if(!m?.valid)return m?.reason||'Sky calibration unavailable.';let c=m.calibration;
+   const obs=c.gaiaObservation;
+   const details=obs?'\nGaia time: '+(obs.time?obs.time.source:'unknown, approximate star positions at J2000.0')+
+      '\nObserving site: '+(obs.siteSource||'unavailable, geocentric positions'):'';
    if(c.transfer){let t=c.transfer;return c.channel+' relative estimate from green\nGreen calibration reference: '+sqrFileName(t.sourcePath)+
       '\nGreen transfer frame: '+sqrFileName(t.greenPath)+'\n'+c.channel+' transfer frame: '+sqrFileName(c.path)+
       '\nExposure midpoints (UTC): '+new Date(t.greenTime).toISOString()+' / '+new Date(t.colourTime).toISOString()+
       '\nPair time gap: '+(t.gap/60000).toFixed(1)+' min\nBackground basis: '+c.backgroundBasis+
       '\nMeasured backgrounds (green / '+c.channel.toLowerCase()+'): '+sqrFmt(t.greenBackground,6)+' / '+sqrFmt(t.colourBackground,6)+
-      '\nRelative response: '+sqrFmt(t.factor,6)+(c.method==='sqm'?'\nSQM reading: '+c.sqmReading.toFixed(2)+' mag/arcsec² at '+new Date(c.measurementTime).toISOString()+' (UTC)':'\nGreen calibration: '+c.stars+' local Gaia stars; scatter '+c.scatter.toFixed(3)+' mag')+
+      '\nRelative response: '+sqrFmt(t.factor,6)+(c.method==='sqm'?'\nSQM reading: '+c.sqmReading.toFixed(2)+' mag/arcsec² at '+new Date(c.measurementTime).toISOString()+' (UTC)':'\nGreen calibration: '+c.stars+' local Gaia stars; scatter '+c.scatter.toFixed(3)+' mag'+details)+
       '\nAssumes similar sky brightness between the paired exposures and a stable filter response across the group. Larger time gaps, changing sky colour or transparency make this estimate less reliable. This is not independent red/blue sky photometry.';}
    return 'Reference: '+sqrFileName(c.path)+'\n'+(c.method==='sqm'?
       'Reading: '+new Date(c.measurementTime).toISOString()+' (UTC)\nExposure midpoint: '+new Date(c.referenceMidpoint).toISOString()+' (UTC)\nTime difference: '+(Math.abs(c.referenceMidpoint-c.measurementTime)/60000).toFixed(1)+' min\nBackground: '+sqrFmt(c.anchorBackground,6)+' image units ('+c.backgroundBasis+')':
-      c.stars+' local Gaia stars\nCalibration scatter: '+c.scatter.toFixed(3)+' mag\nChannel: '+c.channel+(c.astrometryRebuilt?'\nSky coordinates rebuilt':''));
+      c.stars+' local Gaia stars\nCalibration scatter: '+c.scatter.toFixed(3)+' mag\nChannel: '+c.channel+(c.astrometryRebuilt?'\nSky coordinates rebuilt':'')+details);
 }
 const SQR_GRADE_COLORS={Good:'#63b66a',Medium:'#f2cd40',Bad:'#e56b70'};
 const SQR_GRADE_TEXT={Good:'#a6e3a1',Medium:'#f9e2af',Bad:'#f38ba8'};
@@ -319,7 +321,7 @@ const SQR_CHART_CSS='*{box-sizing:border-box}html,body{margin:0;width:100%;heigh
    '.title{margin:0;font-weight:600;font-size:clamp(20px,1.9vw,26px);line-height:1.2}'+
    '.category-legend,.bortle-legend,.interpretation{line-height:1.2}'+
    '.plot-region{flex:1;min-height:0;position:relative;display:flex;font-size:'+SQR_PLOT_LABEL_SIZE+';--side-gap:clamp(12px,2.8vw,54px)}'+
-   '.plot-field{position:absolute;top:clamp(1.95em,4.6vh,2.5em);bottom:calc(3.2em + clamp(10px,3.3vh,34px));'+
+   '.plot-field{position:absolute;top:clamp(1.95em,4.6vh,2.5em);bottom:calc(3.2em + clamp(var(--af-gap,10px),3.3vh,34px));'+
       'left:calc(var(--side-gap) + max(7ch,var(--y-ticks,0ch)) + 2.5em);right:calc(var(--side-gap) + max(3ch,var(--x-end,0ch)) + .5em)}'+
    '.plot-field svg{width:100%;height:100%;display:block;overflow:visible}.empty{margin:auto;padding:24px;text-align:center}';
 const SQR_SHADED_PLOT={background:'#ffffff',grid:'#adb3b6',mean:'#25693c',sqm:'#94316d',focus:'#955010',hover:'#303842'};
@@ -391,7 +393,7 @@ function sqrPlotReadingGuide(data){
    ].map(row=>item(...row)).join('')+(data.hasMaster?item('#f9a825','Gold bar','Comparison master'):'');
    html+=group('Reference lines')+item(palette.mean,'Green dashed','Mean of measured, retained WBPP subframes. Excludes the master and recovered lights.',true);
    if(sky&&data.skyModel?.valid&&data.skyModel.sqmValue!==null)html+=item(palette.sqm,'Pink dashed','Session SQM: below the line is darker; above is brighter.',true);
-   if(data.showAutofocus&&data.autofocus?.length)html+=item(palette.focus,'Orange / AF','Autofocus start; AF shows the final focus position when known. Hover over a tag for details. '+data.autofocus.length+' starts in range.',true);
+   if(data.showAutofocus&&data.autofocus?.length)html+=item(palette.focus,'Orange / AF','Autofocus start, final focus position and temperature at the start when available. AF ×N groups nearby starts. Hover over a tag for details. '+data.autofocus.length+' starts in range.',true);
    if(bands.length){
       html+=group('Background shading');
       for(let band of bands){
@@ -429,14 +431,77 @@ function sqrPlotInformation(data){
 }
 function sqrSkyMeasurementImage(window){let source=window.mainView.image;if(source.numberOfNominalChannels<3)return source;
    let green=new Image;green.assign(source,new Rect(0,0,source.width,source.height),1,1);return green;}
+// Gaia and ImageSolver need the epoch of this particular exposure. The
+// scanner has already read its XISF properties and FITS keywords. Normalize
+// split dates, UTC offsets and aliases here too, before a date-only DATE-OBS
+// can be interpreted as midnight by the astrometry library.
+function sqrGaiaObservation(session,row){
+   const exposure=sqrExposure(row),duration=exposure===null?null:exposure/86400;
+   let time=null,site=null,siteSource='';
+   for(const [frame,source] of [[row.registered,'registered frame'],[row.original,'verified original']]){
+      if(!frame)continue;
+      if(time&&site)break;
+      const obs=sqrObservationMetadata(frame),k=frame.keywords||{};
+      if(!time){
+         const stamp=name=>sqrUnquote(obs.keywords.find(entry=>entry[0]===name)?.[1]);
+         const start=sqrObservationTimestamp(frame.properties?.['Observation:Time:Start'])||
+            sqrObservationTimestamp(k['DATE-BEG'],k['TIME-BEG'])||stamp('DATE-OBS')||
+            sqrObservationTimestamp(frame.date,k['TIME-OBS']||k.TIMEOBS);
+         const end=stamp('DATE-END');
+         let a=start?Math.calendarTimeToJD(start):null,b=end?Math.calendarTimeToJD(end):null;
+         if(a!==null&&b!==null&&b<=a)b=null;
+         if(a!==null&&b===null&&duration!==null)b=a+duration;
+         if(a===null&&b!==null&&duration!==null)a=b-duration;
+         if(a!==null)time={startTime:a,endTime:b,observationTime:b===null?a:a+(b-a)/2,source};
+      }
+      if(!site){
+         site=sqrRecordedLocation(obs)?.site;
+         if(site)siteSource=source;
+      }
+   }
+   if(!site){
+      site=sqrRunSite(session)?.site;
+      if(site)siteSource='WBPP run headers';
+      else{
+         site=sqrFallbackSite(session.options);
+         if(site)siteSource=sqrValidSite(session.options.observingSite)?'selected site':'default site';
+      }
+   }
+   return {time,site:site?{latitude:site.latitude,longitude:site.longitude}:null,siteSource};
+}
+// Work exclusively on the photometry engine's in-memory astrometric metadata.
+// Never write Parameters, image headers or the user's ImageSolver settings.
+function sqrApplyGaiaObservation(metadata,observation){
+   if(!metadata||!observation)return;
+   const {time,site}=observation;
+   if(time){
+      metadata.startTime=time.startTime;metadata.endTime=time.endTime;
+      metadata.observationTime=time.observationTime;
+   }else{
+      // Match ImageSolver's no-date policy for direct XPSD queries too.
+      // Set only the catalogue epoch, never a fictitious acquisition time.
+      metadata.startTime=metadata.endTime=null;metadata.observationTime=2451545.0;
+   }
+   // ExtractMetadata may mix latitude and longitude from different FITS
+   // conventions. Use the same complete pair as the calibration report.
+   // Equivalent longitudes can differ by one turn (e.g. 340 and -20).
+   const delta=site&&Number.isFinite(metadata.obsLongitude)?Math.abs(metadata.obsLongitude-site.longitude):Infinity;
+   const sameSite=site&&metadata.topocentric&&Number.isFinite(metadata.obsLatitude)&&
+      Math.abs(metadata.obsLatitude-site.latitude)<1e-7&&(delta<1e-7||Math.abs(delta-360)<1e-7);
+   if(!sameSite)metadata.obsHeight=null;
+   metadata.topocentric=!!site;
+   metadata.obsLatitude=site?.latitude??null;metadata.obsLongitude=site?.longitude??null;
+}
 /** Some acquisition/WBPP headers contain approximate or stale WCS data.
  * Re-solve only the engine-owned reference window, using the local catalogue
  * that just answered the query. ImageSolver updates in-memory metadata only;
  * no save operation or diagnostic output is enabled. Keep measured fluxes. */
-function sqrSkySolveCoordinates(window,catalogId){
+function sqrSkySolveCoordinates(window,catalogId,observation){
    console.writeln('Rebuilding reference sky coordinates with the configured local Gaia catalog...');
    let solver=new ImageSolver;
-   solver.metadata.ExtractMetadata(window);solver.metadata.ensureValidReferenceSystemForSolution();
+   solver.metadata.ExtractMetadata(window);
+   sqrApplyGaiaObservation(solver.metadata,observation);
+   solver.metadata.ensureValidReferenceSystemForSolution();
    let cfg=solver.solverCfg;cfg.catalogMode=CatalogMode.LocalXPSDServer;cfg.catalog=catalogId;cfg.autoMagnitude=false;cfg.magnitude=18;
    cfg.maxIterations=20;cfg.showStars=cfg.showStarMatches=cfg.showSimplifiedSurfaces=cfg.showDistortion=false;
    cfg.generateDistortModel=cfg.generateErrorImg=false;
@@ -487,8 +552,9 @@ function sqrSkyMeasureGaia(job){
       let engine=new AperturePhotometryEngine(config),target=new PhotometryTarget(job.path,window);
       image=sqrSkyMeasurementImage(window);target.width=image.width;target.height=image.height;target.exposure=job.exposure;
       let metadata=new AstrometricMetadata;metadata.ExtractMetadata(window);
+      sqrApplyGaiaObservation(metadata,job.gaiaObservation);
       let solved=false;
-      if(!metadata.projection||!metadata.ref_I_G){metadata=sqrSkySolveCoordinates(window,catalogs[0].name);solved=true;}
+      if(!metadata.projection||!metadata.ref_I_G){metadata=sqrSkySolveCoordinates(window,catalogs[0].name,job.gaiaObservation);solved=true;}
       target.metadata=metadata;
       let stars=engine.DetectStars(image,target);engine.MeasureDetectedStars(image,target,stars);
       stars=stars.filter(s=>s.valid&&s.flags===0&&s.flux>0).sort((a,b)=>b.flux-a.flux);
@@ -508,7 +574,7 @@ function sqrSkyMeasureGaia(job){
             }catch(e){if(console.abortRequested)throw e;errors.push(catalog.name+': '+(e.message||String(e)));}
          }
          if(solved||!queried)throw new Error(errors.join('\n'));
-         metadata=sqrSkySolveCoordinates(window,queried.name);solved=true;
+         metadata=sqrSkySolveCoordinates(window,queried.name,job.gaiaObservation);solved=true;
       }
    }finally{if(image&&window.mainView.image.numberOfNominalChannels>=3)image.free();window.forceClose();}
 }
@@ -530,10 +596,12 @@ function sqrSkyWorker(job){let result={valid:false},originalMeasurement=Aperture
             if(console.abortRequested)throw new Error('Operation aborted.');descriptor.create=factory;catalogName=name;catalogId=factory().name;let sources=catalogSources(target);if(sources?.length)return sources;
          }return null;}finally{descriptor.create=create;}};
       let identify=engine.Identify.bind(engine);
-      engine.Identify=function(target){identify(target);
+      engine.Identify=function(target){
+         sqrApplyGaiaObservation(target.metadata,job.gaiaObservation);
+         identify(target);
          if(!Number.isFinite(target.catalogMatched))throw new Error(engine.catalogErrors?.join('\n')||'The configured local Gaia databases returned no catalog matches.');
          if(target.catalogMatched<20&&target.stars.filter(s=>s.valid).length>=20){
-            target.metadata=sqrSkySolveCoordinates(engine.currentWindow,catalogId);target.skyAstrometryRebuilt=true;
+            target.metadata=sqrSkySolveCoordinates(engine.currentWindow,catalogId,job.gaiaObservation);target.skyAstrometryRebuilt=true;
             for(let star of target.stars){star.catalogMagnitude=null;star.catalogMagnitudes=null;star.flags|=StarFlag.Unmatched;}
             identify(target);
          }
@@ -582,7 +650,10 @@ function sqrCalibrateSky(session,group,notify){
       group.skySQMCalibration=result;group.skyCalibration=result;delete group.skyCalibrationError;return result;
    }
    sqrTick(notify,'Calibrating sky from '+sqrFileName(path)+' — local Gaia');
+   job.gaiaObservation=sqrGaiaObservation(session,row);
+   if(!job.gaiaObservation.time)console.warningln('** No observation time for the Gaia reference. Using J2000.0 for approximate star positions.');
    let result=sqrSkyWorker(job);if(!result.valid)throw new Error(result.error||'No sky calibration returned.');
+   result.gaiaObservation=job.gaiaObservation;
    result.method='gaia';group.skyGaiaCalibration=result;group.skyCalibration=result;delete group.skyCalibrationError;return result;
 }
 /** One calibration reference per measured, compatible group. Failed/unsupported
@@ -1296,12 +1367,29 @@ function sqrGuideReport(row){let m=row.guiding;if(!m)return row.isMaster?'Integr
       '\n'+m.count+' valid samples · '+(m.coverage*100).toFixed(1)+'% time coverage · '+m.dropped+' rejected guide samples'+(m.settling?' · '+m.settling+' samples while settling':'')+
       (m.pixelScale?'\n'+sqrGuideThresholdText(m.pixelScale)+'. Composite = (min + 2 × average + max) / 4.':'');}
 function sqrGuideCell(row,key){let value=row[key];return Number.isFinite(value)?sqrGuideNumber(value)+(row.guiding?.scorable?'':'*'):'—';}
+// The temperature change that triggered autofocus can differ from the
+// actual reading. Use only the explicit temperature field on the start line.
+function sqrAutofocusStartFields(reason){
+   const field=/(?:^|,\s*)temperature\s+([+\-\u2212]?\d+(?:[.,]\d+)?)\s*(?:℃|°\s*C)(?=\s*(?:,|$))/i;
+   let match=reason.match(field);
+   if(!match)return {reason,temperature:null};
+   let temperature=Number(match[1].replace('\u2212','-').replace(',','.'));
+   if(!Number.isFinite(temperature))return {reason,temperature:null};
+   return {reason:reason.replace(field,'').replace(/^\s*,\s*/,'').trim(),temperature};
+}
+function sqrMergeAutofocusStart(known,run){
+   if(!known.reason)known.reason=run.reason;
+   if(known.temperatureConflict)return;
+   if(run.temperatureConflict||(known.temperature!=null&&run.temperature!=null&&known.temperature!==run.temperature)){
+      known.temperature=null;known.temperatureConflict=true;
+   }else if(known.temperature==null)known.temperature=run.temperature;
+}
 /** Pair each unique autofocus start with its final successful focus position.
  * Intermediate EAF samples are not results. A new start, end, or failure closes
  * the previous run so an incomplete run cannot borrow another run's position.
  * Only the start timestamp is retained for marker placement and reporting. */
 function sqrParseAutorun(text,zone='local',offset=0){
-   let runs=[],seen=new Set,invalid=0,active=null;
+   let starts=new Map,invalid=0,active=null;
    for(let line of String(text).split(/\r?\n|\r/)){
       let m=line.match(/^\s*(\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2})\s+(.*)$/);if(!m)continue;
       let begin=m[2].match(/^\[AutoFocus\|Begin\]\s*(.*)$/i);
@@ -1310,8 +1398,9 @@ function sqrParseAutorun(text,zone='local',offset=0){
          if(time===null){++invalid;active=null;continue;}
          // An adjacent duplicate start keeps its open run; an old duplicate must
          // not reopen a finished run or attach its result to a different start.
-         if(seen.has(time)){if(active?.start!==time)active=null;continue;}
-         seen.add(time);active={start:time,startText:m[1],reason:begin[1],focusPosition:null};runs.push(active);
+         let fields=sqrAutofocusStartFields(begin[1]),known=starts.get(time);
+         if(known){sqrMergeAutofocusStart(known,fields);if(active!==known)active=null;continue;}
+         active={start:time,startText:m[1],...fields,focusPosition:null};starts.set(time,active);
       }else if(/^\[AutoFocus\|End\]|^Auto focus failed\b/i.test(m[2]))active=null;
       else if(active){
          let result=m[2].match(/^Auto focus succeeded,\s*the focused position is\s+(\d+)\s*$/i);
@@ -1319,7 +1408,7 @@ function sqrParseAutorun(text,zone='local',offset=0){
             if(Number.isSafeInteger(position)&&time!==null&&time>=active.start){active.focusPosition=position;active=null;}}
       }
    }
-   return {runs:runs.sort((a,b)=>a.start-b.start),invalid};
+   return {runs:Array.from(starts.values()).sort((a,b)=>a.start-b.start),invalid};
 }
 /** Parse each log independently: an unfinished run must not borrow a focus
  * result from the next file. Merge duplicate starts after parsing, retaining
@@ -1334,7 +1423,7 @@ function sqrParseAutorunFiles(files,zone='local',offset=0){
          let known=merged.get(run.start);
          if(!known){merged.set(run.start,{...run,sourcePaths:[file.path]});continue;}
          ++duplicates;if(!known.sourcePaths.includes(file.path))known.sourcePaths.push(file.path);
-         if(!known.reason)known.reason=run.reason;
+         sqrMergeAutofocusStart(known,run);
          if(!known.focusConflict&&run.focusPosition!==null){
             if(known.focusPosition===null)known.focusPosition=run.focusPosition;
             else if(known.focusPosition!==run.focusPosition){known.focusPosition=null;known.focusConflict=true;}
@@ -1345,6 +1434,11 @@ function sqrParseAutorunFiles(files,zone='local',offset=0){
    return {runs,invalid,duplicates,conflicts:runs.filter(r=>r.focusConflict).length,files:details,errors:details.filter(f=>f.error).length};
 }
 function sqrFocusPositionText(run){return run.focusConflict?'conflicting log results':run.focusPosition??'not reported';}
+function sqrAutofocusTemperatureText(run){
+   if(run.temperatureConflict)return 'conflicting log results';
+   if(!Number.isFinite(run.temperature))return 'not reported';
+   return (Number.isInteger(run.temperature)?run.temperature.toFixed(1):String(run.temperature))+' °C';
+}
 function sqrAutofocusMarkers(items,runs){
    // Frame slots are equally spaced. Interpolate AF times between the surrounding
    // acquisition timestamps; master and unknown-time slots never set the range.
@@ -1375,8 +1469,8 @@ function sqrAutofocusReport(path,result,zone,offset,error='',timeDescription='')
       lines.push('');
    }
    lines.push(result.runs.length+' autofocus start'+(result.runs.length===1?'':'s')+' extracted'+(result.invalid?' · '+result.invalid+' invalid timestamp'+(result.invalid===1?'':'s')+' skipped':''),
-      'Log start → UTC (used in histograms) · Final focus position');
-   for(let i=0;i<result.runs.length;++i){let run=result.runs[i];lines.push((i+1)+'. '+run.startText+' → '+new Date(run.start).toISOString()+' · Focus position: '+sqrFocusPositionText(run)+(run.sourcePaths?.length?' · Logs: '+run.sourcePaths.map(sqrFileName).join(', '):''));}
+      'Log start → UTC (used in histograms) · Final focus position · Temperature at start');
+   for(let i=0;i<result.runs.length;++i){let run=result.runs[i];lines.push((i+1)+'. '+run.startText+' → '+new Date(run.start).toISOString()+' · Focus position: '+sqrFocusPositionText(run)+' · Temperature: '+sqrAutofocusTemperatureText(run)+(run.sourcePaths?.length?' · Logs: '+run.sourcePaths.map(sqrFileName).join(', '):''));}
    if(!result.runs.length)lines.push('No valid [AutoFocus|Begin] timestamps found.');
    lines.push('','All extracted starts are listed. Histograms show only starts within the current group’s subframe time range.');
    return lines.join('\n');
@@ -1765,7 +1859,7 @@ function sqrHistogramContent(data,generation=0){
       let svg=[],y=value=>175-(value-data.low)/(data.high-data.low)*140,number=value=>sqrKPIPlotNumber(value,data.kpi);
       // Map the bar coordinates (55..385, 35..175) onto the shared data field.
       // Text follows the same anchors in an unscaled layer, including on resize.
-      let labels=[],yTickChars=0;
+      let labels=[],yTickChars=0,hasTemperature=false;
       function addLabel(x,y,value,attributes){
          labels.push('<text x="'+((x-55)/330*100)+'%" y="'+((y-35)/140*100)+'%" '+attributes+'>'+sqrHTML(value)+'</text>');
       }
@@ -1819,11 +1913,19 @@ function sqrHistogramContent(data,generation=0){
       for(let run of data.autofocus||[]){
          let start=55+run.startSlot*spacing;
          let label='AF'+(run.focusPosition==null?'':' '+run.focusPosition);
-         let tip='Autofocus start: '+run.startText+' (log time)\nUTC: '+new Date(run.start).toISOString()+'\nFocus position: '+sqrFocusPositionText(run)+'\n'+run.reason+(run.sourcePaths?.length?'\nLogs: '+run.sourcePaths.map(sqrFileName).join(', '):'');
+         let tip='Autofocus start: '+run.startText+' (log time)\nUTC: '+new Date(run.start).toISOString()+'\nFocus position: '+sqrFocusPositionText(run)+
+            '\nTemperature at start: '+sqrAutofocusTemperatureText(run)+(run.reason?'\n'+run.reason:'')+(run.sourcePaths?.length?'\nLogs: '+run.sourcePaths.map(sqrFileName).join(', '):'');
          svg.push('<g class="autofocus" pointer-events="none"><path d="M'+start+' 35V175" stroke="'+palette.focus+'" stroke-width="1" stroke-dasharray="2,2"/></g>');
          // Hover the AF tag below the axis; overlays leave all frame bars clickable.
-         labels.push('<g class="af-tag" pointer-events="bounding-box"><title>'+sqrHTML(tip)+'</title>');
-         addLabel(start,175,label,'class="af-value" text-anchor="middle" dy="2.9em" fill="#fab387" font-weight="bold"');
+         const slot=run.startSlot/data.items.length;
+         labels.push('<g class="af-tag" data-slot="'+slot+'"><title>'+sqrHTML(tip)+'</title>'+
+            '<line x1="'+(100*slot)+'%" y1="100%" stroke="#fab387" stroke-opacity=".75" visibility="hidden"/>');
+         addLabel(start,175,label,'class="af-value" pointer-events="visiblePainted" text-anchor="middle" dy="2.9em" fill="#fab387" font-weight="bold"');
+         // Keep both readings on a single marker without widening every AF tag.
+         if(Number.isFinite(run.temperature)){
+            hasTemperature=true;
+            addLabel(start,175,sqrAutofocusTemperatureText(run),'class="af-temperature" pointer-events="visiblePainted" text-anchor="middle" dy="4.82em" fill="#fab387" font-size=".85em"');
+         }
          labels.push('</g>');
       }
       svg.push('<path d="M55 35V175H385" fill="none" stroke="#585b70"/>');
@@ -1835,8 +1937,8 @@ function sqrHistogramContent(data,generation=0){
          let swatch='<i aria-hidden="true" style="display:inline-block;width:.85em;height:.85em;background:'+sqrGradeSwatch(band.color)+';border:1px solid #4e5862"></i>';
          return '<span style="color:'+SQR_GRADE_TEXT[band.label]+'">'+swatch+' '+band.label+' '+range+unit+'</span>';}).join(' &nbsp;·&nbsp; ')+'</div>':'';
       if(data.skyModel?.valid){let m=data.skyModel;
-         legend+='<div class="bortle-legend'+(m.sqmValue!==null?' sqm-legend':'')+'">Bortle '+sqrSkyBortleLabel(m)+' · '+(m.sqmValue!==null?'SQM '+m.sqmReading.toFixed(2)+' mag/arcsec²':'Gaia calibration')+(m.calibration.transfer?' · relative to green':'')+'</div>';}
-      body='<div class="plot-field" style="--y-ticks:'+yTickChars+'ch"><svg><svg viewBox="55 35 330 140" preserveAspectRatio="none">'+svg.join('')+'</svg><g class="plot-labels" pointer-events="none">'+labels.join('')+'</g></svg></div>';
+         legend+='<div class="bortle-legend'+(m.sqmValue!==null?' sqm-legend':'')+'">Bortle '+sqrSkyBortleLabel(m)+' · '+(m.sqmValue!==null?'SQM '+m.sqmReading.toFixed(2)+' mag/arcsec²':m.calibration.gaiaObservation?.time===null?'Gaia · approximate (J2000.0)':'Gaia calibration')+(m.calibration.transfer?' · relative to green':'')+'</div>';}
+      body='<div class="plot-field" style="--y-ticks:'+yTickChars+'ch'+(hasTemperature?';--af-gap:1.55em':'')+'"><svg><svg viewBox="55 35 330 140" preserveAspectRatio="none">'+svg.join('')+'</svg><g class="plot-labels" pointer-events="none">'+labels.join('')+'</g></svg></div>';
    }
    let style=SQR_CHART_CSS+'.category-legend span{white-space:nowrap}.af-value{font-size:.95em}'+
       '.tick{fill:#a6adc8}.mean-value,.sqm-value{paint-order:stroke;stroke:'+palette.background+';stroke-width:2;stroke-linejoin:round}.frame{cursor:pointer}.frame:not([aria-current]):hover>[data-frame],.frame:not([aria-current]):focus>[data-frame]{stroke:'+palette.hover+';stroke-width:1.2}';
@@ -1845,6 +1947,10 @@ function sqrHistogramContent(data,generation=0){
 function sqrChartDocument(plot){
    // The document and its listeners outlive individual charts. Replace the
    // markup in one browser task so the previous plot stays painted until then.
+   // Measure the AF text in the WebView's unscaled pixel coordinates on each
+   // layout. If a single row would overflow, group adjacent runs with a shared
+   // tooltip. Pool overlapping captions around their mean anchor, constraining
+   // the whole row to the field while preserving the original marker positions.
    const script=`
       window.sqrSelection=null;
       function select(event){
@@ -1858,12 +1964,89 @@ function sqrChartDocument(plot){
       }
       document.addEventListener('click',select);
       document.addEventListener('keydown',select);
+      const afObserver=new ResizeObserver(layoutAutofocus);
+      function watchAutofocus(){
+         afObserver.disconnect();
+         const first=document.querySelector('.af-tag');
+         if(first){
+            afObserver.observe(first.ownerSVGElement);
+            layoutAutofocus();
+         }
+      }
+      function layoutAutofocus(){
+         const tags=Array.from(document.querySelectorAll('.af-tag'));
+         if(!tags.length)return;
+         const svg=tags[0].ownerSVGElement,box=svg.getBoundingClientRect();
+         if(!box.width||!box.height)return;
+         const runs=tags.map(tag=>{
+            const text=tag.querySelector('.af-value'),temperature=tag.querySelector('.af-temperature'),title=tag.querySelector('title');
+            if(!tag.original)tag.original={label:text.textContent,tip:title.textContent};
+            text.textContent=tag.original.label;
+            title.textContent=tag.original.tip;
+            text.style.visibility='hidden';
+            if(temperature)temperature.style.visibility='hidden';
+            return {text,temperature,title,line:tag.querySelector('line'),x:Number(tag.dataset.slot)*box.width};
+         }).sort((a,b)=>a.x-b.x);
+         const em=parseFloat(getComputedStyle(runs[0].text).fontSize),gap=.65*em;
+         const tagWidth=r=>Math.ceil(Math.max(r.text.getComputedTextLength(),r.temperature?.getComputedTextLength()||0))+gap;
+         const widths=runs.map(tagWidth);
+         let groups=[];
+         if(widths.reduce((a,b)=>a+b,0)<=box.width){
+            groups=runs.map(r=>[r]);
+         }else{
+            const probe=runs[0].text,original=probe.textContent;
+            probe.textContent='AF ×'+runs.length;
+            const size=Math.max(Math.ceil(probe.getComputedTextLength())+gap,...widths);
+            probe.textContent=original;
+            const slots=Math.max(1,Math.floor(box.width/size));
+            for(const r of runs){
+               const i=Math.min(slots-1,Math.floor(r.x*slots/box.width));
+               (groups[i]??=[]).push(r);
+            }
+            groups=groups.filter(Boolean);
+            for(const g of groups)if(g.length>1){
+               g[0].text.textContent='AF ×'+g.length;
+               g[0].title.textContent=g.map(r=>r.title.textContent).join('\\n\\n');
+            }
+         }
+         const blocks=[];
+         let used=0;
+         for(const g of groups){
+            const width=g.length===1?tagWidth(g[0]):Math.ceil(g[0].text.getComputedTextLength())+gap;
+            g.offset=used+width/2;
+            used+=width;
+            const target=(g[0].x+g[g.length-1].x)/2;
+            let block={shift:target-g.offset,count:1};
+            while(blocks.length&&blocks[blocks.length-1].shift>block.shift){
+               const left=blocks.pop(),count=left.count+block.count;
+               block={shift:(left.shift*left.count+block.shift*block.count)/count,count};
+            }
+            blocks.push(block);
+         }
+         let i=0;
+         for(const b of blocks)for(let n=0;n<b.count;++n){
+            const g=groups[i++],x=g.offset+Math.max(0,Math.min(box.width-used,b.shift));
+            g[0].text.setAttribute('x',x);
+            g[0].text.style.visibility='visible';
+            if(g.length===1&&g[0].temperature){
+               g[0].temperature.setAttribute('x',x);
+               g[0].temperature.style.visibility='visible';
+            }
+            for(const r of g){
+               r.line.setAttribute('x2',x);
+               r.line.setAttribute('y2',box.height+1.65*em);
+               r.line.style.visibility=g.length>1||Math.abs(x-r.x)>1?'visible':'hidden';
+            }
+         }
+      }
+      document.addEventListener('DOMContentLoaded',watchAutofocus);
       window.sqrReplacePlot=function(plot){
          const sheet=document.querySelector('style');
          if(sheet.textContent!==plot.style)sheet.textContent=plot.style;
          document.body.innerHTML=plot.body;
          document.body.dataset.generation=plot.generation;
          window.sqrSelection=null;
+         watchAutofocus();
          return 'drawn:'+plot.generation;
       };`;
    return '<!doctype html><html><head><meta charset="UTF-8"><style>'+plot.style+'</style><script>'+script+'</script></head><body data-generation="'+plot.generation+'">'+plot.body+'</body></html>';
@@ -1987,14 +2170,14 @@ function sqrWBPPCalibrationHints(groups,modern){
    return out;
 }
 /** WBPP switched image-type numbering and UTF-8 storage in 3.0.1. The
- * WBPP 3.1 through 3.3 use schema 1, registration step 5 and regular master 0_0.
- * The gradient reference settings added in 3.3 are separate from the groups.
+ * WBPP 3.1 through 3.4 use schema 1, registration step 5 and regular master 0_0.
+ * The 3.3 gradient references and 3.4 dual-narrowband options are separate from the groups.
  * For older instances use the input list, then discover outputs normally. */
 function sqrWBPPDecodeRecord(record){
    if(!sqrWBPPIdentity(record))throw new Error('This is not a WBPP setup.');
    let p=record.parameters,v=/^(\d+)\.(\d+)\.(\d+)/.exec(p.VERSION||'');
-   if(!v||+v[1]<2||+v[1]>3||(+v[1]===3&&+v[2]>3))
-      throw new Error('Unsupported WBPP version '+(v?v[0]:'(unknown)')+'. Select a WBPP 2.x through 3.3.x setup.');
+   if(!v||+v[1]<2||+v[1]>3||(+v[1]===3&&+v[2]>4))
+      throw new Error('Unsupported WBPP version '+(v?v[0]:'(unknown)')+'. Select a WBPP 2.x through 3.4.x setup.');
    // Older icons can lack a data version. Never interpret an unknown schema as schema 1.
    if(!['0','1'].includes(p.DATA_VERSION||'0'))
       throw new Error('Unsupported WBPP data format for version '+v[0]+'. Check for a SubframeQualityReview update.');
@@ -2272,36 +2455,212 @@ function sqrTraceAircraft(source,seed,bin,extent){
    }
    return result;
 }
-function sqrDetectTrailBands(source,width,extent='auto'){
+// The ridgelet transform was added in 1725. Work on the same small, locally
+// normalized field as the point vote. Do not feed registration edges or bright
+// star cores to a whole-line projection at their original contrast.
+function sqrHasRidgelets(){
+   return typeof Image.radonLineSegment==='function'&&
+      typeof Image.ridgeletLayerNoise==='function'&&typeof RadonSampling!=='undefined';
+}
+function sqrRidgeletCandidates(field,minLength){
+   const {w,h,pixels}=field;
+   if(!sqrHasRidgelets()||Math.min(w,h)<32)return [];
+   const input=new Image(w,h),samples=new Float32Array(w*h),peaks=[];
+   let layers;
+   try{
+      for(let i=0;i<samples.length;++i)samples[i]=Number.isFinite(pixels[i])?Math.max(0,Math.min(1,.5+pixels[i]/6)):.5;
+      input.setSamples(samples,new Rect(0,0,w,h),0);
+      layers=input.ridgeletTransform(3,RadonSampling.Fractional);
+      for(let set=0;set<2;++set)for(let k=0;k<3;++k){
+         // The last layer is a residual. Use only detail layers. The noise
+         // floor accounts for the 1/6 input scale and correlated field noise.
+         const layer=layers[set][k],cols=layer.width,rows=layer.height;
+         const a=new Float32Array(cols*rows);
+         layer.getSamples(a,new Rect(0,0,cols,rows),0);
+         const sample=[];
+         for(let j=0;j<a.length;j+=Math.max(1,Math.floor(a.length/4093)))sample.push(a[j]);
+         const stats=sqrSummary(sample),sigma=Math.max(stats.scale,Image.ridgeletLayerNoise(set,k,w,h)/6);
+         const threshold=stats.median+8*sigma;
+         for(let y=0;y<rows;++y){
+            const r=y*cols;
+            for(let x=0;x<cols;++x){
+               const i=r+x,z=a[i];
+               if(!(z>threshold)||(x&&a[i-1]>=z)||(x+1<cols&&a[i+1]>z)||
+                     (y&&a[i-cols]>=z)||(y+1<rows&&a[i+cols]>z))continue;
+               // Discard the periodic continuation of a line outside the image.
+               const line=Image.radonLineSegment(set,y,x,w,h);
+               if(!line)continue;
+               const [x0,y0,x1,y1]=line,dx=x1-x0,dy=y1-y0;
+               if(Math.hypot(dx,dy)<minLength)continue;
+               let angle=Math.atan2(dx,-dy);
+               if(angle<0)angle+=Math.PI;
+               const rho=(x0-(w-1)/2)*Math.cos(angle)+(y0-(h-1)/2)*Math.sin(angle);
+               peaks.push({angle,rho,strength:(z-stats.median)/sigma});
+            }
+         }
+      }
+   }finally{
+      if(layers)for(let set of layers)for(let layer of set)layer.free();
+      input.free();
+   }
+   const candidates=[];
+   for(let p of peaks.sort((a,b)=>b.strength-a.strength)){
+      if(candidates.some(q=>{const d=Math.abs(p.angle-q.angle);
+         return Math.min(d,Math.PI-d)<.006&&Math.abs(p.rho-(d>Math.PI/2?-q.rho:q.rho))<2;}))continue;
+      candidates.push(p);
+      if(candidates.length===32)break;
+   }
+   return candidates;
+}
+// A faint trail can stand out in projection while falling below the point
+// threshold. Check consecutive stretches against BOTH flanks in the image.
+// Limit the influence of stars and never bridge missing image coverage.
+function sqrFaintTrailRuns(field,candidate,side,minLength){
+   const {w,h,pixels,raw,tileNoise,tileColumns}=field,nx=Math.cos(candidate.angle),ny=Math.sin(candidate.angle);
+   const horizontal=Math.abs(ny)>=Math.abs(nx),major=horizontal?w:h,minor=horizontal?h:w;
+   const slope=horizontal?-nx/ny:-ny/nx,normal=horizontal?ny:nx;
+   const intercept=(minor-1)/2-slope*(major-1)/2+candidate.rho/normal;
+   const offset=Math.ceil(side*Math.hypot(1,slope)),stride=horizontal?w:1;
+   const clip=v=>Math.max(-3,Math.min(3,v));
+   const runs=[],block=24;
+   let first=-1,last=-1,good=0,misses=0,supported=0,mass=0;
+   // A single weak block can be noise. Two in a row, or missing coverage,
+   // end the stretch. Count only interior misses against its confidence.
+   function finish(){
+      if(good){
+         const span=Math.ceil((last-first+1)/block);
+         if(good>=Math.max(4,.75*span)&&supported*Math.hypot(1,slope)>=minLength&&mass>=good*22)
+            runs.push({horizontal,slope,intercept,first,last,score:mass,ridgelet:true,faint:true});
+      }
+      first=last=-1;good=misses=supported=mass=0;
+   }
+   for(let start=0;start<major;start+=block){
+      let center=0,left=0,right=0,n=0;
+      for(let u=start;u<Math.min(start+block,major);++u){
+         const v=Math.round(intercept+slope*u);
+         if(v<offset||v>=minor-offset)continue;
+         const i=horizontal?v*w+u:u*w+v;
+         const a=raw[i],b=raw[i-stride*offset],c=raw[i+stride*offset];
+         if(!(a>0&&b>0&&c>0))continue;
+         // Use one noise scale across the profile. Tile medians may differ
+         // sharply on a background step, which is not a two-sided ridge.
+         const noise=tileNoise[Math.floor(i/w/32)*tileColumns+Math.floor(i%w/32)];
+         if(!(noise>0&&Number.isFinite(pixels[i])))continue;
+         center+=clip(pixels[i]);left+=clip((a-b)/noise);right+=clip((a-c)/noise);++n;
+      }
+      if(n<16){finish();continue;}
+      const signal=Math.min(center,left,right);
+      if(signal<.65*n){
+         if(++misses>=2)finish();
+         continue;
+      }
+      if(first<0)first=start;
+      last=Math.min(major-1,start+block-1);mass+=signal;supported+=n;++good;misses=0;
+   }
+   finish();
+   return runs;
+}
+// Extend only across one confirmed faint run. Keep each preferred trace as
+// an exact section of the mask, with its endpoints as knots at the joins.
+// A separate run beyond a gap is never included just because it is collinear.
+function sqrExtendVisibleTrail(band,axis,matches){
+   const trace=matches[0],parts=[],points=[];
+   const lo=b=>Math.min(b.start[axis],b.end[axis]),hi=b=>Math.max(b.start[axis],b.end[axis]);
+   for(const b of matches){
+      // Two nearby parallel traces can both match a faint line. Never
+      // interleave their paths. Join only successive sections along it.
+      if(parts.some(p=>lo(b)<=hi(p)&&lo(p)<=hi(b)))continue;
+      parts.push(b);
+      points.push(b.start,...(b.via||[]),b.end);
+   }
+   points.sort((p,q)=>p[axis]-q[axis]);
+   if(band.start[axis]<points[0][axis])points.unshift(band.start);
+   if(band.end[axis]>points[points.length-1][axis])points.push(band.end);
+   if(points.length>2){
+      trace.start=points[0];trace.end=points[points.length-1];
+      trace.via=points.slice(1,-1);
+   }
+   return parts.slice(1);
+}
+function sqrDetectTrailBands(source,width,extent='auto',search={}){
+   search.guides=[];
    if(Math.min(source.width,source.height)<3*Math.ceil(Math.max(source.width,source.height)/1024))return [];
-   const field=sqrTrailField(source),minLength=Math.max(32,Math.min(field.w,field.h)*.22);
-   if(field.points.length<minLength*.5)return [];
+   const field=search.field??=sqrTrailField(source);
+   const minLength=Math.max(32,Math.min(field.w,field.h)*.22);
+   // Candidate positions depend only on this immutable editor source. Reuse
+   // them when changing the width or extent. Never cache transforms or masks.
+   if(!search.ridges){
+      try{search.ridges=sqrRidgeletCandidates(field,minLength);}
+      catch(e){
+         if(console.abortRequested)throw e;
+         search.ridges=[];search.ridgeError=String(e);
+      }
+   }
+   const votes=search.votes??=(field.points.length<minLength*.5?[]:sqrTrailCandidates(field));
    let runs=[],side=Math.max(5,Math.min(24,Math.ceil(.65*width/field.bin)+2));
-   for(let candidate of sqrTrailCandidates(field)){
+   for(let candidate of votes.concat(search.ridges)){
       let best=null;
       for(let da of [-.25,0,.25])for(let dr of [-1.5,0,1.5]){
          let run=sqrTrailRun(field,candidate.angle+da*Math.PI/180,candidate.rho+dr,side,minLength);
          if(run&&(!best||run.score>best.score))best=run;
       }
-      if(best)runs.push(best);
+      if(best){
+         if(candidate.strength)best.ridgelet=true;
+         runs.push(best);
+      }
+      // A bright segment can share a Ridgelet line with a separate faint one.
+      // For extended tracks, keep using the faint search only as a fallback.
+      if(candidate.strength&&(!best||extent==='segment'))
+         runs.push(...sqrFaintTrailRuns(field,candidate,side,minLength));
    }
+   // Match overlaps after refinement. Prefer the point vote, then a standard
+   // trace on a Ridgelet candidate, before considering faint segments.
+   const priority=run=>{
+      if(!run.ridgelet)return 0;
+      return extent==='segment'&&run.faint?2:1;
+   };
    let bands=[],seeds=[];
-   for(let run of runs.sort((a,b)=>b.score-a.score)){
+   runs.sort((a,b)=>priority(a)-priority(b)||b.score-a.score);
+   for(let run of runs){
       let band=sqrRefineTrail(source,run,field,width,side,extent);
-      if(seeds.some(b=>{
+      const sameTrack=b=>{
          let dx=b.end.x-b.start.x,dy=b.end.y-b.start.y,length=Math.hypot(dx,dy);
          let near=p=>Math.abs((p.x-b.start.x)*dy-(p.y-b.start.y)*dx)/length<=Math.max(3,(b.broadBright?4:2)*field.bin);
          let along=p=>((p.x-b.start.x)*dx+(p.y-b.start.y)*dy)/length;
-         let a=along(band.start),z=along(band.end);
-         return near(band.start)&&near(band.end)&&Math.max(a,z)>=0&&Math.min(a,z)<=length;
-      }))continue;
+         const overlaps=(p,q)=>near(p)&&near(q)&&Math.max(along(p),along(q))>=0&&Math.min(along(p),along(q))<=length;
+         if(overlaps(band.start,band.end))return true;
+         // A short supporting run can diverge from the same track when
+         // extrapolated to the edges. Compare its measured span as well.
+         if(!run.ridgelet||band.broadBright||extent==='segment')return false;
+         const at=u=>{
+            const major=(u+.5)*field.bin-.5,start=band.start,end=band.end;
+            const axis=run.horizontal?'x':'y',delta=end[axis]-start[axis];
+            const t=delta?(major-start[axis])/delta:0;
+            return {x:start.x+t*(end.x-start.x),y:start.y+t*(end.y-start.y)};
+         };
+         return overlaps(at(run.first),at(run.last));
+      };
+      const segments=extent==='segment'&&run.faint?seeds.filter(sameTrack):null;
+      const match=segments?segments[0]:seeds.find(sameTrack);
+      if(segments&&match&&bands.includes(match)){
+         // An aircraft seed resolved into several tracks is not itself a mask.
+         const merged=sqrExtendVisibleTrail(band,run.horizontal?'x':'y',segments.filter(b=>bands.includes(b)));
+         if(merged.length){
+            seeds=seeds.filter(b=>!merged.includes(b));
+            bands=bands.filter(b=>!merged.includes(b));
+            search.guides=search.guides.filter(b=>!merged.includes(b));
+         }
+      }
+      if(run.ridgelet&&!search.guides.includes(match||band))search.guides.push(match||band);
+      if(match)continue;
       seeds.push(band);
       let traced=band.broadBright?sqrTraceAircraft(source,band,field.bin,extent):[];
       if(traced.length)bands.push(...traced);
-      else bands.push({start:band.start,end:band.end,width});
+      else bands.push(band);
       if(bands.length>=16)break;
    }
-   return bands.slice(0,16);
+   // The preview and mask use the same path. Keep detector flags out of saved bands.
+   return bands.slice(0,16).map(({broadBright,...band})=>band);
 }
 function sqrRetainedRegistered(row){return !!row?.registered?.path&&!row.isMaster&&!row.moved&&!row.reject;}
 // Measure one native row or column across the traced center. Projection onto
@@ -5821,54 +6180,157 @@ function sqrRecommendationHTML(result,kpi=SQR_RECOMMENDATION_KPIS.find(k=>k.key=
       </style></head><body><main><svg xmlns="http://www.w3.org/2000/svg">${svg.join('')}</svg></main></body></html>`;
 }
 
-// Only the displayed copy is resized and stretched. Rectangles are stored in
-// registered-image coordinates, independent of the thumbnail or dialog size.
+// Both editors work in original image pixels. On current ImageView versions
+// the control owns all mouse, keyboard, scrolling and zoom interactions.
+// A click starts a native point pick so the user can navigate before the
+// second click. Never commit an incomplete selection on Escape or a mode change.
+function sqrDrawingTool(view,icon,name,point,refresh,commit){
+   const vp=view.scrollbox.viewport,native=!!view.customMode_Button&&typeof ImageView.CustomMode==='number'&&typeof view.pickPoint==='function';
+   const button=native?view.customMode_Button:sqrTool(view.toolBar_Control,icon,name);
+   const tool={start:null,end:null,picking:false,get active(){return button.checked;}};
+   const notify=()=>{refresh();vp.update();};
+   const clear=()=>{tool.start=tool.end=null;tool.picking=false;notify();};
+   tool.cancel=()=>{
+      if(!tool.start)return false;
+      if(tool.picking)view.cancelPick();else clear();
+      return true;
+   };
+   tool.select=on=>{
+      tool.cancel();
+      if(native)view.mode=on?ImageView.CustomMode:ImageView.PanMode;
+      else{button.checked=on;notify();}
+   };
+   const press=p=>{
+      tool.start=tool.end=point(p,false);
+      notify();
+   };
+   const move=p=>{
+      if(!tool.start||tool.picking)return;
+      tool.end=point(p,true);notify();
+   };
+   const finish=end=>{
+      const start=tool.start;
+      clear();
+      if(start&&end&&(start.x!==end.x||start.y!==end.y))commit(start,end);
+   };
+   const release=p=>{
+      const start=tool.start;
+      if(!start||tool.picking)return;
+      const end=point(p,true);
+      if(native&&start.x===end.x&&start.y===end.y){
+         tool.picking=true;tool.end=start;
+         view.pickPoint(q=>finish(point(q,true)),clear);
+         notify();
+      }else finish(end);
+   };
+   const escape=key=>key===KeyCode.Escape&&tool.cancel();
+   if(native){
+      button.icon=view.scaledResource(icon);
+      button.toolTip=name+'. Drag or click two points. Hold Space and drag to pan. Escape cancels an unfinished selection.';
+      button.show();
+      view.customCursor=new Cursor(StdCursor.Cross);
+      view.onCustomMousePress=press;
+      view.onCustomMouseMove=move;
+      view.onCustomMouseRelease=release;
+      view.onCustomKeyPress=escape;
+      view.onModeChanged=()=>{
+         // pickPoint restores the previous mode before calling its callback.
+         if(!tool.picking)clear();
+      };
+   }else{
+      // ImageView before build 1725 has no custom mode. Intercept a plain
+      // left drag only, forwarding navigation to the original handlers.
+      button.checkable=true;button.toolTip=name+'. Drag to draw. Turn off to pan.';
+      button.onClick=()=>clear();view.appendTopControl(button);
+      const down=vp.onMousePress,motion=vp.onMouseMove,up=vp.onMouseRelease,key=vp.onKeyPress;
+      vp.onMousePress=function(x,y,b,state,mods){
+         if(tool.active&&b===MouseButton.Left&&!mods)press(view.viewportToImage(x,y));
+         else down.call(this,x,y,b,state,mods);
+      };
+      vp.onMouseMove=function(x,y,state,mods){
+         if(tool.start)move(view.viewportToImage(x,y));else motion.call(this,x,y,state,mods);
+      };
+      vp.onMouseRelease=function(x,y,b,state,mods){
+         if(tool.start&&b===MouseButton.Left)release(view.viewportToImage(x,y));else up.call(this,x,y,b,state,mods);
+      };
+      vp.onKeyPress=function(k,mods){return escape(k)||(key?key.call(this,k,mods):false);};
+   }
+   return tool;
+}
+// Keep the first point visible at any magnification between two clicks.
+function sqrDrawAnchor(view,g,p){
+   const r=view.viewportToImage(6,0).x-view.viewportToImage(0,0).x;
+   g.pen=new Pen(0xffffd451,0);
+   g.drawLine(p.x-r,p.y,p.x+r,p.y);g.drawLine(p.x,p.y-r,p.x,p.y+r);
+}
+
+// Retain full resolution for 1:1 inspection. Stretch only a private copy.
 function sqrMasterROIBitmap(group){
    let image=sqrReadImage(group.master,true);
    try{
       if(image.width!==group.width||image.height!==group.height)throw Error('The master dimensions differ from the registered group. Use an aligned preview or enter registered-image coordinates.');
-      let scale=Math.min(1,1600/Math.max(image.width,image.height));
-      if(scale<1)image.resample(scale);
       image.applyDisplayFunction(image.computeAutoStretch());image.truncate();return image.render();
    }finally{image.free();}
+}
+function sqrChooseObjectROI(group,roi){
+   let bitmap=null,dialog=null;
+   try{
+      bitmap=sqrMasterROIBitmap(group);
+      dialog=new SQRMasterROIDialog(group,bitmap,roi);
+      return dialog.execute()?dialog.roi:null;
+   }finally{if(dialog)dialog.view.reset();if(bitmap)bitmap.clear();}
 }
 class SQRMasterROIDialog extends Dialog {
    constructor(group,bitmap,roi){
       super();this.windowTitle='Draw object ROI — '+(group.filter||group.label);this.roi=roi?.slice()||null;
-      this.canvas=new Control(this);let canvas=this.canvas;canvas.setScaledMinSize(400,250);
-      let status=new Label(this),apply=sqrButton(this,'Use ROI',()=>this.ok()),cancel=sqrButton(this,'Cancel',()=>this.cancel());
-      cancel.escapeButton=true;
-      const layout=()=>{let scale=Math.min(canvas.width/group.width,canvas.height/group.height);
-         return {scale,x:(canvas.width-group.width*scale)/2,y:(canvas.height-group.height*scale)/2};};
-      const point=(x,y,clamp)=>{let l=layout(),field=group.roi;
-         let px=Math.round((x-l.x)/l.scale),py=Math.round((y-l.y)/l.scale);
-         if(!clamp&&(px<field[0]||py<field[1]||px>field[2]||py>field[3]))return null;
-         return [Math.max(field[0],Math.min(field[2],px)),Math.max(field[1],Math.min(field[3],py))];};
-      const showSelection=()=>{
-         apply.enabled=false;
-         if(!this.roi)status.text='Drag around the object inside the outlined usable field.';
-         else try{sqrRecommendationGeometry(group,{useROI:true,roi:this.roi});apply.enabled=true;
-            let [x,y,r,b]=this.roi;status.text='X '+x+'    Y '+y+'    Width '+(r-x)+'    Height '+(b-y)+' px';}
-         catch(e){status.text=e.message||String(e);}
-         canvas.update();
+      const view=this.view=new ImageView(this);view.setScaledMinSize(560,300);view.setImage(bitmap);
+      const field=group.roi;
+      const status=new Label(this),apply=sqrButton(this,'Use ROI',()=>this.ok()),cancel=sqrButton(this,'Cancel',()=>this.cancel());
+      status.wordWrapping=true;status.setFixedHeight(2*status.font.height+4);cancel.escapeButton=true;
+      const zoom=sqrButton(view.toolBar_Control,'Zoom to ROI',()=>{
+         const [x,y,r,b]=this.roi,margin=Math.max(4,Math.round(.1*Math.max(r-x,b-y)));
+         view.zoomToRect(Math.max(0,x-margin),Math.max(0,y-margin),Math.min(group.width,r+margin),Math.min(group.height,b+margin));
+      });
+      zoom.toolTip='Center the selected object with a small margin. Use Zoom to Fit to see the entire master.';
+      if(typeof view.zoomToRect==='function')view.appendTopControl(zoom);else zoom.hide();
+      // Region bounds are half-open. The right and bottom edges may reach
+      // the full width and height, unlike the center of a trail pixel.
+      const point=(p,clip)=>{
+         const x=Math.round(p.x),y=Math.round(p.y);
+         if(!clip&&(x<field[0]||y<field[1]||x>field[2]||y>field[3]))return null;
+         return {x:Math.max(field[0],Math.min(field[2],x)),y:Math.max(field[1],Math.min(field[3],y))};
       };
-      let anchor=null;
-      const drag=(x,y)=>{let [a,b]=anchor,[c,d]=point(x,y,true);
-         this.roi=[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)];showSelection();};
-      canvas.onMousePress=(x,y,button)=>{if(button===MouseButton.Left&&(anchor=point(x,y,false)))drag(x,y);};
-      canvas.onMouseMove=(x,y)=>{if(anchor)drag(x,y);};
-      canvas.onMouseRelease=(x,y,button)=>{if(button===MouseButton.Left&&anchor){drag(x,y);anchor=null;}};
-      canvas.onPaint=()=>{let g=new Graphics(canvas);try{
-         let l=layout(),box=r=>[l.x+r[0]*l.scale,l.y+r[1]*l.scale,l.x+r[2]*l.scale,l.y+r[3]*l.scale].map(Math.round);
-         g.fillRect(0,0,canvas.width,canvas.height,new Brush(0xff181818));
-         g.drawScaledBitmap(...box([0,0,group.width,group.height]),bitmap);
-         g.pen=new Pen(0xffaab2bd);g.drawRect(...box(group.roi));
-         if(this.roi){let rect=box(this.roi);g.pen=new Pen(0xff152127,3);g.drawRect(...rect);
-            g.pen=new Pen(0xffffd451);g.drawRect(...rect);}
-      }finally{g.end();}};
-      let buttons=new HorizontalSizer;buttons.spacing=8;buttons.add(status,100);buttons.add(apply);buttons.add(cancel);
-      this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(canvas,100);this.sizer.add(buttons);
-      this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(900),Math.round(this.availableScreenRect.width*.85)),Math.min(this.logicalPixelsToPhysical(650),Math.round(this.availableScreenRect.height*.8)));showSelection();
+      const box=(a,b)=>[Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x),Math.max(a.y,b.y)];
+      const selection=()=>draw.start&&!draw.picking?box(draw.start,draw.end):this.roi;
+      const update=()=>{
+         const r=selection();
+         apply.enabled=false;
+         zoom.enabled=!draw.start&&!!r&&r[2]>r[0]&&r[3]>r[1];
+         if(draw.picking){status.text='Click the opposite corner or press Escape to cancel.';return;}
+         if(!r){status.text='Drag around the object inside the outlined usable field.';return;}
+         const size='X '+r[0]+'    Y '+r[1]+'    Width '+(r[2]-r[0])+'    Height '+(r[3]-r[1])+' px';
+         if(draw.start){status.text=size;return;}
+         try{sqrRecommendationGeometry(group,{useROI:true,roi:r});apply.enabled=true;status.text=size;}
+         catch(e){status.text=e.message||String(e);}
+      };
+      const draw=sqrDrawingTool(view,':/icons/selection.png','Draw object ROI',point,()=>{
+         if(!draw.start)view.setStatusMessage(draw.active?(view.customMode_Button?'Drag or click two corners. Hold Space to pan.':'Drag to draw the ROI.'):'Select the rectangle tool to draw.');
+         update();
+      },(a,b)=>{this.roi=box(a,b);update();});
+      view.onCustomPaint=g=>{
+         g.pen=new Pen(0xffaab2bd,0);g.drawRect(...field);
+         const r=selection();
+         if(r){
+            const unit=view.viewportToImage(1,0).x-view.viewportToImage(0,0).x;
+            g.pen=new Pen(0xff152127,3*unit);g.drawRect(...r);
+            g.pen=new Pen(0xffffd451,0);g.drawRect(...r);
+         }
+         if(draw.picking)sqrDrawAnchor(view,g,draw.start);
+      };
+      const buttons=new HorizontalSizer;buttons.spacing=8;buttons.add(status,100);buttons.add(apply);buttons.add(cancel);
+      this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(view,100);this.sizer.add(buttons);
+      this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(900),Math.round(this.availableScreenRect.width*.85)),Math.min(this.logicalPixelsToPhysical(650),Math.round(this.availableScreenRect.height*.8)));
+      draw.select(true);
    }
 }
 
@@ -5893,10 +6355,9 @@ class SQRRecommendationDialog extends Dialog {
       this.useROI=new CheckBox(this);this.useROI.text='Use object ROI';this.useROI.checked=config.useROI&&geometryMatches;
       this.preview=new ViewList(this);this.preview.getPreviews();this.preview.setScaledMinWidth(200);
       this.preview.toolTip='Optional: copy coordinates from a preview on an aligned image with the same dimensions. All ROI content contributes to aperture signal; avoid unrelated bright stars and leave clean sky outside.';
-      this.drawROI=sqrButton(this,'Draw on master…',()=>{let bitmap=null;
-         try{bitmap=sqrMasterROIBitmap(group);let dialog=new SQRMasterROIDialog(group,bitmap,this.options().roi);
-            if(dialog.execute())this.setObjectROI(dialog.roi);}
-         catch(e){this.status.text=e.message||String(e);}finally{if(bitmap)bitmap.clear();}});
+      this.drawROI=sqrButton(this,'Draw on master…',()=>{
+         try{const roi=sqrChooseObjectROI(group,this.options().roi);if(roi)this.setObjectROI(roi);}
+         catch(e){this.status.text=e.message||String(e);}});
       this.hasROIMaster=!!group.roi&&!!group.master&&File.exists(group.master);
       this.drawROI.toolTip=this.hasROIMaster?'Drag a rectangle on the group master to select the object for SNR measurement.':'Requires a matched master and a measured common usable field.';
       this.coords=['X','Y','Width','Height'].map((name,i)=>sqrNumber(this,name+':',i<2?roi[i]:roi[i]-roi[i-2],i<2?0:32,i%2?group.height:group.width,0));
@@ -6406,7 +6867,7 @@ function sqrInstallPixelReadout(viewer,bitmapProvider){
    viewer.pixelName_Label=new Label(viewer);viewer.pixelName_Label.text='Value:';
    viewer.pixelValue_Label=new Label(viewer);viewer.pixelValue_Label.text='---';
    let row=viewer.coords_Control.sizer;row.insert(row.numberOfItems-1,viewer.pixelName_Label);row.insert(row.numberOfItems-1,viewer.pixelValue_Label);
-   viewer.pixelValue_Label.toolTip='Displayed preview pixel value, normalized to 0–1, with 8-bit display precision. Includes Display STF and preview brightness alignment when enabled. X/Y are relative to the selected region or corner mosaic. RGB images show all three channels.';
+   viewer.pixelValue_Label.toolTip='Displayed preview pixel value, normalized to 0–1, with 8-bit display precision. Reflects the current view and display adjustments. Signed difference uses mid-gray for zero. X/Y are relative to the selected region or corner mosaic. RGB images show all three channels.';
    let pointer=null;
    const label=(control,text)=>{if(control.text!==text)control.text=text;};
    viewer.refreshPixelReadout=()=>{
@@ -6424,9 +6885,30 @@ function sqrInstallPixelReadout(viewer,bitmapProvider){
    viewport.onHide=function(){if(hide)hide.call(this);viewer.clearPixelReadout();};
    viewport.onPaint=function(x0,y0,x1,y1){if(paint)paint.call(this,x0,y0,x1,y1);viewer.refreshPixelReadout();};
 }
+// The comparison always reads selected image minus reference, even during
+// playback. Single-image rotation temporarily displays Normal on each tab.
+const SQR_BLINK_VIEWS={normal:'Normal view',absolute:'Absolute difference',positive:'Positive difference',
+   negative:'Negative difference',signed:'Signed difference'};
+function sqrBlinkViewSelector(parent,change){
+   const box=new ComboBox(parent),keys=Object.keys(SQR_BLINK_VIEWS);
+   for(const key of keys)box.addItem(SQR_BLINK_VIEWS[key]);
+   box.toolTip='Selected image minus reference. Absolute shows all changes, Positive shows brighter pixels and Negative shows dimmer pixels. Signed uses mid-gray for no change. Play alternates the result with the reference. Requires a pair.';
+   box.setPaired=paired=>{
+      box.enabled=!!paired;
+      const i=paired?keys.indexOf(box.choice):0;
+      if(box.currentItem!==i)box.currentItem=i;
+   };
+   box.restoreChoice=key=>{box.choice=keys.includes(key)?key:'normal';box.setPaired(box.enabled);};
+   box.onItemSelected=i=>{box.choice=keys[i];change();};
+   return box;
+}
+function sqrBlinkCaption(bitmap){
+   return bitmap?.sqrDifference?SQR_BLINK_VIEWS[bitmap.sqrDifference]+' · ':'';
+}
 // Separate preview settings from the native zoom and pan tools on all Blink tabs.
-function sqrAppendBlinkOptions(view,...controls){
+function sqrAppendBlinkOptions(view,selector,stretch,...controls){
    const bar=view.toolBar_Control.sizer;
+   stretch.toolTip='Display STF uses the reference stretch for paired images in Normal view. In difference views, it amplifies changes around zero.';
    const divider=new Label(view.toolBar_Control);
    divider.setScaledFixedSize(1,18);
    divider.styleSheet='QLabel { background-color: palette(mid); }';
@@ -6434,7 +6916,10 @@ function sqrAppendBlinkOptions(view,...controls){
    bar.insertSpacing(index++,10);
    bar.insert(index++,divider,0,Alignment.Center);
    bar.insertSpacing(index,10);
+   view.appendTopControl(stretch);
    for(const control of controls)view.appendTopControl(control);
+   bar.insertSpacing(bar.numberOfItems-1,8);
+   view.appendTopControl(selector);
 }
 function sqrGradientControl(parent,checked,onCheck){
    const control=new CheckBox(parent);
@@ -6532,6 +7017,23 @@ function sqrAssignPreview(image,source,rect){
    image.allocate(2*width,2*height,channels,source.colorSpace);
    for(let i=0;i<4;++i)image.apply(source,ImageOp.Mov,new Point((i%2)*width,Math.floor(i/2)*height),0,new Rect(...rect[i]),0,channels-1);
 }
+// Work on the floating-point preview, before any screen stretch, clipping
+// or quantization. Use the same gain across channels and both signs. With
+// STF on, scale around zero instead of stretching away the sign. A sparse
+// change (e.g. just a trail mask) can have a median absolute value of zero.
+function sqrBlinkDifference(image,reference,mode,stretch){
+   image.apply(reference,mode==='absolute'?ImageOp.Dif:ImageOp.Sub);
+   let gain=1;
+   if(stretch){
+      const limit=6*image.MAD(0)||Math.max(Math.abs(image.minimum()),Math.abs(image.maximum()));
+      if(limit>0)gain=1/Math.max(1e-6,Math.min(1,limit));
+   }
+   if(mode==='negative')gain=-gain;
+   if(mode==='signed')gain*=.5;
+   if(gain!==1)image.apply(gain,ImageOp.Mul);
+   if(mode==='signed')image.apply(.5,ImageOp.Add);
+   // The final preview truncation clips the unwanted half in one-sided views.
+}
 /** Return two rendered preview bitmaps for identical image coordinates.
  * Brightness alignment and the shared reference-derived stretch modify temporary
  * images only. The dialog owns the returned bitmaps and releases them on reload. */
@@ -6540,6 +7042,7 @@ function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null,gradients=null){
    try{
       if(b&&(a.width!==b.width||a.height!==b.height||a.numberOfNominalChannels!==b.numberOfNominalChannels))
          throw new Error('Reference and registered frame must have identical dimensions and channels.');
+      const difference=b&&!o.rawGrid&&o.blinkView&&o.blinkView!=='normal'?o.blinkView:null;
       sqrAssignPreview(da,a,rect);if(b)sqrAssignPreview(db,b,rect);
       if(o.removeGradient){
          sqrFlattenPreview(da,a,rect,gradients?gradients[0]:sqrBlinkGradient(a));
@@ -6550,11 +7053,26 @@ function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null,gradients=null){
          for(let c=0;c<da.numberOfNominalChannels;++c){
             let whole=new Rect(0,0,da.width,da.height),ma=da.median(whole,c,c),mb=db.median(whole,c,c),sa=da.MAD(ma,whole,c,c),sb=db.MAD(mb,whole,c,c);
             let scale=sa>0&&sb>0?Math.max(.1,Math.min(10,sb/sa)):1;
-            da.apply(ma,ImageOp.Sub,whole,c,c);da.apply(scale,ImageOp.Mul,whole,c,c);da.apply(mb,ImageOp.Add,whole,c,c);
+            if(!difference||scale!==1||ma!==mb){
+               da.apply(ma,ImageOp.Sub,whole,c,c);da.apply(scale,ImageOp.Mul,whole,c,c);da.apply(mb,ImageOp.Add,whole,c,c);
+            }
          }
       }
-      if(o.displaySTF){let stretch=(db||da).computeAutoStretch();da.applyDisplayFunction(stretch);if(db)db.applyDisplayFunction(stretch);}
-      da.truncate();sqrApplyTrailBands(da,bands,rect);frames.push(da.render());if(db){db.truncate();sqrApplyTrailBands(db,refBands,rect);frames.push(db.render());}for(let frame of frames)frame.sqrChannels=da.numberOfNominalChannels;return frames;
+      const stretch=o.displaySTF?(db||da).computeAutoStretch():null;
+      if(difference){
+         // A masked pixel belongs to its own input. Reapplying that mask to
+         // the result would hide precisely the trail the user wants to see.
+         sqrApplyTrailBands(da,bands,rect);sqrApplyTrailBands(db,refBands,rect);
+         sqrBlinkDifference(da,db,difference,o.displaySTF);
+      }else if(stretch)da.applyDisplayFunction(stretch);
+      da.truncate();if(!difference)sqrApplyTrailBands(da,bands,rect);
+      frames.push(da.render());frames[0].sqrDifference=difference;
+      if(db){
+         if(stretch)db.applyDisplayFunction(stretch);
+         db.truncate();sqrApplyTrailBands(db,refBands,rect);frames.push(db.render());
+      }
+      for(let frame of frames)frame.sqrChannels=da.numberOfNominalChannels;
+      return frames;
    }catch(e){for(let frame of frames)frame.clear();throw e;}finally{da.free();if(db)db.free();}
 }
 /** Keep one reference bitmap and its numeric display calibration. No Image is
@@ -6581,11 +7099,14 @@ function sqrReferenceDisplay(path,o,rect,cache,bands){
    }catch(e){if(bitmap)bitmap.clear();throw e;}finally{if(source)source.free();crop.free();}
 }
 function sqrFrames(path,reference,o,rect,isMaster=false,cache=null,bands=null,refBands=null){
-   if(cache){let display=sqrReferenceDisplay(reference,o,rect,cache,refBands);
-      return [sqrRotationFrame(path,o,rect,display,isMaster,bands).bitmap,display.bitmap];}
-   let a=null,b=null;
-   try{a=sqrReadImage(path,isMaster);b=sqrReadImage(reference,true);return sqrRenderFrames(a,b,o,rect,bands,refBands);}
-   finally{if(a)a.free();if(b)b.free();}
+   if(cache&&(!o.blinkView||o.blinkView==='normal')){
+      const display=sqrReferenceDisplay(reference,o,rect,cache,refBands);
+      return [sqrRotationFrame(path,o,rect,display,isMaster,bands).bitmap,display.bitmap];
+   }
+   // The cached reference is already stretched and reduced to eight bits.
+   // Render both inputs together once, then blink only the finished bitmaps.
+   if(cache?.data){cache.data.bitmap.clear();cache.data=null;}
+   return sqrRegionFrames(path,reference,o,[rect],isMaster,bands,refBands)[0];
 }
 // A binned camera frame and the WBPP registration grid can have different
 // pixel scales. Match only the private, unprepared preview to that grid.
@@ -6607,7 +7128,8 @@ function sqrPreviewSource(path,isMaster,o){
 function sqrRegionFrames(path,reference,o,regions,isMaster=false,bands=null,refBands=null){
    let a=null,b=null,frames=[];
    try{a=sqrPreviewSource(path,isMaster,o);if(reference)b=sqrReadImage(reference,true);
-      const gradients=o.removeGradient?[sqrBlinkGradient(a),b?sqrBlinkGradient(b):null]:null;
+      const referenceSlope=o.removeGradient&&b?sqrBlinkGradient(b):null;
+      const gradients=o.removeGradient?[o.reference==='trail'&&b?referenceSlope:sqrBlinkGradient(a),referenceSlope]:null;
       for(let rect of regions)frames.push(sqrRenderFrames(a,b,o,rect,bands,refBands,gradients));return frames;
    }catch(e){for(let pair of frames)for(let frame of pair)frame.clear();throw e;}
    finally{if(a)a.free();if(b)b.free();}
@@ -6752,75 +7274,96 @@ class SQRTrailRepairDialog extends Dialog {
          finally{display.free();}}
       let original=render(false),after=null;view.setImage(original);
       let show=new CheckBox(this);show.text='Show masked pixels';show.checked=!!bands.length;
-      let draw=new CheckBox(this);draw.text='Draw manually';draw.checked=false;
-      draw.toolTip='Drag along the streak to draw a mask. Clear to pan and zoom with the mouse.';
-      let start=null,end=null,viewport=view.scrollbox.viewport;
+      const search={};
+      const guides=new CheckBox(this);guides.text='Ridgelet preview';guides.visible=sqrHasRidgelets();guides.enabled=false;
+      guides.toolTip='After detection, show cyan lines where the image confirms a Ridgelet candidate. These guides do not change the mask.';
+      const viewport=view.scrollbox.viewport;
+      guides.onCheck=()=>viewport.update();
       const redraw=()=>{if(show.checked&&!after)after=render(true);view.regenerate(show.checked?after:original);};
       let list=new ComboBox(this);list.setScaledFixedWidth(155);
       list.toolTip='Choose a trail to edit its width, or remove the selected trail from the preview.';
       let extent=new ComboBox(this);for(let t of ['Automatic extent','Edge to edge','Visible segment'])extent.addItem(t);
       extent.toolTip='Automatic extent follows thin trails to the image edges and keeps bright, thick trails within their detected span. Applies when you click Remove trails.';
       const remember=()=>history.push({bands:bands.slice(),selected,width:width.value,manualWidth});
+      const point=(p,clip)=>{
+         if(!clip&&(p.x<0||p.x>=source.width||p.y<0||p.y>=source.height))return null;
+         return {x:Math.max(0,Math.min(source.width-1,Math.floor(p.x))),y:Math.max(0,Math.min(source.height-1,Math.floor(p.y)))};
+      };
+      const canSave=()=>JSON.stringify(bands)!==JSON.stringify(saved)||(bands.length>0&&(!row.trailCopy||!File.exists(row.trailCopy)));
+      const instructions=()=>{
+         if(draw.picking)return 'Click the other endpoint or press Escape to cancel.';
+         if(draw.active)return view.customMode_Button?'Drag along the streak or click its two endpoints. Hold Space to pan.':'Drag along the streak to preview the repair.';
+         return bands.length?bands.length+' trail band(s). Inspect the black pixels, then save or undo.':'Click Remove trails or select the brush above the image to draw manually.';
+      };
       const sync=()=>{
          syncing=true;list.clear();bands.forEach((_,i)=>list.addItem('Trail '+(i+1)));
          if(bands.length){list.addItem('Remove Trail '+(selected+1));list.currentItem=selected;}
          list.enabled=show.enabled=!!bands.length;undo.enabled=!!history.length;
-         save.enabled=JSON.stringify(bands)!==JSON.stringify(saved)||(bands.length>0&&(!row.trailCopy||!File.exists(row.trailCopy)));
+         save.enabled=!draw.start&&canSave();
          save.text=!bands.length&&saved.length?'Remove saved repair':'Save repaired image';
-         status.text=draw.checked?'Drag along the streak and release to preview the repair.':
-            bands.length?bands.length+' trail band(s). Inspect the black pixels, then save or undo.':'Click Remove trails to preview automatic removal, or select Draw manually.';
+         status.text=instructions();
          syncing=false;
       };
       const changed=()=>{if(after)after.clear();after=null;show.checked=!!bands.length;redraw();sync();};
-      const point=(x,y,clamp)=>{let p=view.viewportToImage(x,y);
-         if(!clamp&&(p.x<0||p.x>=source.width||p.y<0||p.y>=source.height))return null;
-         return {x:Math.max(0,Math.min(source.width-1,Math.floor(p.x))),y:Math.max(0,Math.min(source.height-1,Math.floor(p.y)))};};
-      const press=viewport.onMousePress,move=viewport.onMouseMove,release=viewport.onMouseRelease;
-      viewport.onMousePress=function(x,y,b,state,mods){
-         if(draw.checked&&b===MouseButton.Left&&!mods){start=end=point(x,y,false);this.update();}
-         else press.call(this,x,y,b,state,mods);};
-      viewport.onMouseMove=function(x,y,state,mods){
-         if(start){end=point(x,y,true);this.update();}else move.call(this,x,y,state,mods);};
-      viewport.onMouseRelease=function(x,y,b,state,mods){
-         if(start&&b===MouseButton.Left){
-            let a=start,z=point(x,y,true);start=end=null;
-            if(a.x!==z.x||a.y!==z.y){remember();let band={start:a,end:z,width:autoWidth.checked?manualWidth:width.value},estimated=sizeBand(band);
-               bands.push(band);selected=bands.length-1;selectWidth();changed();
-               if(autoWidth.checked&&!estimated)status.text='Width could not be measured here. Using '+band.width+' px.';}
-            this.update();
-         }else release.call(this,x,y,b,state,mods);};
-      view.onCustomPaint=g=>{if(!start||!end)return;
-         g.pen=new Pen(0x907edee2,width.value);g.drawLine(start.x,start.y,end.x,end.y);
-         g.pen=new Pen(0xffffdc64,1);g.drawLine(start.x,start.y,end.x,end.y);};
-      draw.onCheck=()=>{start=end=null;viewport.update();sync();};
+      const draw=sqrDrawingTool(view,':/icons/brush.png','Draw manually',point,()=>{
+         if(draw.start&&!draw.picking){save.enabled=false;return;}
+         save.enabled=!draw.start&&canSave();status.text=instructions();
+      },(start,end)=>{
+         remember();
+         let band={start,end,width:autoWidth.checked?manualWidth:width.value},estimated=sizeBand(band);
+         bands.push(band);selected=bands.length-1;selectWidth();changed();
+         if(autoWidth.checked&&!estimated)status.text='Width could not be measured here. Using '+band.width+' px.';
+      });
+      view.onCustomPaint=g=>{
+         if(guides.checked&&search.guides){
+            g.pen=new Pen(0xff29f4ff,0);
+            for(const line of search.guides){
+               let from=line.start;
+               for(const to of [...(line.via||[]),line.end]){
+                  g.drawLine(from.x,from.y,to.x,to.y);from=to;
+               }
+            }
+         }
+         const {start,end}=draw;
+         if(!start)return;
+         if(draw.picking){sqrDrawAnchor(view,g,start);return;}
+         g.pen=new Pen(0x907edee2,autoWidth.checked?manualWidth:width.value);g.drawLine(start.x,start.y,end.x,end.y);
+         g.pen=new Pen(0xffffdc64,0);g.drawLine(start.x,start.y,end.x,end.y);
+      };
       const selectWidth=()=>{if(selected>=0){syncing=true;width.setValue(bands[selected].width);syncing=false;}};
       list.onItemSelected=i=>{if(syncing||i<0||!bands.length)return;
+         draw.cancel();
          if(i===bands.length){remember();bands.splice(selected,1);
             selected=Math.min(selected,bands.length-1);selectWidth();changed();return;}
-         selected=i;draw.checked=false;selectWidth();sync();};
+         selected=i;draw.select(false);selectWidth();sync();};
       width.onValueUpdated=v=>{if(syncing)return;
-         if(!draw.checked&&selected>=0&&bands[selected].width!==v){remember();bands[selected]={...bands[selected],width:v};changed();}
+         if(!draw.active&&!draw.start&&selected>=0&&bands[selected].width!==v){remember();bands[selected]={...bands[selected],width:v};changed();}
          manualWidth=v;};
-      let undo=sqrButton(this,'Undo',()=>{if(!history.length)return;start=end=null;
+      let undo=sqrButton(this,'Undo',()=>{if(!history.length)return;draw.cancel();
          let state=history.pop();bands=state.bands;selected=state.selected;manualWidth=state.manualWidth;
          syncing=true;width.setValue(selected>=0?bands[selected].width:state.width);syncing=false;changed();});
       undo.toolTip='Undo the last automatic removal, manual stroke, width change, or deletion.';
       let detect=sqrButton(this,'Remove trails',()=>{
-         start=end=null;let fallback=autoWidth.checked?manualWidth:width.value;
-         let found=sqrDetectTrailBands(source,fallback,['auto','full','segment'][extent.currentItem]||'auto');
+         draw.cancel();let fallback=autoWidth.checked?manualWidth:width.value;
+         let found=sqrDetectTrailBands(source,fallback,['auto','full','segment'][extent.currentItem]||'auto',search);
+         guides.enabled=search.guides.length>0;
+         if(!guides.enabled)guides.checked=false;
+         viewport.update();
          if(found.length){let measured=0;for(let band of found)if(sizeBand(band))++measured;
-            remember();bands=found;selected=0;draw.checked=false;selectWidth();changed();
+            remember();bands=found;selected=0;draw.select(false);selectWidth();changed();
             if(autoWidth.checked&&measured<found.length)status.text+=' Used '+fallback+' px for '+(found.length-measured)+' unmeasured band(s).';}
-         else{draw.checked=true;sync();status.text='No clear trail found. Drag along the streak to add a band.';}
+         else{draw.select(true);sync();status.text='No clear trail found. '+instructions();}
+         if(search.ridgeError)status.text+=' Ridgelet search unavailable. Used standard detection only.';
       });
       detect.toolTip='Detect trails and preview their masks. Save to keep your changes.';
       show.onCheck=redraw;
       let save=sqrButton(this,'Save repaired image',()=>{this.bands=bands;this.preferredWidth=manualWidth;this.ok();});
       let cancel=sqrButton(this,'Cancel',()=>this.cancel());cancel.escapeButton=true;
-      let trace=new HorizontalSizer;trace.spacing=8;for(let c of [width,autoWidth,extent,detect,draw])trace.add(c);trace.addStretch();
-      let buttons=new HorizontalSizer;buttons.spacing=6;for(let c of [list,undo,show])buttons.add(c);buttons.addStretch();for(let c of [save,cancel])buttons.add(c);
+      let trace=new HorizontalSizer;trace.spacing=8;for(let c of [width,autoWidth,extent,detect])trace.add(c);trace.addStretch();
+      let buttons=new HorizontalSizer;buttons.spacing=6;for(let c of [list,undo,show,guides])buttons.add(c);buttons.addStretch();for(let c of [save,cancel])buttons.add(c);
       this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(status);this.sizer.add(view,100);this.sizer.add(trace);this.sizer.add(buttons);
       this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(950),this.availableScreenRect.width*.85),Math.min(this.logicalPixelsToPhysical(680),this.availableScreenRect.height*.85));
+      this.onReturn=()=>{view.reset();original.clear();if(after)after.clear();};
       this.onShow=()=>view.zoomToFit();show.checked=!!bands.length;if(show.checked)redraw();sync();
    }
 }
@@ -7084,13 +7627,15 @@ class SQRComparisonBlink {
       this.stretch=new CheckBox(page);this.stretch.text='Display STF';
       this.align=new CheckBox(page);this.align.text='Align preview brightness';
       this.align.toolTip='Match background and contrast to the reference for display only. Measurements and files stay unchanged.';
-      this.restore(o);
       const change=()=>{
          if(page.ownerDialog.running)return;
          this.normalize();this.sequenceDisplay=null;
          if(masters)page.loadPair();else page.load();
          page.ownerDialog.syncOptions();
       };
+      this.difference=sqrBlinkViewSelector(page,change);
+      if(!masters)this.difference.toolTip+=' Use Prepare recovery to align the original before comparing pixels.';
+      this.restore(o);
       this.mode.onItemSelected=()=>{if(this.mode.currentItem>=2)this.rotation.currentItem=0;change();};
       this.rotation.onItemSelected=()=>{if(this.rotating&&this.sequence)this.mode.currentItem=masters?0:1;change();};
       this.region.onItemSelected=this.size.onValueUpdated=this.align.onCheck=this.stretch.onCheck=change;
@@ -7101,6 +7646,9 @@ class SQRComparisonBlink {
    get imageOnly(){return this.rotation.currentItem===1;}
    get rotating(){return this.rotation.currentItem>0;}
    get wantsReference(){return !this.imageOnly&&!this.sequence;}
+   // Resizing a raw preview allows normal blinking, but only the registered
+   // copy produced by Prepare recovery shares the reference's star positions.
+   get aligned(){return this.masters||!!this.page.entry?.unmasked;}
    normalize(){
       if(this.mosaic||this.sequence)this.rotation.currentItem=0;
       if(this.rotating&&this.region.currentItem>=SQR_REGIONS.length)this.region.currentItem=0;
@@ -7116,10 +7664,12 @@ class SQRComparisonBlink {
       this.size.enabled=!!on&&this.mosaic;
       this.align.enabled=!!on&&!this.imageOnly;
       this.stretch.enabled=!!on;
+      this.difference.setPaired(on&&this.aligned&&this.wantsReference&&this.pairs?.[0]?.length===2);
    }
    restore(o){
       const s=(this.masters?o.masterPlayback:o.recoveryPlayback)||{};
       const index=(box,i,fallback)=>Number.isInteger(i)&&i>=0&&i<box.numberOfItems?i:fallback;
+      this.difference.restoreChoice(s.blinkView);
       this.mode.currentItem=index(this.mode,s.mode,this.masters?0:1);
       this.rotation.currentItem=index(this.rotation,s.rotation,0);
       this.region.currentItem=index(this.region,s.region,0);
@@ -7134,7 +7684,7 @@ class SQRComparisonBlink {
       this.normalize();
    }
    settings(){
-      return {mode:this.mode.currentItem,rotation:this.rotation.currentItem,region:this.region.currentItem,
+      return {mode:this.mode.currentItem,rotation:this.rotation.currentItem,region:this.region.currentItem,blinkView:this.difference.choice,
          size:this.size.value,stretch:this.stretch.checked,align:this.align.checked,interval:this.page.interval.value};
    }
    geometry(group,o){
@@ -7152,10 +7702,10 @@ class SQRComparisonBlink {
    }
    // A cycle owns just one source pair's bitmaps. Advancing a region never
    // reopens an image, fits another gradient or measures object SNR.
-   render(path,reference,group,o,raw){
+   render(path,reference,group,o){
       const p=this.page,rects=this.geometry(group,o),ref=this.wantsReference?reference:'';
-      const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,
-         removeGradient:p.removeGradient.checked,rawGrid:raw?[group.width,group.height]:null};
+      const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,blinkView:ref&&this.aligned?this.difference.choice:'normal',
+         removeGradient:p.removeGradient.checked,rawGrid:this.aligned?null:[group.width,group.height]};
       const mode=JSON.stringify([rects,options,this.mode.currentItem,this.rotation.currentItem,group.master]);
       const key=JSON.stringify([mode,path,sqrFingerprint(path),ref,ref?sqrFingerprint(ref):'']);
       if(this.key!==key){
@@ -7258,7 +7808,7 @@ class SQRRecoveryPage extends Control {
       sqrInstallPixelReadout(this.view,()=>this.frames[this.side]||null);
       this.view.onShow=()=>this.blink.reveal();
       this.removeGradient=sqrGradientControl(this,o.removeRecoveryGradient,()=>{this.load(true);owner.syncOptions();});
-      sqrAppendBlinkOptions(this.view,this.blink.stretch,this.blink.align,this.removeGradient,this.overlay);
+      sqrAppendBlinkOptions(this.view,this.blink.difference,this.blink.stretch,this.blink.align,this.removeGradient,this.overlay);
       this.view.onCustomPaint=g=>{
          const mask=this.entry?.borderMask;
          if(!mask?.rects.length||!this.frames.length||this.side||!this.overlay.checked)return;
@@ -7303,7 +7853,7 @@ class SQRRecoveryPage extends Control {
       this.contexts.clear();this.context=null;this.entry=null;this.paths=[];this.list.clear();
    }
    clearFrames(keepReference=false){
-      this.blink.clear(keepReference);this.frames=[];
+      this.blink.clear(keepReference);this.frames=[];this.blink.difference.setPaired(false);
    }
    refresh(show=false){
       const d=this.ownerDialog,g=d.group(),o=d.options();
@@ -7377,7 +7927,7 @@ class SQRRecoveryPage extends Control {
       try{
          if(!path){this.playing(false);this.play.enabled=this.step.enabled=false;this.view.reset();this.clearFrames();this.caption.text='No matching pre-WBPP originals for this group.';return;}
          const src=entry?.unmasked||path;
-         this.frames=this.blink.render(src,ref,g,d.options(),!entry);
+         this.frames=this.blink.render(src,ref,g,d.options());
          this.blink.controls(this.paths.length);
          this.showFrame(keepSide&&this.frames[this.side]?this.side:0);
          if(!this.play.enabled)this.playing(false);else if(this.active)this.clock.start();
@@ -7389,7 +7939,7 @@ class SQRRecoveryPage extends Control {
       this.side=side;
       this.blink.show(b);
       let file=this.paths[this.list.currentItem],title=side?this.referenceLabel:!e?'Raw original':e.approved?'Recovered':'Aligned original';
-      let note='Raw preview matches the WBPP image size. Prepare recovery for star alignment and mask inspection.';
+      let note='Raw preview. Use Prepare recovery to align the stars and enable difference views and mask inspection.';
       if(e){
          const mask=e.borderMask;
          note=mask.detected||mask.reason?'Red mask '+mask.percent.toFixed(2)+'% · yellow protected center. ':
@@ -7401,7 +7951,7 @@ class SQRRecoveryPage extends Control {
       if(e?.approved&&Number.isFinite(e.score))note+=' Estimated Score '+sqrFmt(e.score,3)+'.';
       if(this.blinkBest&&!this.ref&&this.blink.wantsReference)title+=' / No retained subframe. Select WBPP master.';
       else if(this.blinkBest&&!side&&this.referenceLabel)title+=' / '+this.referenceLabel;
-      this.caption.text=(this.list.currentItem+1)+' / '+this.paths.length+' · '+title+this.blink.suffix+' · '+sqrFileName(side?this.ref:file)+'\n'+note;
+      this.caption.text=(this.list.currentItem+1)+' / '+this.paths.length+' · '+sqrBlinkCaption(b)+title+this.blink.suffix+' · '+sqrFileName(side?this.ref:file)+'\n'+note;
    }
    prepare(){
       const d=this.ownerDialog,c=this.context,g=d.group(),o=d.options(),path=this.paths[this.list.currentItem];
@@ -7512,14 +8062,14 @@ class SQRMasterBlinkPage extends Control {
       this.versionList.onItemSelected=()=>this.loadPair();
       this.view.onShow=()=>this.blink.reveal();
       sqrInstallPixelReadout(this.view,()=>this.pair?.[this.indexShown]||null);
-      this.stretch=this.blink.stretch;this.stretch.toolTip='Apply the reference display stretch to both previews.';
+      this.stretch=this.blink.stretch;
       this.removeGradient=sqrGradientControl(this,o.removeMasterGradient,()=>{this.loadPair(true);owner.syncOptions();});
-      sqrAppendBlinkOptions(this.view,this.stretch,this.blink.align,this.removeGradient);
+      sqrAppendBlinkOptions(this.view,this.blink.difference,this.stretch,this.blink.align,this.removeGradient);
       // The status label stretches. Put the readout after it, at the far
       // right, without changing the height shared with the frame toolbar.
       this.objectSNR=new Label(this.view.toolBar_Control);
       this.objectSNR.useRichText=true;this.objectSNR.textAlignment=TextAlignment.Center;
-      this.objectSNR.setScaledMinWidth(430);
+      this.objectSNR.setScaledMinWidth(340);
       this.objectSNR.styleSheet='QLabel { background-color: #d3e3ed; color: #142e42; border: 1px solid #8baabd; border-radius: 4px; padding: 1px 8px; }';
       this.view.toolBar_Control.sizer.add(this.objectSNR,0,Alignment.Center);
       this.view.onCustomPaint=g=>{
@@ -7560,14 +8110,11 @@ class SQRMasterBlinkPage extends Control {
       if(!this.pair||this.ownerDialog.running)return;
       const resume=this.playing;
       this.setPlaying(false);
-      let bitmap=null;
       try{
-         const group=this.objectField();
-         bitmap=sqrMasterROIBitmap(group);
-         const dialog=new SQRMasterROIDialog(group,bitmap,this.objectROI);
-         if(dialog.execute())this.setObjectROI(dialog.roi);
+         const roi=sqrChooseObjectROI(this.objectField(),this.objectROI);
+         if(roi)this.setObjectROI(roi);
       }catch(e){this.ownerDialog.error(e);}
-      finally{if(bitmap)bitmap.clear();this.setPlaying(resume);}
+      finally{if(resume)this.setPlaying(true);}
    }
    setObjectROI(roi){
       if(!this.pair)return;
@@ -7604,9 +8151,13 @@ class SQRMasterBlinkPage extends Control {
          const original=this.snrCache.original;
          this.compareSNR.enabled=true;side='Reviewed';
          const reviewed=sqrReviewedSNR(this.snrCache,this.reviewedPath,reviewedKey);
-         label.text='<b>Object SNR</b>&emsp; Original <b>'+original.toFixed(2)+'</b>&emsp; Reviewed <b>'+
-                    reviewed.toFixed(2)+'</b>&emsp; Change <b>'+sqrSNRPercent(100*(reviewed/original-1))+'</b>';
-         label.toolTip='Background-limited SNR'+(group.channels===3?' (green)':'')+' · Change relative to original.\nX '+roi[0]+'   Y '+roi[1]+'   '+(roi[2]-roi[0])+' × '+(roi[3]-roi[1])+' px';
+         const from=original.toFixed(2),to=reviewed.toFixed(2),change=sqrSNRPercent(100*(reviewed/original-1));
+         // Measure before layout. Reserve space for padding and bold digits
+         // so long values cannot push the readout past the minimum window.
+         const compact=label.font.width('Object SNR · Original '+from+' · Reviewed '+to+' ('+change+')')>this.logicalPixelsToPhysical(320);
+         label.text='<b>Object SNR</b> · '+(compact?'<b>'+from+' → '+to+'</b>':'Original <b>'+from+'</b> · Reviewed <b>'+to+'</b>')+
+            ' (<b>'+change+'</b>)';
+         label.toolTip='Original → reviewed. Background-limited SNR'+(group.channels===3?' (green)':'')+' · Change relative to original.\nX '+roi[0]+'   Y '+roi[1]+'   '+(roi[2]-roi[0])+' × '+(roi[3]-roi[1])+' px';
       }catch(e){
          label.text=side+' object SNR unavailable · hover for details';
          label.toolTip=e.message||String(e);
@@ -7654,7 +8205,7 @@ class SQRMasterBlinkPage extends Control {
          this.reference=this.blink.best&&this.blink.wantsReference?
             sqrRecoveryReference(group,this.ownerDialog.session.wbppLog):{path:ref,label:'Original WBPP master'};
          const previous=this.pair;
-         this.pair=this.blink.render(v.path,this.reference?.path,group,this.ownerDialog.options(),false);
+         this.pair=this.blink.render(v.path,this.reference?.path,group,this.ownerDialog.options());
          this.view.setStatusMessage('');
          this.loadedKey=this.blink.key;this.refPath=ref;this.reviewedPath=v.path;
          this.imageW=v.width;this.imageH=v.height;
@@ -7667,7 +8218,7 @@ class SQRMasterBlinkPage extends Control {
    showImage(index){
       this.indexShown=index;const path=index?this.reference.path:this.reviewedPath;
       this.blink.show(this.pair[index]);
-      this.caption.text=(index?this.reference.label:'Reviewed master')+this.blink.suffix+' · '+sqrFileName(path)+
+      this.caption.text=sqrBlinkCaption(this.pair[index])+(index?this.reference.label:'Reviewed master')+this.blink.suffix+' · '+sqrFileName(path)+
          (!this.reference?'\nNo retained subframe. Select WBPP master.':'');this.caption.toolTip=path;
    }
 }
@@ -7754,7 +8305,7 @@ class SQRDialog extends Dialog {
       this.autorunStatus=new Label(this.inputs);this.autorunStatus.text='No log folder selected.';this.autorunStatus.wordWrapping=true;this.autorunStatus.setScaledFixedWidth(150);
       this.refreshFilesButton=sqrTool(this.inputs,':/icons/reload.png','Refresh file list',()=>this.refreshFileList());
       this.importWBPPButton=sqrButton(this.inputs,'Import WBPP…',()=>this.chooseWBPPImport());this.importWBPPButton.setScaledFixedSize(116,26);
-      this.autorunTimes=sqrTool(this.inputs,':/icons/clock-info.png','Autofocus times: show all extracted autofocus start times, as written in the log and converted to UTC, with their final focus positions.',()=>this.showAutofocusTimes());
+      this.autorunTimes=sqrTool(this.inputs,':/icons/clock-info.png','Autofocus times: show log and UTC start times, final focus positions and temperatures at the start of each run.',()=>this.showAutofocusTimes());
       this.logTimeZone.onItemSelected=()=>{this.parseAutorun();if(this.sqm.value>0)this.bortleChanged();};
       this.logUTCOffset.onValueUpdated=()=>{if(!this.settingLogOffset){this.parseAutorun();if(this.sqm.value>0)this.bortleChanged();}};
       this.logTools=new Control(this.inputs);this.logTools.sizer=new HorizontalSizer;this.logTools.sizer.spacing=8;
@@ -7936,7 +8487,9 @@ class SQRDialog extends Dialog {
       this.alignBrightness=new CheckBox(this.blinkPage);this.alignBrightness.text='Align preview brightness';this.alignBrightness.checked=o.alignBrightness;
       this.alignBrightness.toolTip='Display-only background and contrast alignment. Turn off to compare transparency differences. Source pixels and quality measurements are unchanged.';
       this.removeGradient=sqrGradientControl(this.blinkPage,o.removeGradient,()=>{this.reloadBlink(true);this.syncOptions();});
-      sqrAppendBlinkOptions(this.viewer,this.displaySTF,this.alignBrightness,this.removeGradient);
+      this.difference=sqrBlinkViewSelector(this.blinkPage,()=>{this.reloadBlink(true);this.syncOptions();});
+      this.difference.restoreChoice(o.blinkView);
+      sqrAppendBlinkOptions(this.viewer,this.difference,this.displaySTF,this.alignBrightness,this.removeGradient);
       this.reference=new ComboBox(this.blinkPage);for(let n of ['Filter master','Best scoring subframe','Rotate subframes (Review order)','Corner mosaic / master','Corner mosaic / best subframe','Trail mask / original'])this.reference.addItem(n);this.reference.currentItem=Math.max(0,SQR_BLINK_MODES.indexOf(o.reference));
       this.reference.toolTip='Compare with the filter master or best scoring kept subframe, or rotate through visible subframes in Review order. Corner mosaic blinks the same four corners of the usable field for both images. Adjust Mosaic corner (%) to frame them more tightly. Subframe rotation follows the current sort direction and REVIEW-only filter and skips the master.';
       this.reference.onItemSelected=()=>{if(this.running)return;const enteringMosaic=this.isCornerMosaic()&&!this.mosaicModeShown;if(this.reference.currentItem>=2)this.regionRotation.currentItem=0;this.updateButtons();this.reloadBlink(!enteringMosaic);this.syncOptions();};
@@ -8149,7 +8702,7 @@ class SQRDialog extends Dialog {
       o.reviewOrder=SQR_REVIEW_SORTS[this.order.currentItem][0];o.reviewReverse=this.reviewReverse;
       o.removeMasterGradient=this.masterBlink.removeGradient.checked;o.removeRecoveryGradient=this.recoveryPage.removeGradient.checked;
       o.masterPlayback=this.masterBlink.blink.settings();o.recoveryPlayback=this.recoveryPage.blink.settings();
-      o.maxFits=this.maxFits;o.displaySTF=this.displaySTF.checked;o.alignBrightness=this.alignBrightness.checked;o.removeGradient=this.removeGradient.checked;o.histogramOrder=this.histogramOrder.currentItem===1?'time':'value';return o;}
+      o.maxFits=this.maxFits;o.blinkView=this.difference.choice;o.displaySTF=this.displaySTF.checked;o.alignBrightness=this.alignBrightness.checked;o.removeGradient=this.removeGradient.checked;o.histogramOrder=this.histogramOrder.currentItem===1?'time':'value';return o;}
    savedOptions(){let o=this.options();delete o.measureCorners;return o;}
    rememberMasterROI(group,roi,useROI){
       const key=sqrMasterROIKey(group);
@@ -8288,6 +8841,8 @@ class SQRDialog extends Dialog {
          let refreshSite=dialog.siteDraft&&this.applyObservingSite(dialog.siteDraft);
          if(dialog.siteDraft)this.sitePromptSession=null;
          this.applyMeasurementSettings(dialog.options(),refreshSite);
+         // A site edit can affect Gaia even if no cloud-extinction KPI exists.
+         if(dialog.siteDraft&&!this.sqm.value)this.updateHistogram();
       }catch(e){this.error(e);}
    }
    applyMeasurementSettings(next,refreshSite=false){
@@ -8647,6 +9202,7 @@ class SQRDialog extends Dialog {
       this.moveButton.toolTip='Move rejected originals. '+(unavailable||(!scanned?'Load the file list first.':!pending?'Mark a light Reject, save a trail repair or add a recovered light to Review.':'Move rejected lights and return retained recoveries. For kept trail repairs, leave originals unchanged, save raw copies or overwrite with backups for Undo.'));
       this.undoMoveButton.toolTip=unavailable?'Undo moved originals: '+unavailable:'Undo moved originals. Loads the file list if needed. Select a moved row to restore that file, or choose a move journal to restore several files, including after reopening the script.';
       let rotation=this.isRotating(),count=rotation?this.rotationRows().length:0,canRotate=ready&&!!this.group()?.regions;
+      this.difference.setPaired(!this.running&&!rotation&&this.regionRotation.currentItem!==1&&this.frames?.length===2);
       this.play.enabled=rotation?canRotate&&count>1:!!this.frames&&!this.running;
       this.step.enabled=rotation?canRotate&&count>0:!!this.frames&&!this.running;
       this.decisionToggle.enabled=ready&&original;
@@ -8851,7 +9407,7 @@ class SQRDialog extends Dialog {
    updateDetails(){let r=this.current,info=sqrReviewDetails(r);
       for(let [control,key] of [[this.details,'summary'],[this.detailMetrics,'metrics'],[this.detailSource,'source']]){control.text=info[key];control.toolTip=info[key+'Tip'];}
       if(!r){this.frameLabel.text='No frame selected';return;}
-      this.frameLabel.text=(this.isRotating()?'SUBFRAME '+(this.rotationRows().indexOf(r)+1)+' / '+this.rotationRows().length+': ':this.frame===0?(r.isMaster?'MASTER: ':r.trailBands?.length?'MASKED: ':'REGISTERED: '):(this.loadedReference?.label||'REFERENCE')+': ')+(this.frame===0?sqrFileName(r.registered.path):sqrFileName(this.loadedReference?.path||''))+(this.isCornerMosaic()?' · Corner mosaic (TL / TR above BL / BR)':this.isRegionRotating()?' · '+(this.region.currentItem?SQR_REGIONS[this.region.currentItem]:'Usable field'):'')+(r.isMaster?'\nINTEGRATED MASTER · cannot be rejected':r.moved?'\nOriginal already moved':'');
+      this.frameLabel.text=sqrBlinkCaption(this.frames?.[this.frame])+(this.isRotating()?'SUBFRAME '+(this.rotationRows().indexOf(r)+1)+' / '+this.rotationRows().length+': ':this.frame===0?(r.isMaster?'MASTER: ':r.trailBands?.length?'MASKED: ':'REGISTERED: '):(this.loadedReference?.label||'REFERENCE')+': ')+(this.frame===0?sqrFileName(r.registered.path):sqrFileName(this.loadedReference?.path||''))+(this.isCornerMosaic()?' · Corner mosaic (TL / TR above BL / BR)':this.isRegionRotating()?' · '+(this.region.currentItem?SQR_REGIONS[this.region.currentItem]:'Usable field'):'')+(r.isMaster?'\nINTEGRATED MASTER · cannot be rejected':r.moved?'\nOriginal already moved':'');
    }
    chooseWBPPImport(){
       if(this.running)return;
@@ -8971,7 +9527,10 @@ class SQRDialog extends Dialog {
          this.setPreviewImage(this.frames[0],keepView);
          if(openBlink&&this.tabs.currentPageIndex!==1)this.tabs.currentPageIndex=1;this.showFrame(0);
          this.viewer.setStatusMessage('');
-         this.status.text=this.options().reference==='trail'?'Black pixels are excluded from integration. Blink to compare with the unmasked registered light.':sqrKey(reference.path)===sqrKey(r.registered.path)?'This image is also the selected blink reference.':r.isMaster?'Integrated master compared with the selected reference. The master cannot be rejected.':'Blink uses identical coordinates and zoom. Mark Keep or Reject, then review the next frame.';
+         if(display.reference==='trail')
+            this.status.text=this.frames[0].sqrDifference?'Masked light minus original. Absolute and Negative difference reveal the excluded signal.':
+               'Black pixels are excluded from integration. Blink to compare with the unmasked registered light.';
+         else this.status.text=sqrKey(reference.path)===sqrKey(r.registered.path)?'This image is also the selected blink reference.':r.isMaster?'Integrated master compared with the selected reference. The master cannot be rejected.':'Blink uses identical coordinates and zoom. Mark Keep or Reject, then review the next frame.';
          return true;
       }catch(e){this.clearPreviewKeepingView();this.error(e);return false;}finally{this.running=false;this.updateButtons();}}
    // Arrows and subframe rotation bypass selectRow to preserve playback.
@@ -8990,7 +9549,9 @@ class SQRDialog extends Dialog {
          if(!g.regions){this.clearPreviewKeepingView();this.status.text='Measure this group before rotating its preview regions.';return false;}
          let reference=this.regionRotation.currentItem===2?sqrReference(g,this.options().reference,this.current):null;
          if(reference&&!reference.path){this.clearPreviewKeepingView();this.status.text='No matching reference is available. Choose another reference or Rotate regions: Image only.';return false;}
-         let o=this.options(),key=JSON.stringify([r.registered.path,!!r.isMaster,reference?.path||'',sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness,o.removeGradient]);
+         let o=this.options();
+         if(o.reference==='trail')o.alignBrightness=false;
+         const key=JSON.stringify([r.registered.path,!!r.isMaster,reference?.path||'',o.blinkView,o.reference,sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness,o.removeGradient]);
          if(this.regionFramesKey!==key){this.clearRegionFrames();this.regionFrames=sqrRegionFrames(r.registered.path,reference?.path||'',o,g.regions,!!r.isMaster,r.trailBands,reference?.row?.trailBands);this.regionFramesKey=key;}
          this.frames=this.regionFrames[this.region.currentItem];this.framesFromRegions=true;this.loadedReference=reference;this.frame=0;
          this.setPreviewImage(this.frames[0],keepView);
@@ -9087,6 +9648,7 @@ class SQRDialog extends Dialog {
       this.preferredTrailWidth=o.trailWidth;
       this.masterBlink.removeGradient.checked=!!o.removeMasterGradient;this.recoveryPage.removeGradient.checked=!!o.removeRecoveryGradient;
       this.masterBlink.blink.restore(o);this.recoveryPage.blink.restore(o);
+      this.difference.restoreChoice(o.blinkView);
       this.maxFits=o.maxFits;this.displaySTF.checked=o.displaySTF;this.alignBrightness.checked=o.alignBrightness;this.removeGradient.checked=!!o.removeGradient;this.histogramOrder.currentItem=o.histogramOrder==='time'?1:0;
       this.setScatterOptions(o);
       this.order.currentItem=sqrReviewOrderIndex(o.reviewOrder);this.reviewReverse=!!o.reviewReverse;this.loadAutorun(false);if(this.session){this.syncOptions();if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);}this.populateGroups();this.setInputsCollapsed(o.inputsCollapsed);this.setQualityCollapsed(o.qualityCollapsed);this.setReviewInfoCollapsed(o.reviewInfoCollapsed);this.setMessagesCollapsed(o.messagesCollapsed);}
@@ -9109,6 +9671,7 @@ class SQRDialog extends Dialog {
       this.preferredTrailWidth=defaults.trailWidth;
       this.masterBlink.removeGradient.checked=defaults.removeMasterGradient;this.recoveryPage.removeGradient.checked=defaults.removeRecoveryGradient;
       this.masterBlink.blink.restore(defaults);this.recoveryPage.blink.restore(defaults);
+      this.difference.restoreChoice(defaults.blinkView);
       this.displaySTF.checked=defaults.displaySTF;this.alignBrightness.checked=defaults.alignBrightness;this.removeGradient.checked=!!defaults.removeGradient;this.histogramOrder.currentItem=0;this.order.currentItem=sqrReviewOrderIndex(defaults.reviewOrder);this.reviewReverse=defaults.reviewReverse;this.setInputsCollapsed(defaults.inputsCollapsed);this.setQualityCollapsed(defaults.qualityCollapsed);this.setReviewInfoCollapsed(defaults.reviewInfoCollapsed);this.setMessagesCollapsed(defaults.messagesCollapsed);this.invalidateMeasurements();if(!this.session)this.updateHistogram();this.status.text='Evaluation defaults restored. Folder paths retained.';}
    canEditRegisteredTrail(){
       const row=this.current,count=row?.metrics?.[0]?.trails;

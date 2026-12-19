@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1723:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="b896567be4549db2f8f2249bde37999cdfbf238d" type="script" releaseDate="20261213224946">
+      <package fileName="TGScripts_repository.tar.gz" sha1="fa49cfeced7e10ff0a0067d0f687b42fea57003e" type="script" releaseDate="20261219224001">
          <title>
-            TGScripts - SubframeQualityReview 0.88.10
+            TGScripts - SubframeQualityReview 1.0.4
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,7 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview adds WBPP 3.3 support, measures recovered lights when you add them to Review and estimates their scores. Blink previews now share zoom, region and gradient controls. Recovered lights preserve valid edge pixels, and repaired FITS files retain integer gain values for WBPP grouping. Undoing a rejection keeps the trail mask locked until you set the exported copy aside.
+               SubframeQualityReview 1.0.4 supports WBPP 3.4 and adds four difference views for aligned images across all three Blink tabs. Autofocus labels show temperature and adapt to avoid overlap. Gaia sky calibration uses the reported observing site and observation time. On PixInsight build 1725 or later, native ImageView tools simplify trail drawing and ROI selection. Ridgelet-assisted detection follows fading trails and preserves gaps in Visible segment mode.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +45,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-13T22:53:02.333Z" encoding="Base64">NHzDRQ8K495ED2BJPnxvD9nliMSyEd5YlpPAjzPX84SHg7RjzvCiOuyPHX715KIJgkXQNYzgDo5IP1KGFYUOCw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-19T22:42:28.305Z" encoding="Base64">UWIKToythz4LnavjJxybrC0jsec7uDMRo59om3LN4xIYz9+CP/QChmpIIQCgLIroV/MEXyGN6fXUm1uBce7jAg==</Signature>
