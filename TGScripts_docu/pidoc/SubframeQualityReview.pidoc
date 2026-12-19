@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.89.2.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.90.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -66,7 +66,7 @@ You can blink a light before or after preparing it. The default \e{Best scoring 
 
 The raw preview matches the WBPP image dimensions, even if the camera used a different binning. Zoom and pan stay fixed as the images alternate. Stars may still shift or rotate. Use \e{Prepare recovery} for precise registration. The preview leaves the sensor data untouched.
 
-Use the region selector to inspect the center or a corner, or choose \e{Full image} to check the entire border. Both corner mosaic modes show all four corners together. \e{Rotate regions} cycles through the selected light alone or shows it with the reference in each region. The red overlay follows the selected region and appears only on the prepared light.
+Use the region selector to inspect the center or a corner, or choose \e{Full image} to check the entire border. Both corner mosaic modes show all four corners together. \e{Rotate regions} cycles through the selected light alone or shows it with the reference in each region. The red overlay follows the selected region and appears only on the prepared light. Use a difference view to look for obstructions. Before preparation, stars can appear doubled because the raw preview is resized to match the reference. Prepare the light for an aligned comparison.
 
 Use \e{Remove linear gradient} to reduce uneven background illumination in both previews. The script fits each full image separately before brightness alignment and display stretch. The recovery mask, measured values and integration inputs stay unchanged.
 
@@ -111,7 +111,7 @@ With \e{Automatic extent}, thin tracks follow the fitted line to both image edge
 
 \e{Undo} reverses the last edit, including a whole automatic removal. To drop one band, select it in the trail list, then choose its \e{Remove Trail} entry in the same list. To trace a missed streak, select \e{Draw manually} and drag between its endpoints. Auto width also estimates the width of a hand-drawn band. Cancel discards the session's edits.
 
-Click \e{Save repaired image} to write a separate linear XISF with the excluded pixels set to zero. The saved path appears in Messages, and Blink opens in \e{Trail mask / original} mode. Each confirmed copy and its repair record live under \c{SQR-trail-masks} in the WBPP output folder. The registered source and its measurements are preserved. Reopen the brush to revise a saved repair. After you export a raw copy or overwrite the original, use \e{Undo moved originals} before changing or removing that repair. The repair stays locked even if a rescan finds multiple possible originals and the rejected originals folder is empty. Select the folder holding the move journal to undo the export. Delete all bands and confirm \e{Remove saved repair} to restore use of the original.
+Click \e{Save repaired image} to write a separate linear XISF with the excluded pixels set to zero. The saved path appears in Messages, and Blink opens in \e{Trail mask / original} mode. Choose \e{Absolute difference} or \e{Negative difference} to see which signal the mask removes. Each confirmed copy and its repair record live under \c{SQR-trail-masks} in the WBPP output folder. The registered source and its measurements are preserved. Reopen the brush to revise a saved repair. After you export a raw copy or overwrite the original, use \e{Undo moved originals} before changing or removing that repair. The repair stays locked even if a rescan finds multiple possible originals and the rejected originals folder is empty. Select the folder holding the move journal to undo the export. Delete all bands and confirm \e{Remove saved repair} to restore use of the original.
 
 After importing WBPP, click \e{Integrate retained lights} (∑) to create a master for the selected filter and exposure group. Check the input count and destination, then confirm. The script keeps enabled lights in their saved WBPP order. Disabled WBPP entries, rejected lights and moved originals stay excluded. To add retained registered lights absent from the saved integration, select the additional-input checkbox. Hover over it to see their paths. The full registered frames are integrated, including retained rows hidden by a table filter. Trail masking is also available when scanning folders manually.
 
@@ -128,11 +128,11 @@ Select a filter and exposure group, then open \e{Blink masters}. Choose a review
 
 Below the preview, select a reviewed master, set the interval and click Play to alternate it with the original \e{WBPP master}. Click Stop to hold the current image or Step to switch once. The caption identifies the displayed file. Hover over the reviewed master selector for the full version description and path. Both images share the same zoom and pan position.
 
-Choose \e{Best scoring subframe} to compare the reviewed master with a retained light. Choose \e{Rotate reviewed masters} to cycle through the version list without the original. You can also blink a single region, rotate regions or compare corner mosaics against either reference. Object SNR always compares the selected reviewed master with the original WBPP master using the shared ROI.
+Choose \e{Best scoring subframe} to compare the reviewed master with a retained light. Choose \e{Rotate reviewed masters} to cycle through the version list without the original. You can also blink a single region, rotate regions or compare corner mosaics against either reference. Choose \e{Absolute difference} above the preview to see where the two images differ. For a direct comparison between masters, set Blink mode to WBPP master. Object SNR always compares the selected reviewed master with the original WBPP master using the shared ROI, regardless of the display settings.
 
 Use \e{Remove linear gradient} to flatten each preview's background with or without STF. Enable \e{Align preview brightness} to match background and contrast, or leave it off to see brightness differences.
 
-Click \e{Draw ROI} below the preview, drag a rectangle around the object on the original master, and choose \e{Use ROI}. The yellow outline marks the same pixels on both images. At the far right of the preview toolbar, the highlighted Object SNR box shows both estimates and the percentage change relative to the original. Hover for the aperture coordinates or an explanation if SNR is unavailable. After measurement, if the ROI extends outside the usable field, redraw it inside the field to restore the SNR comparison. Reset clears the ROI and the readout.
+Click \e{Draw ROI} below the preview, drag a rectangle around the object on the original master, and choose \e{Use ROI}. The yellow outline marks the same pixels on both images. At the far right of the preview toolbar, the highlighted Object SNR box shows both estimates and the percentage change relative to the original. When space is tight, the arrow points from the original SNR to the reviewed SNR. Hover for the aperture coordinates or an explanation if SNR is unavailable. After measurement, if the ROI extends outside the usable field, redraw it inside the field to restore the SNR comparison. Reset clears the ROI and the readout.
 
 Click \e{Compare SNR} beside \e{Clear ROI} to compare all reviewed versions of this master. The original stays at the top as the baseline. Use \e{Sort by} and the direction button to order versions by creation time, frames kept, excluded or masked, Object SNR or percentage change. A dash means the file lacks that value. Hover over an unavailable measurement for its cause. Double-click a reviewed row or choose \e{Blink selected} to load it. Close keeps the current selection.
 
@@ -533,6 +533,18 @@ Region rotation and subframe rotation are alternatives. Enabling region rotation
 Interval (s) sets how long each displayed view remains visible, for reference blinking, subframe rotation, and region rotation. Choose 0.10 to 10 seconds; smaller values give faster playback. The default is 0.75 seconds. Regional blinking displays the image for one interval and the reference for another before advancing. You can change the interval while playing without losing your zoom or pan position. In subframe rotation mode, loading the next image adds time depending on image size and storage speed. The interval is saved with New Instance settings.
 
 On all three Blink tabs, a divider separates the zoom and pan buttons from Display STF, Align preview brightness and Remove linear gradient. Enable Remove linear gradient to compare frames with different sky gradients, for example across a meridian flip. It estimates the background slope across each full image, separately for each color channel, and removes it before brightness alignment and STF. Center views, corners and mosaics share the same full-frame correction. The background level at the image center is preserved.
+
+Use the selector above the preview to compare the selected image with its reference on any of the three Blink tabs. The script removes the gradient and aligns brightness first if you enable those options. It then subtracts the reference from the selected image, channel by channel.
+
+\list{
+   {\e{Normal view} shows the selected image as usual. This is the default.}
+   {\e{Absolute difference} shows changes in either direction as light pixels on black.}
+   {\e{Positive difference} shows only pixels where the selected image is brighter, such as a satellite trail.}
+   {\e{Negative difference} shows only pixels where the selected image is dimmer, such as an obstruction.}
+   {\e{Signed difference} shows equal pixels in mid-gray, brighter pixels above mid-gray and dimmer pixels below it.}
+}
+
+Play and Step alternate the chosen view with the unchanged reference preview. The caption identifies the displayed side. Enable \e{Display STF} to amplify faint differences while keeping the zero level fixed. Turn it off for a common linear scale across comparisons. The pixel readout describes the displayed preview. Image-only and list rotations temporarily use Normal view because they have no reference.
 
 The three preview tabs have independent display controls. Gradient removal starts off. Large nebulae or galaxies can influence the fit. Switch it off to check extended structure. Channels with too few usable background samples are left as they are. Display adjustments leave measurements, rejection decisions, integration and image files untouched.
 
