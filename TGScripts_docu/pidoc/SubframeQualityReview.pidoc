@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.10.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.89.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -46,7 +46,7 @@ Import replaces the current review, measurements and rejection selections after 
 
 Refresh file list rechecks the lights in the selected WBPP setup. To switch an imported setup, click WBPP report and choose Import setup. If there is no run log, the button still reads Import WBPP. A saved process icon retains the imported list and folder settings. The first measurement or Undo checks that list when the icon is reopened. Editing an input path keeps the current review if the path still points to the same folder, including a change in capitalization on a case-insensitive volume. Entering a different folder or using the folder button switches to manual folder discovery. To switch from manual folders to Import WBPP, clear WBPP output.
 
-You can import WBPP 2.x through 3.3.x setups from a loaded script icon or a saved \c{.xpsm} file. Select the WBPP script icon itself. The ProcessContainer in WBPP's logs contains the processing history. The imported lights must share a common folder below the drive root and belong to one camera/setup. Existing original-file verification and master compatibility requirements also apply to imports.
+You can import WBPP 2.x through 3.4.x setups from a loaded script icon or a saved \c{.xpsm} file. Select the WBPP script icon itself. The ProcessContainer in WBPP's logs contains the processing history. The imported lights must share a common folder below the drive root and belong to one camera/setup. Existing original-file verification and master compatibility requirements also apply to imports.
 }
 
 \section{WBPP run log}{
@@ -102,6 +102,8 @@ Approvals and prepared copies last for the current file list. Refreshing the lis
 }
 \section{Repair a trail and create a reviewed master light}{
 Select a retained registered light with at least one detection in the Trails column to enable the brush. Click the brush, then click \e{Remove trails}. With \e{Auto width} enabled, each band gets its own mask width based on the visible streak and the surrounding sky. Select a trail to inspect or adjust its width in pixels. Clear \e{Auto width} to use a fixed width for new bands. If the streak is too faint to measure, the editor uses the manual width and reports this in the window.
+
+On PixInsight build 1725 or later, \e{Remove trails} also looks for faint, straight streaks with the Ridgelet transform. When it confirms a candidate, turn on \e{Ridgelet preview} to see its centerline in cyan. Clear \e{Show masked pixels} to check the guides against the original light. The guides are for inspection only. They show the last search, even if you edit a band. The search runs only in the editor and leaves the Trails count, score and ranks unchanged. Earlier supported builds use standard detection.
 
 The black bands preview the pixels that will be set to zero in every channel. Toggle \e{Show masked pixels} to compare with the registered image.
 

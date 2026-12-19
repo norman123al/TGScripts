@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.10." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.89.0." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.88.10. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.89.0. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -114,7 +114,7 @@
 <p>An instance saved after processing can provide exact registered-image and master paths. Otherwise the script locates the outputs in the WBPP output folder. Verified saved registered-image links remain preferred when other lights need discovery, so older copies in a reused output folder do not replace them. Each filter group also keeps its saved master preference when another group needs a master to be located. Original-light folders are not searched recursively during an import. Files and image headers still have to be checked: saving a WBPP instance does not establish that processing completed successfully. Missing outputs and unverified originals are reported in Messages. Review remains available for verified outputs; an unverified original cannot be moved.</p>
 <p>Import replaces the current review, measurements and rejection selections after the files have been checked successfully. Canceling the selector, an invalid setup, or an aborted file check leaves the existing review intact. Aperture, seeing, SQM, log folder, rejection destination and scoring settings are retained. Selected guiding and autofocus logs are refreshed against the imported images, including their inferred UTC offsets. Image measurements are still made with the magnifier and Measure corners buttons.</p>
 <p>Refresh file list rechecks the lights in the selected WBPP setup. To switch an imported setup, click WBPP report and choose Import setup. If there is no run log, the button still reads Import WBPP. A saved process icon retains the imported list and folder settings. The first measurement or Undo checks that list when the icon is reopened. Editing an input path keeps the current review if the path still points to the same folder, including a change in capitalization on a case-insensitive volume. Entering a different folder or using the folder button switches to manual folder discovery. To switch from manual folders to Import WBPP, clear WBPP output.</p>
-<p>You can import WBPP 2.x through 3.3.x setups from a loaded script icon or a saved <span class="pidoc_code">.xpsm</span> file. Select the WBPP script icon itself. The ProcessContainer in WBPP's logs contains the processing history. The imported lights must share a common folder below the drive root and belong to one camera/setup. Existing original-file verification and master compatibility requirements also apply to imports.</p>
+<p>You can import WBPP 2.x through 3.4.x setups from a loaded script icon or a saved <span class="pidoc_code">.xpsm</span> file. Select the WBPP script icon itself. The ProcessContainer in WBPP's logs contains the processing history. The imported lights must share a common folder below the drive root and belong to one camera/setup. Existing original-file verification and master compatibility requirements also apply to imports.</p>
    </div>
 </div>
 
@@ -161,6 +161,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Repair_a_trail_and_create_a_reviewed_master_light', this );">[hide]</p>
    <div id="Repair_a_trail_and_create_a_reviewed_master_light">
 <p>Select a retained registered light with at least one detection in the Trails column to enable the brush. Click the brush, then click <em>Remove trails</em>. With <em>Auto width</em> enabled, each band gets its own mask width based on the visible streak and the surrounding sky. Select a trail to inspect or adjust its width in pixels. Clear <em>Auto width</em> to use a fixed width for new bands. If the streak is too faint to measure, the editor uses the manual width and reports this in the window.</p>
+<p>On PixInsight build 1725 or later, <em>Remove trails</em> also looks for faint, straight streaks with the Ridgelet transform. When it confirms a candidate, turn on <em>Ridgelet preview</em> to see its centerline in cyan. Clear <em>Show masked pixels</em> to check the guides against the original light. The guides are for inspection only. They show the last search, even if you edit a band. The search runs only in the editor and leaves the Trails count, score and ranks unchanged. Earlier supported builds use standard detection.</p>
 <p>The black bands preview the pixels that will be set to zero in every channel. Toggle <em>Show masked pixels</em> to compare with the registered image.</p>
 <p>With <em>Automatic extent</em>, thin tracks follow the fitted line to both image edges, even across gaps. Bright, broad tracks use the detected segment, which allows aircraft trails to end inside the frame. Inspect the result. To override the extent, choose <em>Edge to edge</em> or <em>Visible segment</em> and click <em>Remove trails</em> again. The selected width controls how many pixels are excluded across each line.</p>
 <p><em>Undo</em> reverses the last edit, including a whole automatic removal. To drop one band, select it in the trail list, then choose its <em>Remove Trail</em> entry in the same list. To trace a missed streak, select <em>Draw manually</em> and drag between its endpoints. Auto width also estimates the width of a hand-drawn band. Cancel discards the session's edits.</p>
@@ -1442,7 +1443,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-13 22:40:11 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-19 15:09:17 UTC</p>
 </div>
 <br/>
 <br/>
