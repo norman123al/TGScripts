@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.0.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.0.2 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -55,10 +55,9 @@
  * sqrMove and sqrRestore change original-file locations after plan confirmation.
  * Process instances store options, not measured sessions or pending decisions.
  */
-// Release policy: PATCH for fixes/performance; MINOR for new features or
-// meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
-// release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='1.0.0';
+// Release policy: PATCH for fixes/performance, MINOR for new features or
+// meaningful behavior changes, and MAJOR for incompatible changes.
+const SQR_VERSION='1.0.2';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -483,10 +482,15 @@ function sqrApplyGaiaObservation(metadata,observation){
       // Set only the catalogue epoch, never a fictitious acquisition time.
       metadata.startTime=metadata.endTime=null;metadata.observationTime=2451545.0;
    }
-   if(!metadata.topocentric||!sqrValidSite({latitude:metadata.obsLatitude,longitude:metadata.obsLongitude})){
-      metadata.topocentric=!!site;
-      metadata.obsLatitude=site?.latitude??null;metadata.obsLongitude=site?.longitude??null;metadata.obsHeight=null;
-   }
+   // ExtractMetadata may mix latitude and longitude from different FITS
+   // conventions. Use the same complete pair as the calibration report.
+   // Equivalent longitudes can differ by one turn (e.g. 340 and -20).
+   const delta=site&&Number.isFinite(metadata.obsLongitude)?Math.abs(metadata.obsLongitude-site.longitude):Infinity;
+   const sameSite=site&&metadata.topocentric&&Number.isFinite(metadata.obsLatitude)&&
+      Math.abs(metadata.obsLatitude-site.latitude)<1e-7&&(delta<1e-7||Math.abs(delta-360)<1e-7);
+   if(!sameSite)metadata.obsHeight=null;
+   metadata.topocentric=!!site;
+   metadata.obsLatitude=site?.latitude??null;metadata.obsLongitude=site?.longitude??null;
 }
 /** Some acquisition/WBPP headers contain approximate or stale WCS data.
  * Re-solve only the engine-owned reference window, using the local catalogue
@@ -2511,17 +2515,28 @@ function sqrRidgeletCandidates(field,minLength){
 // A faint trail can stand out in projection while falling below the point
 // threshold. Check consecutive stretches against BOTH flanks in the image.
 // Limit the influence of stars and never bridge missing image coverage.
-function sqrFaintTrailRun(field,candidate,side,minLength){
+function sqrFaintTrailRuns(field,candidate,side,minLength){
    const {w,h,pixels,raw,tileNoise,tileColumns}=field,nx=Math.cos(candidate.angle),ny=Math.sin(candidate.angle);
    const horizontal=Math.abs(ny)>=Math.abs(nx),major=horizontal?w:h,minor=horizontal?h:w;
    const slope=horizontal?-nx/ny:-ny/nx,normal=horizontal?ny:nx;
    const intercept=(minor-1)/2-slope*(major-1)/2+candidate.rho/normal;
    const offset=Math.ceil(side*Math.hypot(1,slope)),stride=horizontal?w:1;
    const clip=v=>Math.max(-3,Math.min(3,v));
-   let first=-1,last=-1,good=0,usable=0,mass=0;
-   for(let start=0;start<major;start+=24){
+   const runs=[],block=24;
+   let first=-1,last=-1,good=0,misses=0,supported=0,mass=0;
+   // A single weak block can be noise. Two in a row, or missing coverage,
+   // end the stretch. Count only interior misses against its confidence.
+   function finish(){
+      if(good){
+         const span=Math.ceil((last-first+1)/block);
+         if(good>=Math.max(4,.75*span)&&supported*Math.hypot(1,slope)>=minLength&&mass>=good*22)
+            runs.push({horizontal,slope,intercept,first,last,score:mass,ridgelet:true});
+      }
+      first=last=-1;good=misses=supported=mass=0;
+   }
+   for(let start=0;start<major;start+=block){
       let center=0,left=0,right=0,n=0;
-      for(let u=start;u<Math.min(start+24,major);++u){
+      for(let u=start;u<Math.min(start+block,major);++u){
          const v=Math.round(intercept+slope*u);
          if(v<offset||v>=minor-offset)continue;
          const i=horizontal?v*w+u:u*w+v;
@@ -2533,15 +2548,17 @@ function sqrFaintTrailRun(field,candidate,side,minLength){
          if(!(noise>0&&Number.isFinite(pixels[i])))continue;
          center+=clip(pixels[i]);left+=clip((a-b)/noise);right+=clip((a-c)/noise);++n;
       }
-      if(n<16)continue;
-      ++usable;
+      if(n<16){finish();continue;}
       const signal=Math.min(center,left,right);
-      if(signal<.65*n)continue;
+      if(signal<.65*n){
+         if(++misses>=2)finish();
+         continue;
+      }
       if(first<0)first=start;
-      last=Math.min(major-1,start+23);mass+=signal;++good;
+      last=Math.min(major-1,start+block-1);mass+=signal;supported+=n;++good;misses=0;
    }
-   if(good<Math.max(4,.75*usable)||good*24*Math.hypot(1,slope)<minLength||mass<good*22)return null;
-   return {horizontal,slope,intercept,first,last,score:mass};
+   finish();
+   return runs;
 }
 function sqrDetectTrailBands(source,width,extent='auto',search={}){
    search.guides=[];
@@ -2565,11 +2582,11 @@ function sqrDetectTrailBands(source,width,extent='auto',search={}){
          let run=sqrTrailRun(field,candidate.angle+da*Math.PI/180,candidate.rho+dr,side,minLength);
          if(run&&(!best||run.score>best.score))best=run;
       }
-      if(candidate.strength){
-         if(!best)best=sqrFaintTrailRun(field,candidate,side,minLength);
-         if(best)best.ridgelet=true;
-      }
-      if(best)runs.push(best);
+      if(best){
+         if(candidate.strength)best.ridgelet=true;
+         runs.push(best);
+      }else if(candidate.strength)
+         runs.push(...sqrFaintTrailRuns(field,candidate,side,minLength));
    }
    // Retain the original native-resolution trace when detectors agree.
    let bands=[],seeds=[];
