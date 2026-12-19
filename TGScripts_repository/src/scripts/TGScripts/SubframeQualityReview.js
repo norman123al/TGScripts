@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.90.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.90.1 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.90.0';
+const SQR_VERSION='0.90.1';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -6054,54 +6054,157 @@ function sqrRecommendationHTML(result,kpi=SQR_RECOMMENDATION_KPIS.find(k=>k.key=
       </style></head><body><main><svg xmlns="http://www.w3.org/2000/svg">${svg.join('')}</svg></main></body></html>`;
 }
 
-// Only the displayed copy is resized and stretched. Rectangles are stored in
-// registered-image coordinates, independent of the thumbnail or dialog size.
+// Both editors work in original image pixels. On current ImageView versions
+// the control owns all mouse, keyboard, scrolling and zoom interactions.
+// A click starts a native point pick so the user can navigate before the
+// second click. Never commit an incomplete selection on Escape or a mode change.
+function sqrDrawingTool(view,icon,name,point,refresh,commit){
+   const vp=view.scrollbox.viewport,native=!!view.customMode_Button&&typeof ImageView.CustomMode==='number'&&typeof view.pickPoint==='function';
+   const button=native?view.customMode_Button:sqrTool(view.toolBar_Control,icon,name);
+   const tool={start:null,end:null,picking:false,get active(){return button.checked;}};
+   const notify=()=>{refresh();vp.update();};
+   const clear=()=>{tool.start=tool.end=null;tool.picking=false;notify();};
+   tool.cancel=()=>{
+      if(!tool.start)return false;
+      if(tool.picking)view.cancelPick();else clear();
+      return true;
+   };
+   tool.select=on=>{
+      tool.cancel();
+      if(native)view.mode=on?ImageView.CustomMode:ImageView.PanMode;
+      else{button.checked=on;notify();}
+   };
+   const press=p=>{
+      tool.start=tool.end=point(p,false);
+      notify();
+   };
+   const move=p=>{
+      if(!tool.start||tool.picking)return;
+      tool.end=point(p,true);notify();
+   };
+   const finish=end=>{
+      const start=tool.start;
+      clear();
+      if(start&&end&&(start.x!==end.x||start.y!==end.y))commit(start,end);
+   };
+   const release=p=>{
+      const start=tool.start;
+      if(!start||tool.picking)return;
+      const end=point(p,true);
+      if(native&&start.x===end.x&&start.y===end.y){
+         tool.picking=true;tool.end=start;
+         view.pickPoint(q=>finish(point(q,true)),clear);
+         notify();
+      }else finish(end);
+   };
+   const escape=key=>key===KeyCode.Escape&&tool.cancel();
+   if(native){
+      button.icon=view.scaledResource(icon);
+      button.toolTip=name+'. Drag or click two points. Hold Space and drag to pan. Escape cancels an unfinished selection.';
+      button.show();
+      view.customCursor=new Cursor(StdCursor.Cross);
+      view.onCustomMousePress=press;
+      view.onCustomMouseMove=move;
+      view.onCustomMouseRelease=release;
+      view.onCustomKeyPress=escape;
+      view.onModeChanged=()=>{
+         // pickPoint restores the previous mode before calling its callback.
+         if(!tool.picking)clear();
+      };
+   }else{
+      // ImageView before build 1725 has no custom mode. Intercept a plain
+      // left drag only, forwarding navigation to the original handlers.
+      button.checkable=true;button.toolTip=name+'. Drag to draw. Turn off to pan.';
+      button.onClick=()=>clear();view.appendTopControl(button);
+      const down=vp.onMousePress,motion=vp.onMouseMove,up=vp.onMouseRelease,key=vp.onKeyPress;
+      vp.onMousePress=function(x,y,b,state,mods){
+         if(tool.active&&b===MouseButton.Left&&!mods)press(view.viewportToImage(x,y));
+         else down.call(this,x,y,b,state,mods);
+      };
+      vp.onMouseMove=function(x,y,state,mods){
+         if(tool.start)move(view.viewportToImage(x,y));else motion.call(this,x,y,state,mods);
+      };
+      vp.onMouseRelease=function(x,y,b,state,mods){
+         if(tool.start&&b===MouseButton.Left)release(view.viewportToImage(x,y));else up.call(this,x,y,b,state,mods);
+      };
+      vp.onKeyPress=function(k,mods){return escape(k)||(key?key.call(this,k,mods):false);};
+   }
+   return tool;
+}
+// Keep the first point visible at any magnification between two clicks.
+function sqrDrawAnchor(view,g,p){
+   const r=view.viewportToImage(6,0).x-view.viewportToImage(0,0).x;
+   g.pen=new Pen(0xffffd451,0);
+   g.drawLine(p.x-r,p.y,p.x+r,p.y);g.drawLine(p.x,p.y-r,p.x,p.y+r);
+}
+
+// Retain full resolution for 1:1 inspection. Stretch only a private copy.
 function sqrMasterROIBitmap(group){
    let image=sqrReadImage(group.master,true);
    try{
       if(image.width!==group.width||image.height!==group.height)throw Error('The master dimensions differ from the registered group. Use an aligned preview or enter registered-image coordinates.');
-      let scale=Math.min(1,1600/Math.max(image.width,image.height));
-      if(scale<1)image.resample(scale);
       image.applyDisplayFunction(image.computeAutoStretch());image.truncate();return image.render();
    }finally{image.free();}
+}
+function sqrChooseObjectROI(group,roi){
+   let bitmap=null,dialog=null;
+   try{
+      bitmap=sqrMasterROIBitmap(group);
+      dialog=new SQRMasterROIDialog(group,bitmap,roi);
+      return dialog.execute()?dialog.roi:null;
+   }finally{if(dialog)dialog.view.reset();if(bitmap)bitmap.clear();}
 }
 class SQRMasterROIDialog extends Dialog {
    constructor(group,bitmap,roi){
       super();this.windowTitle='Draw object ROI — '+(group.filter||group.label);this.roi=roi?.slice()||null;
-      this.canvas=new Control(this);let canvas=this.canvas;canvas.setScaledMinSize(400,250);
-      let status=new Label(this),apply=sqrButton(this,'Use ROI',()=>this.ok()),cancel=sqrButton(this,'Cancel',()=>this.cancel());
-      cancel.escapeButton=true;
-      const layout=()=>{let scale=Math.min(canvas.width/group.width,canvas.height/group.height);
-         return {scale,x:(canvas.width-group.width*scale)/2,y:(canvas.height-group.height*scale)/2};};
-      const point=(x,y,clamp)=>{let l=layout(),field=group.roi;
-         let px=Math.round((x-l.x)/l.scale),py=Math.round((y-l.y)/l.scale);
-         if(!clamp&&(px<field[0]||py<field[1]||px>field[2]||py>field[3]))return null;
-         return [Math.max(field[0],Math.min(field[2],px)),Math.max(field[1],Math.min(field[3],py))];};
-      const showSelection=()=>{
-         apply.enabled=false;
-         if(!this.roi)status.text='Drag around the object inside the outlined usable field.';
-         else try{sqrRecommendationGeometry(group,{useROI:true,roi:this.roi});apply.enabled=true;
-            let [x,y,r,b]=this.roi;status.text='X '+x+'    Y '+y+'    Width '+(r-x)+'    Height '+(b-y)+' px';}
-         catch(e){status.text=e.message||String(e);}
-         canvas.update();
+      const view=this.view=new ImageView(this);view.setScaledMinSize(560,300);view.setImage(bitmap);
+      const field=group.roi;
+      const status=new Label(this),apply=sqrButton(this,'Use ROI',()=>this.ok()),cancel=sqrButton(this,'Cancel',()=>this.cancel());
+      status.wordWrapping=true;status.setFixedHeight(2*status.font.height+4);cancel.escapeButton=true;
+      const zoom=sqrButton(view.toolBar_Control,'Zoom to ROI',()=>{
+         const [x,y,r,b]=this.roi,margin=Math.max(4,Math.round(.1*Math.max(r-x,b-y)));
+         view.zoomToRect(Math.max(0,x-margin),Math.max(0,y-margin),Math.min(group.width,r+margin),Math.min(group.height,b+margin));
+      });
+      zoom.toolTip='Center the selected object with a small margin. Use Zoom to Fit to see the entire master.';
+      if(typeof view.zoomToRect==='function')view.appendTopControl(zoom);else zoom.hide();
+      // Region bounds are half-open. The right and bottom edges may reach
+      // the full width and height, unlike the center of a trail pixel.
+      const point=(p,clip)=>{
+         const x=Math.round(p.x),y=Math.round(p.y);
+         if(!clip&&(x<field[0]||y<field[1]||x>field[2]||y>field[3]))return null;
+         return {x:Math.max(field[0],Math.min(field[2],x)),y:Math.max(field[1],Math.min(field[3],y))};
       };
-      let anchor=null;
-      const drag=(x,y)=>{let [a,b]=anchor,[c,d]=point(x,y,true);
-         this.roi=[Math.min(a,c),Math.min(b,d),Math.max(a,c),Math.max(b,d)];showSelection();};
-      canvas.onMousePress=(x,y,button)=>{if(button===MouseButton.Left&&(anchor=point(x,y,false)))drag(x,y);};
-      canvas.onMouseMove=(x,y)=>{if(anchor)drag(x,y);};
-      canvas.onMouseRelease=(x,y,button)=>{if(button===MouseButton.Left&&anchor){drag(x,y);anchor=null;}};
-      canvas.onPaint=()=>{let g=new Graphics(canvas);try{
-         let l=layout(),box=r=>[l.x+r[0]*l.scale,l.y+r[1]*l.scale,l.x+r[2]*l.scale,l.y+r[3]*l.scale].map(Math.round);
-         g.fillRect(0,0,canvas.width,canvas.height,new Brush(0xff181818));
-         g.drawScaledBitmap(...box([0,0,group.width,group.height]),bitmap);
-         g.pen=new Pen(0xffaab2bd);g.drawRect(...box(group.roi));
-         if(this.roi){let rect=box(this.roi);g.pen=new Pen(0xff152127,3);g.drawRect(...rect);
-            g.pen=new Pen(0xffffd451);g.drawRect(...rect);}
-      }finally{g.end();}};
-      let buttons=new HorizontalSizer;buttons.spacing=8;buttons.add(status,100);buttons.add(apply);buttons.add(cancel);
-      this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(canvas,100);this.sizer.add(buttons);
-      this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(900),Math.round(this.availableScreenRect.width*.85)),Math.min(this.logicalPixelsToPhysical(650),Math.round(this.availableScreenRect.height*.8)));showSelection();
+      const box=(a,b)=>[Math.min(a.x,b.x),Math.min(a.y,b.y),Math.max(a.x,b.x),Math.max(a.y,b.y)];
+      const selection=()=>draw.start&&!draw.picking?box(draw.start,draw.end):this.roi;
+      const update=()=>{
+         const r=selection();
+         apply.enabled=false;
+         zoom.enabled=!draw.start&&!!r&&r[2]>r[0]&&r[3]>r[1];
+         if(draw.picking){status.text='Click the opposite corner or press Escape to cancel.';return;}
+         if(!r){status.text='Drag around the object inside the outlined usable field.';return;}
+         const size='X '+r[0]+'    Y '+r[1]+'    Width '+(r[2]-r[0])+'    Height '+(r[3]-r[1])+' px';
+         if(draw.start){status.text=size;return;}
+         try{sqrRecommendationGeometry(group,{useROI:true,roi:r});apply.enabled=true;status.text=size;}
+         catch(e){status.text=e.message||String(e);}
+      };
+      const draw=sqrDrawingTool(view,':/icons/selection.png','Draw object ROI',point,()=>{
+         if(!draw.start)view.setStatusMessage(draw.active?(view.customMode_Button?'Drag or click two corners. Hold Space to pan.':'Drag to draw the ROI.'):'Select the rectangle tool to draw.');
+         update();
+      },(a,b)=>{this.roi=box(a,b);update();});
+      view.onCustomPaint=g=>{
+         g.pen=new Pen(0xffaab2bd,0);g.drawRect(...field);
+         const r=selection();
+         if(r){
+            const unit=view.viewportToImage(1,0).x-view.viewportToImage(0,0).x;
+            g.pen=new Pen(0xff152127,3*unit);g.drawRect(...r);
+            g.pen=new Pen(0xffffd451,0);g.drawRect(...r);
+         }
+         if(draw.picking)sqrDrawAnchor(view,g,draw.start);
+      };
+      const buttons=new HorizontalSizer;buttons.spacing=8;buttons.add(status,100);buttons.add(apply);buttons.add(cancel);
+      this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(view,100);this.sizer.add(buttons);
+      this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(900),Math.round(this.availableScreenRect.width*.85)),Math.min(this.logicalPixelsToPhysical(650),Math.round(this.availableScreenRect.height*.8)));
+      draw.select(true);
    }
 }
 
@@ -6126,10 +6229,9 @@ class SQRRecommendationDialog extends Dialog {
       this.useROI=new CheckBox(this);this.useROI.text='Use object ROI';this.useROI.checked=config.useROI&&geometryMatches;
       this.preview=new ViewList(this);this.preview.getPreviews();this.preview.setScaledMinWidth(200);
       this.preview.toolTip='Optional: copy coordinates from a preview on an aligned image with the same dimensions. All ROI content contributes to aperture signal; avoid unrelated bright stars and leave clean sky outside.';
-      this.drawROI=sqrButton(this,'Draw on master…',()=>{let bitmap=null;
-         try{bitmap=sqrMasterROIBitmap(group);let dialog=new SQRMasterROIDialog(group,bitmap,this.options().roi);
-            if(dialog.execute())this.setObjectROI(dialog.roi);}
-         catch(e){this.status.text=e.message||String(e);}finally{if(bitmap)bitmap.clear();}});
+      this.drawROI=sqrButton(this,'Draw on master…',()=>{
+         try{const roi=sqrChooseObjectROI(group,this.options().roi);if(roi)this.setObjectROI(roi);}
+         catch(e){this.status.text=e.message||String(e);}});
       this.hasROIMaster=!!group.roi&&!!group.master&&File.exists(group.master);
       this.drawROI.toolTip=this.hasROIMaster?'Drag a rectangle on the group master to select the object for SNR measurement.':'Requires a matched master and a measured common usable field.';
       this.coords=['X','Y','Width','Height'].map((name,i)=>sqrNumber(this,name+':',i<2?roi[i]:roi[i]-roi[i-2],i<2?0:32,i%2?group.height:group.width,0));
@@ -7046,12 +7148,10 @@ class SQRTrailRepairDialog extends Dialog {
          finally{display.free();}}
       let original=render(false),after=null;view.setImage(original);
       let show=new CheckBox(this);show.text='Show masked pixels';show.checked=!!bands.length;
-      let draw=new CheckBox(this);draw.text='Draw manually';draw.checked=false;
-      draw.toolTip='Drag along the streak to draw a mask. Clear to pan and zoom with the mouse.';
       const search={};
       const guides=new CheckBox(this);guides.text='Ridgelet preview';guides.visible=sqrHasRidgelets();guides.enabled=false;
       guides.toolTip='After detection, show cyan lines where the image confirms a Ridgelet candidate. These guides do not change the mask.';
-      let start=null,end=null,viewport=view.scrollbox.viewport;
+      const viewport=view.scrollbox.viewport;
       guides.onCheck=()=>viewport.update();
       const redraw=()=>{if(show.checked&&!after)after=render(true);view.regenerate(show.checked?after:original);};
       let list=new ComboBox(this);list.setScaledFixedWidth(155);
@@ -7059,75 +7159,80 @@ class SQRTrailRepairDialog extends Dialog {
       let extent=new ComboBox(this);for(let t of ['Automatic extent','Edge to edge','Visible segment'])extent.addItem(t);
       extent.toolTip='Automatic extent follows thin trails to the image edges and keeps bright, thick trails within their detected span. Applies when you click Remove trails.';
       const remember=()=>history.push({bands:bands.slice(),selected,width:width.value,manualWidth});
+      const point=(p,clip)=>{
+         if(!clip&&(p.x<0||p.x>=source.width||p.y<0||p.y>=source.height))return null;
+         return {x:Math.max(0,Math.min(source.width-1,Math.floor(p.x))),y:Math.max(0,Math.min(source.height-1,Math.floor(p.y)))};
+      };
+      const canSave=()=>JSON.stringify(bands)!==JSON.stringify(saved)||(bands.length>0&&(!row.trailCopy||!File.exists(row.trailCopy)));
+      const instructions=()=>{
+         if(draw.picking)return 'Click the other endpoint or press Escape to cancel.';
+         if(draw.active)return view.customMode_Button?'Drag along the streak or click its two endpoints. Hold Space to pan.':'Drag along the streak to preview the repair.';
+         return bands.length?bands.length+' trail band(s). Inspect the black pixels, then save or undo.':'Click Remove trails or select the brush above the image to draw manually.';
+      };
       const sync=()=>{
          syncing=true;list.clear();bands.forEach((_,i)=>list.addItem('Trail '+(i+1)));
          if(bands.length){list.addItem('Remove Trail '+(selected+1));list.currentItem=selected;}
          list.enabled=show.enabled=!!bands.length;undo.enabled=!!history.length;
-         save.enabled=JSON.stringify(bands)!==JSON.stringify(saved)||(bands.length>0&&(!row.trailCopy||!File.exists(row.trailCopy)));
+         save.enabled=!draw.start&&canSave();
          save.text=!bands.length&&saved.length?'Remove saved repair':'Save repaired image';
-         status.text=draw.checked?'Drag along the streak and release to preview the repair.':
-            bands.length?bands.length+' trail band(s). Inspect the black pixels, then save or undo.':'Click Remove trails to preview automatic removal, or select Draw manually.';
+         status.text=instructions();
          syncing=false;
       };
       const changed=()=>{if(after)after.clear();after=null;show.checked=!!bands.length;redraw();sync();};
-      const point=(x,y,clamp)=>{let p=view.viewportToImage(x,y);
-         if(!clamp&&(p.x<0||p.x>=source.width||p.y<0||p.y>=source.height))return null;
-         return {x:Math.max(0,Math.min(source.width-1,Math.floor(p.x))),y:Math.max(0,Math.min(source.height-1,Math.floor(p.y)))};};
-      const press=viewport.onMousePress,move=viewport.onMouseMove,release=viewport.onMouseRelease;
-      viewport.onMousePress=function(x,y,b,state,mods){
-         if(draw.checked&&b===MouseButton.Left&&!mods){start=end=point(x,y,false);this.update();}
-         else press.call(this,x,y,b,state,mods);};
-      viewport.onMouseMove=function(x,y,state,mods){
-         if(start){end=point(x,y,true);this.update();}else move.call(this,x,y,state,mods);};
-      viewport.onMouseRelease=function(x,y,b,state,mods){
-         if(start&&b===MouseButton.Left){
-            let a=start,z=point(x,y,true);start=end=null;
-            if(a.x!==z.x||a.y!==z.y){remember();let band={start:a,end:z,width:autoWidth.checked?manualWidth:width.value},estimated=sizeBand(band);
-               bands.push(band);selected=bands.length-1;selectWidth();changed();
-               if(autoWidth.checked&&!estimated)status.text='Width could not be measured here. Using '+band.width+' px.';}
-            this.update();
-         }else release.call(this,x,y,b,state,mods);};
+      const draw=sqrDrawingTool(view,':/icons/brush.png','Draw manually',point,()=>{
+         if(draw.start&&!draw.picking){save.enabled=false;return;}
+         save.enabled=!draw.start&&canSave();status.text=instructions();
+      },(start,end)=>{
+         remember();
+         let band={start,end,width:autoWidth.checked?manualWidth:width.value},estimated=sizeBand(band);
+         bands.push(band);selected=bands.length-1;selectWidth();changed();
+         if(autoWidth.checked&&!estimated)status.text='Width could not be measured here. Using '+band.width+' px.';
+      });
       view.onCustomPaint=g=>{
          if(guides.checked&&search.guides){
             g.pen=new Pen(0xff29f4ff,0);
             for(const line of search.guides)g.drawLine(line.start.x,line.start.y,line.end.x,line.end.y);
          }
-         if(!start||!end)return;
-         g.pen=new Pen(0x907edee2,width.value);g.drawLine(start.x,start.y,end.x,end.y);
-         g.pen=new Pen(0xffffdc64,1);g.drawLine(start.x,start.y,end.x,end.y);};
-      draw.onCheck=()=>{start=end=null;viewport.update();sync();};
+         const {start,end}=draw;
+         if(!start)return;
+         if(draw.picking){sqrDrawAnchor(view,g,start);return;}
+         g.pen=new Pen(0x907edee2,autoWidth.checked?manualWidth:width.value);g.drawLine(start.x,start.y,end.x,end.y);
+         g.pen=new Pen(0xffffdc64,0);g.drawLine(start.x,start.y,end.x,end.y);
+      };
       const selectWidth=()=>{if(selected>=0){syncing=true;width.setValue(bands[selected].width);syncing=false;}};
       list.onItemSelected=i=>{if(syncing||i<0||!bands.length)return;
+         draw.cancel();
          if(i===bands.length){remember();bands.splice(selected,1);
             selected=Math.min(selected,bands.length-1);selectWidth();changed();return;}
-         selected=i;draw.checked=false;selectWidth();sync();};
+         selected=i;draw.select(false);selectWidth();sync();};
       width.onValueUpdated=v=>{if(syncing)return;
-         if(!draw.checked&&selected>=0&&bands[selected].width!==v){remember();bands[selected]={...bands[selected],width:v};changed();}
+         if(!draw.active&&!draw.start&&selected>=0&&bands[selected].width!==v){remember();bands[selected]={...bands[selected],width:v};changed();}
          manualWidth=v;};
-      let undo=sqrButton(this,'Undo',()=>{if(!history.length)return;start=end=null;
+      let undo=sqrButton(this,'Undo',()=>{if(!history.length)return;draw.cancel();
          let state=history.pop();bands=state.bands;selected=state.selected;manualWidth=state.manualWidth;
          syncing=true;width.setValue(selected>=0?bands[selected].width:state.width);syncing=false;changed();});
       undo.toolTip='Undo the last automatic removal, manual stroke, width change, or deletion.';
       let detect=sqrButton(this,'Remove trails',()=>{
-         start=end=null;let fallback=autoWidth.checked?manualWidth:width.value;
+         draw.cancel();let fallback=autoWidth.checked?manualWidth:width.value;
          let found=sqrDetectTrailBands(source,fallback,['auto','full','segment'][extent.currentItem]||'auto',search);
          guides.enabled=search.guides.length>0;
          if(!guides.enabled)guides.checked=false;
          viewport.update();
          if(found.length){let measured=0;for(let band of found)if(sizeBand(band))++measured;
-            remember();bands=found;selected=0;draw.checked=false;selectWidth();changed();
+            remember();bands=found;selected=0;draw.select(false);selectWidth();changed();
             if(autoWidth.checked&&measured<found.length)status.text+=' Used '+fallback+' px for '+(found.length-measured)+' unmeasured band(s).';}
-         else{draw.checked=true;sync();status.text='No clear trail found. Drag along the streak to add a band.';}
+         else{draw.select(true);sync();status.text='No clear trail found. '+instructions();}
          if(search.ridgeError)status.text+=' Ridgelet search unavailable. Used standard detection only.';
       });
       detect.toolTip='Detect trails and preview their masks. Save to keep your changes.';
       show.onCheck=redraw;
       let save=sqrButton(this,'Save repaired image',()=>{this.bands=bands;this.preferredWidth=manualWidth;this.ok();});
       let cancel=sqrButton(this,'Cancel',()=>this.cancel());cancel.escapeButton=true;
-      let trace=new HorizontalSizer;trace.spacing=8;for(let c of [width,autoWidth,extent,detect,draw])trace.add(c);trace.addStretch();
+      let trace=new HorizontalSizer;trace.spacing=8;for(let c of [width,autoWidth,extent,detect])trace.add(c);trace.addStretch();
       let buttons=new HorizontalSizer;buttons.spacing=6;for(let c of [list,undo,show,guides])buttons.add(c);buttons.addStretch();for(let c of [save,cancel])buttons.add(c);
       this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(status);this.sizer.add(view,100);this.sizer.add(trace);this.sizer.add(buttons);
       this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(950),this.availableScreenRect.width*.85),Math.min(this.logicalPixelsToPhysical(680),this.availableScreenRect.height*.85));
+      this.onReturn=()=>{view.reset();original.clear();if(after)after.clear();};
       this.onShow=()=>view.zoomToFit();show.checked=!!bands.length;if(show.checked)redraw();sync();
    }
 }
@@ -7870,14 +7975,11 @@ class SQRMasterBlinkPage extends Control {
       if(!this.pair||this.ownerDialog.running)return;
       const resume=this.playing;
       this.setPlaying(false);
-      let bitmap=null;
       try{
-         const group=this.objectField();
-         bitmap=sqrMasterROIBitmap(group);
-         const dialog=new SQRMasterROIDialog(group,bitmap,this.objectROI);
-         if(dialog.execute())this.setObjectROI(dialog.roi);
+         const roi=sqrChooseObjectROI(this.objectField(),this.objectROI);
+         if(roi)this.setObjectROI(roi);
       }catch(e){this.ownerDialog.error(e);}
-      finally{if(bitmap)bitmap.clear();this.setPlaying(resume);}
+      finally{if(resume)this.setPlaying(true);}
    }
    setObjectROI(roi){
       if(!this.pair)return;
