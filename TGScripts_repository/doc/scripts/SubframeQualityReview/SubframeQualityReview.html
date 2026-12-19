@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.0.3." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.0.4." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.0.3. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.0.4. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -163,7 +163,7 @@
 <p>Select a retained registered light with at least one detection in the Trails column to enable the brush. Click the brush, then click <em>Remove trails</em>. With <em>Auto width</em> enabled, each band gets its own mask width based on the visible streak and the surrounding sky. Select a trail to inspect or adjust its width in pixels. Clear <em>Auto width</em> to use a fixed width for new bands. If the streak is too faint to measure, the editor uses the manual width and reports this in the window.</p>
 <p>On PixInsight build 1725 or later, <em>Remove trails</em> also looks for faint, straight streaks with the Ridgelet transform. When it confirms a candidate, turn on <em>Ridgelet preview</em> to see its centerline in cyan. Clear <em>Show masked pixels</em> to check the guides against the original light. The guides are for inspection only. They show the last search, even if you edit a band. The search runs only in the editor and leaves the Trails count, score and ranks unchanged. Earlier supported builds use standard detection.</p>
 <p>The black bands preview the pixels that will be set to zero in every channel. Toggle <em>Show masked pixels</em> to compare with the registered image.</p>
-<p>With <em>Automatic extent</em>, thin tracks follow the fitted line to both image edges, even across gaps. Bright, broad tracks use the detected segment, which allows aircraft trails to end inside the frame. Use <em>Edge to edge</em> to extend every track. Use <em>Visible segment</em> to mask separate stretches of a trail, even when one is much fainter than the other. The sky in substantial gaps remains unmasked. A brief dip in brightness can still count as part of the same stretch. After changing the extent, click <em>Remove trails</em> again and inspect the mask. The selected width controls how many pixels are excluded across each line.</p>
+<p>With <em>Automatic extent</em>, thin tracks follow the fitted line to both image edges, even across gaps. Bright, broad tracks use the detected segment, which allows aircraft trails to end inside the frame. Use <em>Edge to edge</em> to extend every track. Use <em>Visible segment</em> to follow a fading trail through its confirmed faint ends. Separate stretches are masked individually, leaving the sky in substantial gaps unmasked. A brief dip in brightness can still count as part of the same stretch. After changing the extent, click <em>Remove trails</em> again and inspect the mask. The selected width controls how many pixels are excluded across each line.</p>
 <p><em>Undo</em> reverses the last edit, including a whole automatic removal. To drop one band, select it in the trail list, then choose its <em>Remove Trail</em> entry in the same list. Cancel discards the session's edits.</p>
 <p>To trace a missed streak, select the <em>Draw manually</em> brush above the image and drag along the trail. Auto width also estimates the width of a hand-drawn band. On PixInsight build 1725 or later, you can click the two endpoints separately. Between clicks, use the mouse wheel to zoom or hold Space and drag to pan. Press Escape in the image to cancel an unfinished band.</p>
 <p>Click <em>Save repaired image</em> to write a separate linear XISF with the excluded pixels set to zero. The saved path appears in Messages, and Blink opens in <em>Trail mask / original</em> mode. Choose <em>Absolute difference</em> or <em>Negative difference</em> to see which signal the mask removes. Each confirmed copy and its repair record live under <span class="pidoc_code">SQR-trail-masks</span> in the WBPP output folder. The registered source and its measurements are preserved. Reopen the brush to revise a saved repair. After you export a raw copy or overwrite the original, use <em>Undo moved originals</em> before changing or removing that repair. The repair stays locked even if a rescan finds multiple possible originals and the rejected originals folder is empty. Select the folder holding the move journal to undo the export. Delete all bands and confirm <em>Remove saved repair</em> to restore use of the original.</p>
@@ -1458,7 +1458,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-19 22:12:41 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-19 22:32:37 UTC</p>
 </div>
 <br/>
 <br/>

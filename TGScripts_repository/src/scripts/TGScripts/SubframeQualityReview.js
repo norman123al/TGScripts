@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.0.3 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.0.4 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.0.3';
+const SQR_VERSION='1.0.4';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2560,6 +2560,28 @@ function sqrFaintTrailRuns(field,candidate,side,minLength){
    finish();
    return runs;
 }
+// Extend only across one confirmed faint run. Keep each preferred trace as
+// an exact section of the mask, with its endpoints as knots at the joins.
+// A separate run beyond a gap is never included just because it is collinear.
+function sqrExtendVisibleTrail(band,axis,matches){
+   const trace=matches[0],parts=[],points=[];
+   const lo=b=>Math.min(b.start[axis],b.end[axis]),hi=b=>Math.max(b.start[axis],b.end[axis]);
+   for(const b of matches){
+      // Two nearby parallel traces can both match a faint line. Never
+      // interleave their paths. Join only successive sections along it.
+      if(parts.some(p=>lo(b)<=hi(p)&&lo(p)<=hi(b)))continue;
+      parts.push(b);
+      points.push(b.start,...(b.via||[]),b.end);
+   }
+   points.sort((p,q)=>p[axis]-q[axis]);
+   if(band.start[axis]<points[0][axis])points.unshift(band.start);
+   if(band.end[axis]>points[points.length-1][axis])points.push(band.end);
+   if(points.length>2){
+      trace.start=points[0];trace.end=points[points.length-1];
+      trace.via=points.slice(1,-1);
+   }
+   return parts.slice(1);
+}
 function sqrDetectTrailBands(source,width,extent='auto',search={}){
    search.guides=[];
    if(Math.min(source.width,source.height)<3*Math.ceil(Math.max(source.width,source.height)/1024))return [];
@@ -2601,7 +2623,7 @@ function sqrDetectTrailBands(source,width,extent='auto',search={}){
    runs.sort((a,b)=>priority(a)-priority(b)||b.score-a.score);
    for(let run of runs){
       let band=sqrRefineTrail(source,run,field,width,side,extent);
-      const match=seeds.find(b=>{
+      const sameTrack=b=>{
          let dx=b.end.x-b.start.x,dy=b.end.y-b.start.y,length=Math.hypot(dx,dy);
          let near=p=>Math.abs((p.x-b.start.x)*dy-(p.y-b.start.y)*dx)/length<=Math.max(3,(b.broadBright?4:2)*field.bin);
          let along=p=>((p.x-b.start.x)*dx+(p.y-b.start.y)*dy)/length;
@@ -2617,16 +2639,28 @@ function sqrDetectTrailBands(source,width,extent='auto',search={}){
             return {x:start.x+t*(end.x-start.x),y:start.y+t*(end.y-start.y)};
          };
          return overlaps(at(run.first),at(run.last));
-      });
+      };
+      const segments=extent==='segment'&&run.faint?seeds.filter(sameTrack):null;
+      const match=segments?segments[0]:seeds.find(sameTrack);
+      if(segments&&match&&bands.includes(match)){
+         // An aircraft seed resolved into several tracks is not itself a mask.
+         const merged=sqrExtendVisibleTrail(band,run.horizontal?'x':'y',segments.filter(b=>bands.includes(b)));
+         if(merged.length){
+            seeds=seeds.filter(b=>!merged.includes(b));
+            bands=bands.filter(b=>!merged.includes(b));
+            search.guides=search.guides.filter(b=>!merged.includes(b));
+         }
+      }
       if(run.ridgelet&&!search.guides.includes(match||band))search.guides.push(match||band);
       if(match)continue;
       seeds.push(band);
       let traced=band.broadBright?sqrTraceAircraft(source,band,field.bin,extent):[];
       if(traced.length)bands.push(...traced);
-      else bands.push({start:band.start,end:band.end,width});
+      else bands.push(band);
       if(bands.length>=16)break;
    }
-   return bands.slice(0,16);
+   // The preview and mask use the same path. Keep detector flags out of saved bands.
+   return bands.slice(0,16).map(({broadBright,...band})=>band);
 }
 function sqrRetainedRegistered(row){return !!row?.registered?.path&&!row.isMaster&&!row.moved&&!row.reject;}
 // Measure one native row or column across the traced center. Projection onto
@@ -7283,7 +7317,12 @@ class SQRTrailRepairDialog extends Dialog {
       view.onCustomPaint=g=>{
          if(guides.checked&&search.guides){
             g.pen=new Pen(0xff29f4ff,0);
-            for(const line of search.guides)g.drawLine(line.start.x,line.start.y,line.end.x,line.end.y);
+            for(const line of search.guides){
+               let from=line.start;
+               for(const to of [...(line.via||[]),line.end]){
+                  g.drawLine(from.x,from.y,to.x,to.y);from=to;
+               }
+            }
          }
          const {start,end}=draw;
          if(!start)return;
