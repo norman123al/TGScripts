@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.90.2 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.90.3 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.90.2';
+const SQR_VERSION='0.90.3';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -6983,7 +6983,7 @@ function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null,gradients=null){
    try{
       if(b&&(a.width!==b.width||a.height!==b.height||a.numberOfNominalChannels!==b.numberOfNominalChannels))
          throw new Error('Reference and registered frame must have identical dimensions and channels.');
-      const difference=b&&o.blinkView&&o.blinkView!=='normal'?o.blinkView:null;
+      const difference=b&&!o.rawGrid&&o.blinkView&&o.blinkView!=='normal'?o.blinkView:null;
       sqrAssignPreview(da,a,rect);if(b)sqrAssignPreview(db,b,rect);
       if(o.removeGradient){
          sqrFlattenPreview(da,a,rect,gradients?gradients[0]:sqrBlinkGradient(a));
@@ -7570,6 +7570,7 @@ class SQRComparisonBlink {
          page.ownerDialog.syncOptions();
       };
       this.difference=sqrBlinkViewSelector(page,change);
+      if(!masters)this.difference.toolTip+=' Use Prepare recovery to align the original before comparing pixels.';
       this.restore(o);
       this.mode.onItemSelected=()=>{if(this.mode.currentItem>=2)this.rotation.currentItem=0;change();};
       this.rotation.onItemSelected=()=>{if(this.rotating&&this.sequence)this.mode.currentItem=masters?0:1;change();};
@@ -7581,6 +7582,9 @@ class SQRComparisonBlink {
    get imageOnly(){return this.rotation.currentItem===1;}
    get rotating(){return this.rotation.currentItem>0;}
    get wantsReference(){return !this.imageOnly&&!this.sequence;}
+   // Resizing a raw preview allows normal blinking, but only the registered
+   // copy produced by Prepare recovery shares the reference's star positions.
+   get aligned(){return this.masters||!!this.page.entry?.unmasked;}
    normalize(){
       if(this.mosaic||this.sequence)this.rotation.currentItem=0;
       if(this.rotating&&this.region.currentItem>=SQR_REGIONS.length)this.region.currentItem=0;
@@ -7596,7 +7600,7 @@ class SQRComparisonBlink {
       this.size.enabled=!!on&&this.mosaic;
       this.align.enabled=!!on&&!this.imageOnly;
       this.stretch.enabled=!!on;
-      this.difference.setPaired(on&&this.wantsReference&&this.pairs?.[0]?.length===2);
+      this.difference.setPaired(on&&this.aligned&&this.wantsReference&&this.pairs?.[0]?.length===2);
    }
    restore(o){
       const s=(this.masters?o.masterPlayback:o.recoveryPlayback)||{};
@@ -7634,10 +7638,10 @@ class SQRComparisonBlink {
    }
    // A cycle owns just one source pair's bitmaps. Advancing a region never
    // reopens an image, fits another gradient or measures object SNR.
-   render(path,reference,group,o,raw){
+   render(path,reference,group,o){
       const p=this.page,rects=this.geometry(group,o),ref=this.wantsReference?reference:'';
-      const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,blinkView:ref?this.difference.choice:'normal',
-         removeGradient:p.removeGradient.checked,rawGrid:raw?[group.width,group.height]:null};
+      const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,blinkView:ref&&this.aligned?this.difference.choice:'normal',
+         removeGradient:p.removeGradient.checked,rawGrid:this.aligned?null:[group.width,group.height]};
       const mode=JSON.stringify([rects,options,this.mode.currentItem,this.rotation.currentItem,group.master]);
       const key=JSON.stringify([mode,path,sqrFingerprint(path),ref,ref?sqrFingerprint(ref):'']);
       if(this.key!==key){
@@ -7785,7 +7789,7 @@ class SQRRecoveryPage extends Control {
       this.contexts.clear();this.context=null;this.entry=null;this.paths=[];this.list.clear();
    }
    clearFrames(keepReference=false){
-      this.blink.clear(keepReference);this.frames=[];
+      this.blink.clear(keepReference);this.frames=[];this.blink.difference.setPaired(false);
    }
    refresh(show=false){
       const d=this.ownerDialog,g=d.group(),o=d.options();
@@ -7859,7 +7863,7 @@ class SQRRecoveryPage extends Control {
       try{
          if(!path){this.playing(false);this.play.enabled=this.step.enabled=false;this.view.reset();this.clearFrames();this.caption.text='No matching pre-WBPP originals for this group.';return;}
          const src=entry?.unmasked||path;
-         this.frames=this.blink.render(src,ref,g,d.options(),!entry);
+         this.frames=this.blink.render(src,ref,g,d.options());
          this.blink.controls(this.paths.length);
          this.showFrame(keepSide&&this.frames[this.side]?this.side:0);
          if(!this.play.enabled)this.playing(false);else if(this.active)this.clock.start();
@@ -7871,7 +7875,7 @@ class SQRRecoveryPage extends Control {
       this.side=side;
       this.blink.show(b);
       let file=this.paths[this.list.currentItem],title=side?this.referenceLabel:!e?'Raw original':e.approved?'Recovered':'Aligned original';
-      let note='Raw preview matches the WBPP image size. Prepare recovery for star alignment and mask inspection.';
+      let note='Raw preview. Use Prepare recovery to align the stars and enable difference views and mask inspection.';
       if(e){
          const mask=e.borderMask;
          note=mask.detected||mask.reason?'Red mask '+mask.percent.toFixed(2)+'% · yellow protected center. ':
@@ -8137,7 +8141,7 @@ class SQRMasterBlinkPage extends Control {
          this.reference=this.blink.best&&this.blink.wantsReference?
             sqrRecoveryReference(group,this.ownerDialog.session.wbppLog):{path:ref,label:'Original WBPP master'};
          const previous=this.pair;
-         this.pair=this.blink.render(v.path,this.reference?.path,group,this.ownerDialog.options(),false);
+         this.pair=this.blink.render(v.path,this.reference?.path,group,this.ownerDialog.options());
          this.view.setStatusMessage('');
          this.loadedKey=this.blink.key;this.refPath=ref;this.reviewedPath=v.path;
          this.imageW=v.width;this.imageH=v.height;

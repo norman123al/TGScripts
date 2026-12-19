@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.90.2." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.90.3." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.90.2. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.90.3. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -135,8 +135,8 @@
 <p>After importing WBPP, choose the <em>Rejected originals</em> folder and a filter group. Before measuring, open the <em>Rejected originals</em> tab. Use the blue arrows to browse matching raw lights set aside before WBPP, or choose a file from the <em>Rejected original</em> list at the right end of the coordinate row below the preview. Hover over the list to see the full file path.</p>
 <p>The script checks file paths and compares exposure start times in UTC. It reads separate FITS DATE-OBS and TIME-OBS values as well as XISF observation times. If either light lacks a start time, the script blocks a possible duplicate when the UTC date and base filename match, even across FITS and XISF files. Lights with different known start times or dates can reuse a filename.</p>
 <p>You can blink a light before or after preparing it. The default <em>Best scoring subframe</em> compares it with a retained light. Choose <em>WBPP master</em> to compare it with the integration. Play alternates the two images. Step pauses playback and switches once. The arrows change the selected original. Choose <em>Rotate rejected originals</em> to cycle through the list in order.</p>
-<p>The raw preview matches the WBPP image dimensions, even if the camera used a different binning. Zoom and pan stay fixed as the images alternate. Stars may still shift or rotate. Use <em>Prepare recovery</em> for precise registration. The preview leaves the sensor data untouched.</p>
-<p>Use the region selector to inspect the center or a corner, or choose <em>Full image</em> to check the entire border. Both corner mosaic modes show all four corners together. <em>Rotate regions</em> cycles through the selected light alone or shows it with the reference in each region. The red overlay follows the selected region and appears only on the prepared light. Use a difference view to look for obstructions. Before preparation, stars can appear doubled because the raw preview is resized to match the reference. Prepare the light for an aligned comparison.</p>
+<p>The raw preview matches the WBPP image dimensions, even if the camera used a different binning. Zoom and pan stay fixed as the images alternate. Stars may still shift or rotate, so raw lights use <em>Normal view</em>. Click <em>Prepare recovery</em> to align a temporary copy and enable difference views with the WBPP master or the best retained subframe. The preview leaves the sensor data untouched.</p>
+<p>Use the region selector to inspect the center or a corner, or choose <em>Full image</em> to check the entire border. Both corner mosaic modes show all four corners together. <em>Rotate regions</em> cycles through the selected light alone or shows it with the reference in each region. The red overlay follows the selected region and appears only on the prepared light. Use a difference view to look for obstructions after alignment. Browsing to a raw light or undoing preparation switches to <em>Normal view</em>. Your chosen difference view returns with the next aligned pair.</p>
 <p>Use <em>Remove linear gradient</em> to reduce uneven background illumination in both previews. The script fits each full image separately before brightness alignment and display stretch. The recovery mask, measured values and integration inputs stay unchanged.</p>
 <p>Blink uses the highest-ranked retained light in the selected group for the active Score mode. Changing the table sort or filter does not change the reference. If no retained light has a rank in that mode, Blink uses the highest available Score. Before scores are available, the script uses the highest WBPP integration weight or, if weights are missing, the largest PSF count. If neither is available, the first retained light is labeled <em>Unranked subframe</em>. The caption identifies the reference. This preview choice does not affect scores or recovery.</p>
 <p>Click <em>Prepare recovery</em> on a promising light. The script calibrates and aligns a copy, compares it with the WBPP master, and checks for border obstructions. Red marks the exclusion, including padding and missing border coverage. Toggle <em>Show mask</em> to inspect the boundary. Blinking now uses the calibrated, aligned copy.</p>
@@ -834,7 +834,7 @@
 <p>Region rotation and subframe rotation are alternatives. Enabling region rotation while Rotate subframes is selected changes Blink mode to Best scoring subframe. Choosing Rotate subframes switches region rotation off. Region rotation is off by default, and its choice is saved in process instances.</p>
 <p>Interval (s) sets how long each displayed view remains visible, for reference blinking, subframe rotation, and region rotation. Choose 0.10 to 10 seconds; smaller values give faster playback. The default is 0.75 seconds. Regional blinking displays the image for one interval and the reference for another before advancing. You can change the interval while playing without losing your zoom or pan position. In subframe rotation mode, loading the next image adds time depending on image size and storage speed. The interval is saved with New Instance settings.</p>
 <p>On all three Blink tabs, a divider separates the zoom and pan buttons from Display STF, Align preview brightness and Remove linear gradient. Enable Remove linear gradient to compare frames with different sky gradients, for example across a meridian flip. It estimates the background slope across each full image, separately for each color channel, and removes it before brightness alignment and STF. Center views, corners and mosaics share the same full-frame correction. The background level at the image center is preserved.</p>
-<p>Use the selector above the preview to compare the selected image with its reference on any of the three Blink tabs. The script removes the gradient and aligns brightness first if you enable those options. It then subtracts the reference from the selected image, channel by channel.</p>
+<p>Use the selector above the preview to compare two aligned images on any of the three Blink tabs. On <em>Rejected originals</em>, prepare the light first. The script removes the gradient and aligns brightness first if you enable those options. It then subtracts the reference from the selected image, channel by channel.</p>
 
 <ul class="pidoc_list">
 <li><em>Normal view</em> shows the selected image as usual. This is the default.</li>
@@ -1458,7 +1458,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-19 18:55:53 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-19 21:26:48 UTC</p>
 </div>
 <br/>
 <br/>
