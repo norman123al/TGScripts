@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.90.1.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.90.2.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -636,6 +636,10 @@ For example, class 6 uses approximately 18.94–19.50 mag/arcsec² for Medium. C
 Hover a subframe bar to see its estimated brightness and category. The integrated master is a comparison image and receives no brightness estimate. The SQM line and Bortle shading do not change Score, REVIEW or rejection decisions.
 
 Use linear, calibrated WBPP registered frames. Luminance, green and V filters support direct calibration; RGB uses the green channel. Separate red and blue groups use green as described above. A shared calibration within each group requires matching exposure, camera, gain, binning, filter, pedestal and image dimensions. The green-to-colour transfer requires the same camera, gain, binning, image dimensions and target metadata. Other filters remain uncalibrated. Without SQM, the direct reference also needs sky-coordinate information and a local Gaia DR3/SP, DR3 or EDR3 catalog configured in PixInsight. Unreliable coordinates are rebuilt on a temporary image if necessary; source files stay unchanged.
+
+For Gaia star positions, the registered frame supplies the observation time and observing site. Missing details can come from its verified original. Only the site can be shared across the WBPP run. If no header provides a site, Gaia uses the site selected for this run or your default site, unless you chose \e{Use headers only}. Without a site, positions are geocentric. If the exposure has no usable timestamp, the plot flags the approximate calibration. Gaia then uses star positions at J2000.0.
+
+Open the Sky brightness information window to see the sources used. If changing the site makes the calibration unavailable, click \e{Calibrate sky} again. Your original and registered files stay unchanged.
 
 Gaia calibration uses the measured brightness of isolated stars that match the local catalog. It needs at least 20 reliable colour matches after outlier rejection and a scatter of at most 0.35 mag. If the reference frame fails these checks, the plot reports the reason and leaves the shading unavailable.
 

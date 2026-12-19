@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.90.1 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.90.2 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.90.1';
+const SQR_VERSION='0.90.2';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -270,7 +270,7 @@ function sqrCurrentSkyCalibration(session,group){
    let c=sqrSkyCalibration({...group,skyCalibration:stored||group.skyCalibration});if(!c)return null;
    if((c.method==='sqm')!==!!sqm)return null;
    let row=sqrSkyReference(session,group);if(!row||row.registered.path!==c.path)return null;
-   if(!sqm)return c;
+   if(!sqm)return JSON.stringify(c.gaiaObservation)===JSON.stringify(sqrGaiaObservation(session,row))?c:null;
    let time=sqrSQMTime(o,session).time,bg=sqrSkyBackground(row,!!o.measureCorners);
    if(time===null||c.sqmReading!==sqm||c.measurementTime!==time||!(bg>c.pedestal))return null;
    return {...c,anchorBackground:bg,backgroundBasis:o.measureCorners?'preview minimum':'whole image'};
@@ -295,16 +295,19 @@ function sqrBortleModel(options,group=null,session=null,calibration=undefined){
 function sqrBortleGrade(value,m){return m.goodValue!==null&&value<m.goodValue?'Good':m.mediumValue!==null&&value>m.mediumValue?'Bad':'Medium';}
 function sqrSkyPlotDetails(m){
    if(!m?.valid)return m?.reason||'Sky calibration unavailable.';let c=m.calibration;
+   const obs=c.gaiaObservation;
+   const details=obs?'\nGaia time: '+(obs.time?obs.time.source:'unknown, approximate star positions at J2000.0')+
+      '\nObserving site: '+(obs.siteSource||'unavailable, geocentric positions'):'';
    if(c.transfer){let t=c.transfer;return c.channel+' relative estimate from green\nGreen calibration reference: '+sqrFileName(t.sourcePath)+
       '\nGreen transfer frame: '+sqrFileName(t.greenPath)+'\n'+c.channel+' transfer frame: '+sqrFileName(c.path)+
       '\nExposure midpoints (UTC): '+new Date(t.greenTime).toISOString()+' / '+new Date(t.colourTime).toISOString()+
       '\nPair time gap: '+(t.gap/60000).toFixed(1)+' min\nBackground basis: '+c.backgroundBasis+
       '\nMeasured backgrounds (green / '+c.channel.toLowerCase()+'): '+sqrFmt(t.greenBackground,6)+' / '+sqrFmt(t.colourBackground,6)+
-      '\nRelative response: '+sqrFmt(t.factor,6)+(c.method==='sqm'?'\nSQM reading: '+c.sqmReading.toFixed(2)+' mag/arcsec² at '+new Date(c.measurementTime).toISOString()+' (UTC)':'\nGreen calibration: '+c.stars+' local Gaia stars; scatter '+c.scatter.toFixed(3)+' mag')+
+      '\nRelative response: '+sqrFmt(t.factor,6)+(c.method==='sqm'?'\nSQM reading: '+c.sqmReading.toFixed(2)+' mag/arcsec² at '+new Date(c.measurementTime).toISOString()+' (UTC)':'\nGreen calibration: '+c.stars+' local Gaia stars; scatter '+c.scatter.toFixed(3)+' mag'+details)+
       '\nAssumes similar sky brightness between the paired exposures and a stable filter response across the group. Larger time gaps, changing sky colour or transparency make this estimate less reliable. This is not independent red/blue sky photometry.';}
    return 'Reference: '+sqrFileName(c.path)+'\n'+(c.method==='sqm'?
       'Reading: '+new Date(c.measurementTime).toISOString()+' (UTC)\nExposure midpoint: '+new Date(c.referenceMidpoint).toISOString()+' (UTC)\nTime difference: '+(Math.abs(c.referenceMidpoint-c.measurementTime)/60000).toFixed(1)+' min\nBackground: '+sqrFmt(c.anchorBackground,6)+' image units ('+c.backgroundBasis+')':
-      c.stars+' local Gaia stars\nCalibration scatter: '+c.scatter.toFixed(3)+' mag\nChannel: '+c.channel+(c.astrometryRebuilt?'\nSky coordinates rebuilt':''));
+      c.stars+' local Gaia stars\nCalibration scatter: '+c.scatter.toFixed(3)+' mag\nChannel: '+c.channel+(c.astrometryRebuilt?'\nSky coordinates rebuilt':'')+details);
 }
 const SQR_GRADE_COLORS={Good:'#63b66a',Medium:'#f2cd40',Bad:'#e56b70'};
 const SQR_GRADE_TEXT={Good:'#a6e3a1',Medium:'#f9e2af',Bad:'#f38ba8'};
@@ -429,14 +432,72 @@ function sqrPlotInformation(data){
 }
 function sqrSkyMeasurementImage(window){let source=window.mainView.image;if(source.numberOfNominalChannels<3)return source;
    let green=new Image;green.assign(source,new Rect(0,0,source.width,source.height),1,1);return green;}
+// Gaia and ImageSolver need the epoch of this particular exposure. The
+// scanner has already read its XISF properties and FITS keywords. Normalize
+// split dates, UTC offsets and aliases here too, before a date-only DATE-OBS
+// can be interpreted as midnight by the astrometry library.
+function sqrGaiaObservation(session,row){
+   const exposure=sqrExposure(row),duration=exposure===null?null:exposure/86400;
+   let time=null,site=null,siteSource='';
+   for(const [frame,source] of [[row.registered,'registered frame'],[row.original,'verified original']]){
+      if(!frame)continue;
+      if(time&&site)break;
+      const obs=sqrObservationMetadata(frame),k=frame.keywords||{};
+      if(!time){
+         const stamp=name=>sqrUnquote(obs.keywords.find(entry=>entry[0]===name)?.[1]);
+         const start=sqrObservationTimestamp(frame.properties?.['Observation:Time:Start'])||
+            sqrObservationTimestamp(k['DATE-BEG'],k['TIME-BEG'])||stamp('DATE-OBS')||
+            sqrObservationTimestamp(frame.date,k['TIME-OBS']||k.TIMEOBS);
+         const end=stamp('DATE-END');
+         let a=start?Math.calendarTimeToJD(start):null,b=end?Math.calendarTimeToJD(end):null;
+         if(a!==null&&b!==null&&b<=a)b=null;
+         if(a!==null&&b===null&&duration!==null)b=a+duration;
+         if(a===null&&b!==null&&duration!==null)a=b-duration;
+         if(a!==null)time={startTime:a,endTime:b,observationTime:b===null?a:a+(b-a)/2,source};
+      }
+      if(!site){
+         site=sqrRecordedLocation(obs)?.site;
+         if(site)siteSource=source;
+      }
+   }
+   if(!site){
+      site=sqrRunSite(session)?.site;
+      if(site)siteSource='WBPP run headers';
+      else{
+         site=sqrFallbackSite(session.options);
+         if(site)siteSource=sqrValidSite(session.options.observingSite)?'selected site':'default site';
+      }
+   }
+   return {time,site:site?{latitude:site.latitude,longitude:site.longitude}:null,siteSource};
+}
+// Work exclusively on the photometry engine's in-memory astrometric metadata.
+// Never write Parameters, image headers or the user's ImageSolver settings.
+function sqrApplyGaiaObservation(metadata,observation){
+   if(!metadata||!observation)return;
+   const {time,site}=observation;
+   if(time){
+      metadata.startTime=time.startTime;metadata.endTime=time.endTime;
+      metadata.observationTime=time.observationTime;
+   }else{
+      // Match ImageSolver's no-date policy for direct XPSD queries too.
+      // Set only the catalogue epoch, never a fictitious acquisition time.
+      metadata.startTime=metadata.endTime=null;metadata.observationTime=2451545.0;
+   }
+   if(!metadata.topocentric||!sqrValidSite({latitude:metadata.obsLatitude,longitude:metadata.obsLongitude})){
+      metadata.topocentric=!!site;
+      metadata.obsLatitude=site?.latitude??null;metadata.obsLongitude=site?.longitude??null;metadata.obsHeight=null;
+   }
+}
 /** Some acquisition/WBPP headers contain approximate or stale WCS data.
  * Re-solve only the engine-owned reference window, using the local catalogue
  * that just answered the query. ImageSolver updates in-memory metadata only;
  * no save operation or diagnostic output is enabled. Keep measured fluxes. */
-function sqrSkySolveCoordinates(window,catalogId){
+function sqrSkySolveCoordinates(window,catalogId,observation){
    console.writeln('Rebuilding reference sky coordinates with the configured local Gaia catalog...');
    let solver=new ImageSolver;
-   solver.metadata.ExtractMetadata(window);solver.metadata.ensureValidReferenceSystemForSolution();
+   solver.metadata.ExtractMetadata(window);
+   sqrApplyGaiaObservation(solver.metadata,observation);
+   solver.metadata.ensureValidReferenceSystemForSolution();
    let cfg=solver.solverCfg;cfg.catalogMode=CatalogMode.LocalXPSDServer;cfg.catalog=catalogId;cfg.autoMagnitude=false;cfg.magnitude=18;
    cfg.maxIterations=20;cfg.showStars=cfg.showStarMatches=cfg.showSimplifiedSurfaces=cfg.showDistortion=false;
    cfg.generateDistortModel=cfg.generateErrorImg=false;
@@ -487,8 +548,9 @@ function sqrSkyMeasureGaia(job){
       let engine=new AperturePhotometryEngine(config),target=new PhotometryTarget(job.path,window);
       image=sqrSkyMeasurementImage(window);target.width=image.width;target.height=image.height;target.exposure=job.exposure;
       let metadata=new AstrometricMetadata;metadata.ExtractMetadata(window);
+      sqrApplyGaiaObservation(metadata,job.gaiaObservation);
       let solved=false;
-      if(!metadata.projection||!metadata.ref_I_G){metadata=sqrSkySolveCoordinates(window,catalogs[0].name);solved=true;}
+      if(!metadata.projection||!metadata.ref_I_G){metadata=sqrSkySolveCoordinates(window,catalogs[0].name,job.gaiaObservation);solved=true;}
       target.metadata=metadata;
       let stars=engine.DetectStars(image,target);engine.MeasureDetectedStars(image,target,stars);
       stars=stars.filter(s=>s.valid&&s.flags===0&&s.flux>0).sort((a,b)=>b.flux-a.flux);
@@ -508,7 +570,7 @@ function sqrSkyMeasureGaia(job){
             }catch(e){if(console.abortRequested)throw e;errors.push(catalog.name+': '+(e.message||String(e)));}
          }
          if(solved||!queried)throw new Error(errors.join('\n'));
-         metadata=sqrSkySolveCoordinates(window,queried.name);solved=true;
+         metadata=sqrSkySolveCoordinates(window,queried.name,job.gaiaObservation);solved=true;
       }
    }finally{if(image&&window.mainView.image.numberOfNominalChannels>=3)image.free();window.forceClose();}
 }
@@ -530,10 +592,12 @@ function sqrSkyWorker(job){let result={valid:false},originalMeasurement=Aperture
             if(console.abortRequested)throw new Error('Operation aborted.');descriptor.create=factory;catalogName=name;catalogId=factory().name;let sources=catalogSources(target);if(sources?.length)return sources;
          }return null;}finally{descriptor.create=create;}};
       let identify=engine.Identify.bind(engine);
-      engine.Identify=function(target){identify(target);
+      engine.Identify=function(target){
+         sqrApplyGaiaObservation(target.metadata,job.gaiaObservation);
+         identify(target);
          if(!Number.isFinite(target.catalogMatched))throw new Error(engine.catalogErrors?.join('\n')||'The configured local Gaia databases returned no catalog matches.');
          if(target.catalogMatched<20&&target.stars.filter(s=>s.valid).length>=20){
-            target.metadata=sqrSkySolveCoordinates(engine.currentWindow,catalogId);target.skyAstrometryRebuilt=true;
+            target.metadata=sqrSkySolveCoordinates(engine.currentWindow,catalogId,job.gaiaObservation);target.skyAstrometryRebuilt=true;
             for(let star of target.stars){star.catalogMagnitude=null;star.catalogMagnitudes=null;star.flags|=StarFlag.Unmatched;}
             identify(target);
          }
@@ -582,7 +646,10 @@ function sqrCalibrateSky(session,group,notify){
       group.skySQMCalibration=result;group.skyCalibration=result;delete group.skyCalibrationError;return result;
    }
    sqrTick(notify,'Calibrating sky from '+sqrFileName(path)+' — local Gaia');
+   job.gaiaObservation=sqrGaiaObservation(session,row);
+   if(!job.gaiaObservation.time)console.warningln('** No observation time for the Gaia reference. Using J2000.0 for approximate star positions.');
    let result=sqrSkyWorker(job);if(!result.valid)throw new Error(result.error||'No sky calibration returned.');
+   result.gaiaObservation=job.gaiaObservation;
    result.method='gaia';group.skyGaiaCalibration=result;group.skyCalibration=result;delete group.skyCalibrationError;return result;
 }
 /** One calibration reference per measured, compatible group. Failed/unsupported
@@ -1866,7 +1933,7 @@ function sqrHistogramContent(data,generation=0){
          let swatch='<i aria-hidden="true" style="display:inline-block;width:.85em;height:.85em;background:'+sqrGradeSwatch(band.color)+';border:1px solid #4e5862"></i>';
          return '<span style="color:'+SQR_GRADE_TEXT[band.label]+'">'+swatch+' '+band.label+' '+range+unit+'</span>';}).join(' &nbsp;·&nbsp; ')+'</div>':'';
       if(data.skyModel?.valid){let m=data.skyModel;
-         legend+='<div class="bortle-legend'+(m.sqmValue!==null?' sqm-legend':'')+'">Bortle '+sqrSkyBortleLabel(m)+' · '+(m.sqmValue!==null?'SQM '+m.sqmReading.toFixed(2)+' mag/arcsec²':'Gaia calibration')+(m.calibration.transfer?' · relative to green':'')+'</div>';}
+         legend+='<div class="bortle-legend'+(m.sqmValue!==null?' sqm-legend':'')+'">Bortle '+sqrSkyBortleLabel(m)+' · '+(m.sqmValue!==null?'SQM '+m.sqmReading.toFixed(2)+' mag/arcsec²':m.calibration.gaiaObservation?.time===null?'Gaia · approximate (J2000.0)':'Gaia calibration')+(m.calibration.transfer?' · relative to green':'')+'</div>';}
       body='<div class="plot-field" style="--y-ticks:'+yTickChars+'ch'+(hasTemperature?';--af-gap:1.55em':'')+'"><svg><svg viewBox="55 35 330 140" preserveAspectRatio="none">'+svg.join('')+'</svg><g class="plot-labels" pointer-events="none">'+labels.join('')+'</g></svg></div>';
    }
    let style=SQR_CHART_CSS+'.category-legend span{white-space:nowrap}.af-value{font-size:.95em}'+
@@ -8706,6 +8773,8 @@ class SQRDialog extends Dialog {
          let refreshSite=dialog.siteDraft&&this.applyObservingSite(dialog.siteDraft);
          if(dialog.siteDraft)this.sitePromptSession=null;
          this.applyMeasurementSettings(dialog.options(),refreshSite);
+         // A site edit can affect Gaia even if no cloud-extinction KPI exists.
+         if(dialog.siteDraft&&!this.sqm.value)this.updateHistogram();
       }catch(e){this.error(e);}
    }
    applyMeasurementSettings(next,refreshSite=false){
