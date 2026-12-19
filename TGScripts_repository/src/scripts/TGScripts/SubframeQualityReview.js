@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.89.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.89.1 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.89.0';
+const SQR_VERSION='0.89.1';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -391,7 +391,7 @@ function sqrPlotReadingGuide(data){
    ].map(row=>item(...row)).join('')+(data.hasMaster?item('#f9a825','Gold bar','Comparison master'):'');
    html+=group('Reference lines')+item(palette.mean,'Green dashed','Mean of measured, retained WBPP subframes. Excludes the master and recovered lights.',true);
    if(sky&&data.skyModel?.valid&&data.skyModel.sqmValue!==null)html+=item(palette.sqm,'Pink dashed','Session SQM: below the line is darker; above is brighter.',true);
-   if(data.showAutofocus&&data.autofocus?.length)html+=item(palette.focus,'Orange / AF','Autofocus start; AF shows the final focus position when known. Hover over a tag for details. '+data.autofocus.length+' starts in range.',true);
+   if(data.showAutofocus&&data.autofocus?.length)html+=item(palette.focus,'Orange / AF','Autofocus start and final position when known. AF ×N groups nearby starts. Hover over a tag for details. '+data.autofocus.length+' starts in range.',true);
    if(bands.length){
       html+=group('Background shading');
       for(let band of bands){
@@ -1822,8 +1822,10 @@ function sqrHistogramContent(data,generation=0){
          let tip='Autofocus start: '+run.startText+' (log time)\nUTC: '+new Date(run.start).toISOString()+'\nFocus position: '+sqrFocusPositionText(run)+'\n'+run.reason+(run.sourcePaths?.length?'\nLogs: '+run.sourcePaths.map(sqrFileName).join(', '):'');
          svg.push('<g class="autofocus" pointer-events="none"><path d="M'+start+' 35V175" stroke="'+palette.focus+'" stroke-width="1" stroke-dasharray="2,2"/></g>');
          // Hover the AF tag below the axis; overlays leave all frame bars clickable.
-         labels.push('<g class="af-tag" pointer-events="bounding-box"><title>'+sqrHTML(tip)+'</title>');
-         addLabel(start,175,label,'class="af-value" text-anchor="middle" dy="2.9em" fill="#fab387" font-weight="bold"');
+         const slot=run.startSlot/data.items.length;
+         labels.push('<g class="af-tag" data-slot="'+slot+'"><title>'+sqrHTML(tip)+'</title>'+
+            '<line x1="'+(100*slot)+'%" y1="100%" stroke="#fab387" stroke-opacity=".75" visibility="hidden"/>');
+         addLabel(start,175,label,'class="af-value" pointer-events="visiblePainted" text-anchor="middle" dy="2.9em" fill="#fab387" font-weight="bold"');
          labels.push('</g>');
       }
       svg.push('<path d="M55 35V175H385" fill="none" stroke="#585b70"/>');
@@ -1845,6 +1847,10 @@ function sqrHistogramContent(data,generation=0){
 function sqrChartDocument(plot){
    // The document and its listeners outlive individual charts. Replace the
    // markup in one browser task so the previous plot stays painted until then.
+   // Measure the AF text in the WebView's unscaled pixel coordinates on each
+   // layout. If a single row would overflow, group adjacent runs with a shared
+   // tooltip. Pool overlapping captions around their mean anchor, constraining
+   // the whole row to the field while preserving the original marker positions.
    const script=`
       window.sqrSelection=null;
       function select(event){
@@ -1858,12 +1864,83 @@ function sqrChartDocument(plot){
       }
       document.addEventListener('click',select);
       document.addEventListener('keydown',select);
+      const afObserver=new ResizeObserver(layoutAutofocus);
+      function watchAutofocus(){
+         afObserver.disconnect();
+         const first=document.querySelector('.af-tag');
+         if(first){
+            afObserver.observe(first.ownerSVGElement);
+            layoutAutofocus();
+         }
+      }
+      function layoutAutofocus(){
+         const tags=Array.from(document.querySelectorAll('.af-tag'));
+         if(!tags.length)return;
+         const svg=tags[0].ownerSVGElement,box=svg.getBoundingClientRect();
+         if(!box.width||!box.height)return;
+         const runs=tags.map(tag=>{
+            const text=tag.querySelector('text'),title=tag.querySelector('title');
+            if(!tag.original)tag.original={label:text.textContent,tip:title.textContent};
+            text.textContent=tag.original.label;
+            title.textContent=tag.original.tip;
+            text.style.visibility='hidden';
+            return {text,title,line:tag.querySelector('line'),x:Number(tag.dataset.slot)*box.width};
+         }).sort((a,b)=>a.x-b.x);
+         const em=parseFloat(getComputedStyle(runs[0].text).fontSize),gap=.65*em;
+         const widths=runs.map(r=>Math.ceil(r.text.getComputedTextLength())+gap);
+         let groups=[];
+         if(widths.reduce((a,b)=>a+b,0)<=box.width){
+            groups=runs.map(r=>[r]);
+         }else{
+            const probe=runs[0].text,original=probe.textContent;
+            probe.textContent='AF ×'+runs.length;
+            const size=Math.max(Math.ceil(probe.getComputedTextLength())+gap,...widths);
+            probe.textContent=original;
+            const slots=Math.max(1,Math.floor(box.width/size));
+            for(const r of runs){
+               const i=Math.min(slots-1,Math.floor(r.x*slots/box.width));
+               (groups[i]??=[]).push(r);
+            }
+            groups=groups.filter(Boolean);
+            for(const g of groups)if(g.length>1){
+               g[0].text.textContent='AF ×'+g.length;
+               g[0].title.textContent=g.map(r=>r.title.textContent).join('\\n\\n');
+            }
+         }
+         const blocks=[];
+         let used=0;
+         for(const g of groups){
+            const width=Math.ceil(g[0].text.getComputedTextLength())+gap;
+            g.offset=used+width/2;
+            used+=width;
+            const target=(g[0].x+g[g.length-1].x)/2;
+            let block={shift:target-g.offset,count:1};
+            while(blocks.length&&blocks[blocks.length-1].shift>block.shift){
+               const left=blocks.pop(),count=left.count+block.count;
+               block={shift:(left.shift*left.count+block.shift*block.count)/count,count};
+            }
+            blocks.push(block);
+         }
+         let i=0;
+         for(const b of blocks)for(let n=0;n<b.count;++n){
+            const g=groups[i++],x=g.offset+Math.max(0,Math.min(box.width-used,b.shift));
+            g[0].text.setAttribute('x',x);
+            g[0].text.style.visibility='visible';
+            for(const r of g){
+               r.line.setAttribute('x2',x);
+               r.line.setAttribute('y2',box.height+1.65*em);
+               r.line.style.visibility=g.length>1||Math.abs(x-r.x)>1?'visible':'hidden';
+            }
+         }
+      }
+      document.addEventListener('DOMContentLoaded',watchAutofocus);
       window.sqrReplacePlot=function(plot){
          const sheet=document.querySelector('style');
          if(sheet.textContent!==plot.style)sheet.textContent=plot.style;
          document.body.innerHTML=plot.body;
          document.body.dataset.generation=plot.generation;
          window.sqrSelection=null;
+         watchAutofocus();
          return 'drawn:'+plot.generation;
       };`;
    return '<!doctype html><html><head><meta charset="UTF-8"><style>'+plot.style+'</style><script>'+script+'</script></head><body data-generation="'+plot.generation+'">'+plot.body+'</body></html>';

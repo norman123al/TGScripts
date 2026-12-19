@@ -4,9 +4,9 @@ PixInsight XML Code Signature Format - XSGN version 1.0
 Created with PixInsight software - https://pixinsight.com/
 -->
 <xsgn version="1.0" xmlns="http://www.pixinsight.com/xsgn" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.pixinsight.com/xsgn http://pixinsight.com/xsgn/xsgn-1.0.xsd">
-   <CreationTime>2026-12-19T16:19:50.514Z</CreationTime>
+   <CreationTime>2026-12-19T16:47:18.781Z</CreationTime>
    <Signature version="1.0" scriptId="SubframeQualityReview" developerId="tglebe">
-      <Timestamp>2026-12-19T16:19:50.512Z</Timestamp>
-      <CodeSignature encoding="Base64">Yz3FFBAt27kvjqCKLp2obJTFj3qvpoli6eFwnMyj7hkc6mz16cKgZbfEXMHj04Rr5L0ts4pkg+68k+uui0IXAw==</CodeSignature>
+      <Timestamp>2026-12-19T16:47:18.779Z</Timestamp>
+      <CodeSignature encoding="Base64">xh4UnpDu4h01ZL1edLMPYBQs0NTnqSPhnpe2/grCS6zxLEHFTeV1ouCXZlaLXT4VELmn2qYAO17at0k+x+lmBg==</CodeSignature>
    </Signature>
 </xsgn>
