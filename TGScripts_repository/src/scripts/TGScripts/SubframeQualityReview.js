@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 0.89.1 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 0.89.2 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -58,7 +58,7 @@
 // Release policy: PATCH for fixes/performance; MINOR for new features or
 // meaningful behavior changes (reset PATCH to zero). Use 1.0.0 for the stable
 // release milestone, then MAJOR for incompatible changes (reset MINOR/PATCH).
-const SQR_VERSION='0.89.1';
+const SQR_VERSION='0.89.2';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -319,7 +319,7 @@ const SQR_CHART_CSS='*{box-sizing:border-box}html,body{margin:0;width:100%;heigh
    '.title{margin:0;font-weight:600;font-size:clamp(20px,1.9vw,26px);line-height:1.2}'+
    '.category-legend,.bortle-legend,.interpretation{line-height:1.2}'+
    '.plot-region{flex:1;min-height:0;position:relative;display:flex;font-size:'+SQR_PLOT_LABEL_SIZE+';--side-gap:clamp(12px,2.8vw,54px)}'+
-   '.plot-field{position:absolute;top:clamp(1.95em,4.6vh,2.5em);bottom:calc(3.2em + clamp(10px,3.3vh,34px));'+
+   '.plot-field{position:absolute;top:clamp(1.95em,4.6vh,2.5em);bottom:calc(3.2em + clamp(var(--af-gap,10px),3.3vh,34px));'+
       'left:calc(var(--side-gap) + max(7ch,var(--y-ticks,0ch)) + 2.5em);right:calc(var(--side-gap) + max(3ch,var(--x-end,0ch)) + .5em)}'+
    '.plot-field svg{width:100%;height:100%;display:block;overflow:visible}.empty{margin:auto;padding:24px;text-align:center}';
 const SQR_SHADED_PLOT={background:'#ffffff',grid:'#adb3b6',mean:'#25693c',sqm:'#94316d',focus:'#955010',hover:'#303842'};
@@ -391,7 +391,7 @@ function sqrPlotReadingGuide(data){
    ].map(row=>item(...row)).join('')+(data.hasMaster?item('#f9a825','Gold bar','Comparison master'):'');
    html+=group('Reference lines')+item(palette.mean,'Green dashed','Mean of measured, retained WBPP subframes. Excludes the master and recovered lights.',true);
    if(sky&&data.skyModel?.valid&&data.skyModel.sqmValue!==null)html+=item(palette.sqm,'Pink dashed','Session SQM: below the line is darker; above is brighter.',true);
-   if(data.showAutofocus&&data.autofocus?.length)html+=item(palette.focus,'Orange / AF','Autofocus start and final position when known. AF ×N groups nearby starts. Hover over a tag for details. '+data.autofocus.length+' starts in range.',true);
+   if(data.showAutofocus&&data.autofocus?.length)html+=item(palette.focus,'Orange / AF','Autofocus start, final focus position and temperature at the start when available. AF ×N groups nearby starts. Hover over a tag for details. '+data.autofocus.length+' starts in range.',true);
    if(bands.length){
       html+=group('Background shading');
       for(let band of bands){
@@ -1296,12 +1296,29 @@ function sqrGuideReport(row){let m=row.guiding;if(!m)return row.isMaster?'Integr
       '\n'+m.count+' valid samples · '+(m.coverage*100).toFixed(1)+'% time coverage · '+m.dropped+' rejected guide samples'+(m.settling?' · '+m.settling+' samples while settling':'')+
       (m.pixelScale?'\n'+sqrGuideThresholdText(m.pixelScale)+'. Composite = (min + 2 × average + max) / 4.':'');}
 function sqrGuideCell(row,key){let value=row[key];return Number.isFinite(value)?sqrGuideNumber(value)+(row.guiding?.scorable?'':'*'):'—';}
+// The temperature change that triggered autofocus can differ from the
+// actual reading. Use only the explicit temperature field on the start line.
+function sqrAutofocusStartFields(reason){
+   const field=/(?:^|,\s*)temperature\s+([+\-\u2212]?\d+(?:[.,]\d+)?)\s*(?:℃|°\s*C)(?=\s*(?:,|$))/i;
+   let match=reason.match(field);
+   if(!match)return {reason,temperature:null};
+   let temperature=Number(match[1].replace('\u2212','-').replace(',','.'));
+   if(!Number.isFinite(temperature))return {reason,temperature:null};
+   return {reason:reason.replace(field,'').replace(/^\s*,\s*/,'').trim(),temperature};
+}
+function sqrMergeAutofocusStart(known,run){
+   if(!known.reason)known.reason=run.reason;
+   if(known.temperatureConflict)return;
+   if(run.temperatureConflict||(known.temperature!=null&&run.temperature!=null&&known.temperature!==run.temperature)){
+      known.temperature=null;known.temperatureConflict=true;
+   }else if(known.temperature==null)known.temperature=run.temperature;
+}
 /** Pair each unique autofocus start with its final successful focus position.
  * Intermediate EAF samples are not results. A new start, end, or failure closes
  * the previous run so an incomplete run cannot borrow another run's position.
  * Only the start timestamp is retained for marker placement and reporting. */
 function sqrParseAutorun(text,zone='local',offset=0){
-   let runs=[],seen=new Set,invalid=0,active=null;
+   let starts=new Map,invalid=0,active=null;
    for(let line of String(text).split(/\r?\n|\r/)){
       let m=line.match(/^\s*(\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2})\s+(.*)$/);if(!m)continue;
       let begin=m[2].match(/^\[AutoFocus\|Begin\]\s*(.*)$/i);
@@ -1310,8 +1327,9 @@ function sqrParseAutorun(text,zone='local',offset=0){
          if(time===null){++invalid;active=null;continue;}
          // An adjacent duplicate start keeps its open run; an old duplicate must
          // not reopen a finished run or attach its result to a different start.
-         if(seen.has(time)){if(active?.start!==time)active=null;continue;}
-         seen.add(time);active={start:time,startText:m[1],reason:begin[1],focusPosition:null};runs.push(active);
+         let fields=sqrAutofocusStartFields(begin[1]),known=starts.get(time);
+         if(known){sqrMergeAutofocusStart(known,fields);if(active!==known)active=null;continue;}
+         active={start:time,startText:m[1],...fields,focusPosition:null};starts.set(time,active);
       }else if(/^\[AutoFocus\|End\]|^Auto focus failed\b/i.test(m[2]))active=null;
       else if(active){
          let result=m[2].match(/^Auto focus succeeded,\s*the focused position is\s+(\d+)\s*$/i);
@@ -1319,7 +1337,7 @@ function sqrParseAutorun(text,zone='local',offset=0){
             if(Number.isSafeInteger(position)&&time!==null&&time>=active.start){active.focusPosition=position;active=null;}}
       }
    }
-   return {runs:runs.sort((a,b)=>a.start-b.start),invalid};
+   return {runs:Array.from(starts.values()).sort((a,b)=>a.start-b.start),invalid};
 }
 /** Parse each log independently: an unfinished run must not borrow a focus
  * result from the next file. Merge duplicate starts after parsing, retaining
@@ -1334,7 +1352,7 @@ function sqrParseAutorunFiles(files,zone='local',offset=0){
          let known=merged.get(run.start);
          if(!known){merged.set(run.start,{...run,sourcePaths:[file.path]});continue;}
          ++duplicates;if(!known.sourcePaths.includes(file.path))known.sourcePaths.push(file.path);
-         if(!known.reason)known.reason=run.reason;
+         sqrMergeAutofocusStart(known,run);
          if(!known.focusConflict&&run.focusPosition!==null){
             if(known.focusPosition===null)known.focusPosition=run.focusPosition;
             else if(known.focusPosition!==run.focusPosition){known.focusPosition=null;known.focusConflict=true;}
@@ -1345,6 +1363,11 @@ function sqrParseAutorunFiles(files,zone='local',offset=0){
    return {runs,invalid,duplicates,conflicts:runs.filter(r=>r.focusConflict).length,files:details,errors:details.filter(f=>f.error).length};
 }
 function sqrFocusPositionText(run){return run.focusConflict?'conflicting log results':run.focusPosition??'not reported';}
+function sqrAutofocusTemperatureText(run){
+   if(run.temperatureConflict)return 'conflicting log results';
+   if(!Number.isFinite(run.temperature))return 'not reported';
+   return (Number.isInteger(run.temperature)?run.temperature.toFixed(1):String(run.temperature))+' °C';
+}
 function sqrAutofocusMarkers(items,runs){
    // Frame slots are equally spaced. Interpolate AF times between the surrounding
    // acquisition timestamps; master and unknown-time slots never set the range.
@@ -1375,8 +1398,8 @@ function sqrAutofocusReport(path,result,zone,offset,error='',timeDescription='')
       lines.push('');
    }
    lines.push(result.runs.length+' autofocus start'+(result.runs.length===1?'':'s')+' extracted'+(result.invalid?' · '+result.invalid+' invalid timestamp'+(result.invalid===1?'':'s')+' skipped':''),
-      'Log start → UTC (used in histograms) · Final focus position');
-   for(let i=0;i<result.runs.length;++i){let run=result.runs[i];lines.push((i+1)+'. '+run.startText+' → '+new Date(run.start).toISOString()+' · Focus position: '+sqrFocusPositionText(run)+(run.sourcePaths?.length?' · Logs: '+run.sourcePaths.map(sqrFileName).join(', '):''));}
+      'Log start → UTC (used in histograms) · Final focus position · Temperature at start');
+   for(let i=0;i<result.runs.length;++i){let run=result.runs[i];lines.push((i+1)+'. '+run.startText+' → '+new Date(run.start).toISOString()+' · Focus position: '+sqrFocusPositionText(run)+' · Temperature: '+sqrAutofocusTemperatureText(run)+(run.sourcePaths?.length?' · Logs: '+run.sourcePaths.map(sqrFileName).join(', '):''));}
    if(!result.runs.length)lines.push('No valid [AutoFocus|Begin] timestamps found.');
    lines.push('','All extracted starts are listed. Histograms show only starts within the current group’s subframe time range.');
    return lines.join('\n');
@@ -1765,7 +1788,7 @@ function sqrHistogramContent(data,generation=0){
       let svg=[],y=value=>175-(value-data.low)/(data.high-data.low)*140,number=value=>sqrKPIPlotNumber(value,data.kpi);
       // Map the bar coordinates (55..385, 35..175) onto the shared data field.
       // Text follows the same anchors in an unscaled layer, including on resize.
-      let labels=[],yTickChars=0;
+      let labels=[],yTickChars=0,hasTemperature=false;
       function addLabel(x,y,value,attributes){
          labels.push('<text x="'+((x-55)/330*100)+'%" y="'+((y-35)/140*100)+'%" '+attributes+'>'+sqrHTML(value)+'</text>');
       }
@@ -1819,13 +1842,19 @@ function sqrHistogramContent(data,generation=0){
       for(let run of data.autofocus||[]){
          let start=55+run.startSlot*spacing;
          let label='AF'+(run.focusPosition==null?'':' '+run.focusPosition);
-         let tip='Autofocus start: '+run.startText+' (log time)\nUTC: '+new Date(run.start).toISOString()+'\nFocus position: '+sqrFocusPositionText(run)+'\n'+run.reason+(run.sourcePaths?.length?'\nLogs: '+run.sourcePaths.map(sqrFileName).join(', '):'');
+         let tip='Autofocus start: '+run.startText+' (log time)\nUTC: '+new Date(run.start).toISOString()+'\nFocus position: '+sqrFocusPositionText(run)+
+            '\nTemperature at start: '+sqrAutofocusTemperatureText(run)+(run.reason?'\n'+run.reason:'')+(run.sourcePaths?.length?'\nLogs: '+run.sourcePaths.map(sqrFileName).join(', '):'');
          svg.push('<g class="autofocus" pointer-events="none"><path d="M'+start+' 35V175" stroke="'+palette.focus+'" stroke-width="1" stroke-dasharray="2,2"/></g>');
          // Hover the AF tag below the axis; overlays leave all frame bars clickable.
          const slot=run.startSlot/data.items.length;
          labels.push('<g class="af-tag" data-slot="'+slot+'"><title>'+sqrHTML(tip)+'</title>'+
             '<line x1="'+(100*slot)+'%" y1="100%" stroke="#fab387" stroke-opacity=".75" visibility="hidden"/>');
          addLabel(start,175,label,'class="af-value" pointer-events="visiblePainted" text-anchor="middle" dy="2.9em" fill="#fab387" font-weight="bold"');
+         // Keep both readings on a single marker without widening every AF tag.
+         if(Number.isFinite(run.temperature)){
+            hasTemperature=true;
+            addLabel(start,175,sqrAutofocusTemperatureText(run),'class="af-temperature" pointer-events="visiblePainted" text-anchor="middle" dy="4.82em" fill="#fab387" font-size=".85em"');
+         }
          labels.push('</g>');
       }
       svg.push('<path d="M55 35V175H385" fill="none" stroke="#585b70"/>');
@@ -1838,7 +1867,7 @@ function sqrHistogramContent(data,generation=0){
          return '<span style="color:'+SQR_GRADE_TEXT[band.label]+'">'+swatch+' '+band.label+' '+range+unit+'</span>';}).join(' &nbsp;·&nbsp; ')+'</div>':'';
       if(data.skyModel?.valid){let m=data.skyModel;
          legend+='<div class="bortle-legend'+(m.sqmValue!==null?' sqm-legend':'')+'">Bortle '+sqrSkyBortleLabel(m)+' · '+(m.sqmValue!==null?'SQM '+m.sqmReading.toFixed(2)+' mag/arcsec²':'Gaia calibration')+(m.calibration.transfer?' · relative to green':'')+'</div>';}
-      body='<div class="plot-field" style="--y-ticks:'+yTickChars+'ch"><svg><svg viewBox="55 35 330 140" preserveAspectRatio="none">'+svg.join('')+'</svg><g class="plot-labels" pointer-events="none">'+labels.join('')+'</g></svg></div>';
+      body='<div class="plot-field" style="--y-ticks:'+yTickChars+'ch'+(hasTemperature?';--af-gap:1.55em':'')+'"><svg><svg viewBox="55 35 330 140" preserveAspectRatio="none">'+svg.join('')+'</svg><g class="plot-labels" pointer-events="none">'+labels.join('')+'</g></svg></div>';
    }
    let style=SQR_CHART_CSS+'.category-legend span{white-space:nowrap}.af-value{font-size:.95em}'+
       '.tick{fill:#a6adc8}.mean-value,.sqm-value{paint-order:stroke;stroke:'+palette.background+';stroke-width:2;stroke-linejoin:round}.frame{cursor:pointer}.frame:not([aria-current]):hover>[data-frame],.frame:not([aria-current]):focus>[data-frame]{stroke:'+palette.hover+';stroke-width:1.2}';
@@ -1879,15 +1908,17 @@ function sqrChartDocument(plot){
          const svg=tags[0].ownerSVGElement,box=svg.getBoundingClientRect();
          if(!box.width||!box.height)return;
          const runs=tags.map(tag=>{
-            const text=tag.querySelector('text'),title=tag.querySelector('title');
+            const text=tag.querySelector('.af-value'),temperature=tag.querySelector('.af-temperature'),title=tag.querySelector('title');
             if(!tag.original)tag.original={label:text.textContent,tip:title.textContent};
             text.textContent=tag.original.label;
             title.textContent=tag.original.tip;
             text.style.visibility='hidden';
-            return {text,title,line:tag.querySelector('line'),x:Number(tag.dataset.slot)*box.width};
+            if(temperature)temperature.style.visibility='hidden';
+            return {text,temperature,title,line:tag.querySelector('line'),x:Number(tag.dataset.slot)*box.width};
          }).sort((a,b)=>a.x-b.x);
          const em=parseFloat(getComputedStyle(runs[0].text).fontSize),gap=.65*em;
-         const widths=runs.map(r=>Math.ceil(r.text.getComputedTextLength())+gap);
+         const tagWidth=r=>Math.ceil(Math.max(r.text.getComputedTextLength(),r.temperature?.getComputedTextLength()||0))+gap;
+         const widths=runs.map(tagWidth);
          let groups=[];
          if(widths.reduce((a,b)=>a+b,0)<=box.width){
             groups=runs.map(r=>[r]);
@@ -1910,7 +1941,7 @@ function sqrChartDocument(plot){
          const blocks=[];
          let used=0;
          for(const g of groups){
-            const width=Math.ceil(g[0].text.getComputedTextLength())+gap;
+            const width=g.length===1?tagWidth(g[0]):Math.ceil(g[0].text.getComputedTextLength())+gap;
             g.offset=used+width/2;
             used+=width;
             const target=(g[0].x+g[g.length-1].x)/2;
@@ -1926,6 +1957,10 @@ function sqrChartDocument(plot){
             const g=groups[i++],x=g.offset+Math.max(0,Math.min(box.width-used,b.shift));
             g[0].text.setAttribute('x',x);
             g[0].text.style.visibility='visible';
+            if(g.length===1&&g[0].temperature){
+               g[0].temperature.setAttribute('x',x);
+               g[0].temperature.style.visibility='visible';
+            }
             for(const r of g){
                r.line.setAttribute('x2',x);
                r.line.setAttribute('y2',box.height+1.65*em);
@@ -7965,7 +8000,7 @@ class SQRDialog extends Dialog {
       this.autorunStatus=new Label(this.inputs);this.autorunStatus.text='No log folder selected.';this.autorunStatus.wordWrapping=true;this.autorunStatus.setScaledFixedWidth(150);
       this.refreshFilesButton=sqrTool(this.inputs,':/icons/reload.png','Refresh file list',()=>this.refreshFileList());
       this.importWBPPButton=sqrButton(this.inputs,'Import WBPP…',()=>this.chooseWBPPImport());this.importWBPPButton.setScaledFixedSize(116,26);
-      this.autorunTimes=sqrTool(this.inputs,':/icons/clock-info.png','Autofocus times: show all extracted autofocus start times, as written in the log and converted to UTC, with their final focus positions.',()=>this.showAutofocusTimes());
+      this.autorunTimes=sqrTool(this.inputs,':/icons/clock-info.png','Autofocus times: show log and UTC start times, final focus positions and temperatures at the start of each run.',()=>this.showAutofocusTimes());
       this.logTimeZone.onItemSelected=()=>{this.parseAutorun();if(this.sqm.value>0)this.bortleChanged();};
       this.logUTCOffset.onValueUpdated=()=>{if(!this.settingLogOffset){this.parseAutorun();if(this.sqm.value>0)this.bortleChanged();}};
       this.logTools=new Control(this.inputs);this.logTools.sizer=new HorizontalSizer;this.logTools.sizer.spacing=8;

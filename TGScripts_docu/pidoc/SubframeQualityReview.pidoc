@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.89.1.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 0.89.2.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -565,7 +565,7 @@ Choose Order by: KPI value for ascending values, or Acquisition time for the acq
    {{Gold} {Master, with a master marker.}}
    {{Magenta bar or point} {Recovered original, shown for comparison.}}
    {{Green dashed line} {Mean of retained WBPP subframes. Excludes the master and recovered originals.}}
-   {{Orange dashed line and AF tag} {Autofocus start within the current group's acquisition-time range, with the final focus position when available.}}
+   {{Orange dashed line and AF tag} {Autofocus start within the current group's acquisition-time range, with the final focus position and the temperature at the start of the run when available.}}
 }
 
 Hover over a bar to see its filename, value, status, and acquisition time. Click it to select the corresponding row in Review and measurements. If necessary, the script clears REVIEW candidates only to reveal the selected image, including the master. Clicking a plot bar does not change rejection decisions.
@@ -721,17 +721,17 @@ Axis choices are saved in process instances. Changing the plot uses the existing
 \section{Log folder, timing, and autofocus markers}{
 Select Log folder in the directory section. All Autorun_log and PHD2_GuideLog files are read directly from this folder, regardless of letter case. Include continuation logs if acquisition was restarted. Files marked _CHN are ignored because they are translated copies. Subfolders and unrelated logs are not processed. Select the folder again to refresh its contents.
 
-Autofocus starts from all matching logs are combined in chronological order. Overlapping logs produce one marker per start. An unreadable log is listed in Autofocus times; readable logs are still used. The report lists the source filenames for every start. If duplicate logs report different final positions for the same start, the position is marked as conflicting and the plot shows AF without a position.
+Autofocus starts from all matching logs are combined in chronological order. Overlapping logs produce one marker per start. Autofocus times lists the source files and identifies unreadable logs. If logs disagree about a position or temperature, the report flags the conflict and the plot omits only that value.
 
- The script reads lines such as 2026/09/05 23:08:11 \[AutoFocus|Begin\] followed by the autofocus trigger description. It pairs each start with the final successful focus position from that run. For example, the later line 2026/09/05 23:11:19 Auto focus succeeded, the focused position is 692 produces the label AF 692 at the 23:08:11 start. Intermediate EAF positions are ignored. If no successful position is reported, the label remains AF. Repeated entries with the same start are deduplicated, and invalid start timestamps are reported as skipped.
+The AF tag shows the final successful focus position. The temperature below it comes from the explicit temperature field in the \[AutoFocus|Begin\] entry. For example, a change from 7.1 °C to 6.0 °C can trigger autofocus, yet the temperature at the start of the run may be 6.1 °C. In that case the plot shows 6.1 °C. Intermediate focuser positions and trigger temperatures are ignored. Missing readings are omitted from the tag.
 
 Both log types use local time. Infer from image timestamps compares the local timestamp in each subframe filename with its UTC exposure-start metadata. It accounts for filenames that record exposure completion. A single unambiguous inferred offset fills the UTC offset field as its default. Select Custom UTC offset to edit this value. In automatic mode the field remains visible but is read-only. The filename timestamp must have the form YYYYMMDD-HHMMSS or YYYYMMDD_HHMMSS.
 
 If no single offset is available, the field shows a dash. Its tooltip explains missing or multiple offsets. When several offsets are known, automatic mode continues to apply them to matching exposures. For a manual setting, choose Custom UTC offset and enter local time minus UTC in hours, such as +2 for UTC+02:00 or +5.5 for UTC+05:30. The current computer's timezone is never assumed. At a daylight-saving transition, ambiguous times remain unresolved rather than being assigned to an exposure by guesswork.
 
-The console reports all extracted autofocus starts as written in the log and converted to UTC, together with each final focus position or not reported. Click Autofocus times to view and copy the same list. Changing the folder or timestamp convention updates the report and markers without remeasuring the images. Clearing the folder removes the markers and retains image measurements.
+The console reports all extracted autofocus starts as written in the log and converted to UTC, together with the final focus position and the temperature at the start of each run. Missing readings are listed as not reported. Click Autofocus times to view and copy the same list. Changing the folder or timestamp convention updates the report and markers without remeasuring the images. Clearing the folder removes the markers and retains image measurements.
 
-Autofocus markers appear only when image-quality plots use Acquisition time order. The guiding minimum, maximum, average, and quality plots omit autofocus markers and their legend. Only starts within the earliest-to-latest known subframe timestamps of the current group are shown. A start between two subframes is placed between their bar positions. Thin lines connect closely spaced labels to their markers. When space runs out, AF ×N shows the number of nearby runs. Hover over a tag to see the log time, UTC time, final focus position and trigger for each run. Widen the window to separate grouped labels. Markers use the start time even though the final position is reported later; no end time or duration is displayed.
+Autofocus markers appear only when image-quality plots use Acquisition time order. The guiding minimum, maximum, average, and quality plots omit autofocus markers and their legend. Only starts within the earliest-to-latest known subframe timestamps of the current group are shown. A start between two subframes is placed between their bar positions. Thin lines connect closely spaced labels to their markers. When space runs out, AF ×N shows the number of nearby runs. Hover over a tag to see the log time, UTC time, final focus position, starting temperature and trigger for each run. Widen the window to separate grouped labels. Markers use the start time even though the final position is reported later; no end time or duration is displayed.
 
 All extracted starts remain in the report, including starts outside the current group's time range. If markers appear at unexpected positions, compare the UTC acquisition column with the converted times in Autofocus times and check the log's timezone setting.
 }

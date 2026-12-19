@@ -68,7 +68,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 0.89.1 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
+| [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 0.89.2 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
 | [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
 | [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
 | [TG Field Mosaic](#tg-field-mosaic) | Inspect image quality | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
@@ -279,7 +279,7 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Subframe Quality Review
 
-**Version:** 0.89.1 · **Last update:** 2026-12-19
+**Version:** 0.89.2 · **Last update:** 2026-12-19
 
 Review a completed WeightedBatchPreprocessing (WBPP) run and compare how frame selection affects the master. Import a WBPP 2.x through 3.4.x setup or scan the output folder. The **WBPP report** explains exclusions, including lights rejected before registration.
 
