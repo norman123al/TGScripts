@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.0.2.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.0.3.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -107,7 +107,7 @@ On PixInsight build 1725 or later, \e{Remove trails} also looks for faint, strai
 
 The black bands preview the pixels that will be set to zero in every channel. Toggle \e{Show masked pixels} to compare with the registered image.
 
-With \e{Automatic extent}, thin tracks follow the fitted line to both image edges, even across gaps. Bright, broad tracks use the detected segment, which allows aircraft trails to end inside the frame. Use \e{Edge to edge} to extend every track. Use \e{Visible segment} to mask separate stretches of a faint trail and preserve the sky in substantial gaps. A brief dip in brightness can still count as part of the same stretch. After changing the extent, click \e{Remove trails} again and inspect the mask. The selected width controls how many pixels are excluded across each line.
+With \e{Automatic extent}, thin tracks follow the fitted line to both image edges, even across gaps. Bright, broad tracks use the detected segment, which allows aircraft trails to end inside the frame. Use \e{Edge to edge} to extend every track. Use \e{Visible segment} to mask separate stretches of a trail, even when one is much fainter than the other. The sky in substantial gaps remains unmasked. A brief dip in brightness can still count as part of the same stretch. After changing the extent, click \e{Remove trails} again and inspect the mask. The selected width controls how many pixels are excluded across each line.
 
 \e{Undo} reverses the last edit, including a whole automatic removal. To drop one band, select it in the trail list, then choose its \e{Remove Trail} entry in the same list. Cancel discards the session's edits.
 

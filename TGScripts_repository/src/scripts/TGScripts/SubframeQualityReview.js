@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.0.2 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.0.3 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.0.2';
+const SQR_VERSION='1.0.3';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2530,7 +2530,7 @@ function sqrFaintTrailRuns(field,candidate,side,minLength){
       if(good){
          const span=Math.ceil((last-first+1)/block);
          if(good>=Math.max(4,.75*span)&&supported*Math.hypot(1,slope)>=minLength&&mass>=good*22)
-            runs.push({horizontal,slope,intercept,first,last,score:mass,ridgelet:true});
+            runs.push({horizontal,slope,intercept,first,last,score:mass,ridgelet:true,faint:true});
       }
       first=last=-1;good=misses=supported=mass=0;
    }
@@ -2585,12 +2585,20 @@ function sqrDetectTrailBands(source,width,extent='auto',search={}){
       if(best){
          if(candidate.strength)best.ridgelet=true;
          runs.push(best);
-      }else if(candidate.strength)
+      }
+      // A bright segment can share a Ridgelet line with a separate faint one.
+      // For extended tracks, keep using the faint search only as a fallback.
+      if(candidate.strength&&(!best||extent==='segment'))
          runs.push(...sqrFaintTrailRuns(field,candidate,side,minLength));
    }
-   // Retain the original native-resolution trace when detectors agree.
+   // Match overlaps after refinement. Prefer the point vote, then a standard
+   // trace on a Ridgelet candidate, before considering faint segments.
+   const priority=run=>{
+      if(!run.ridgelet)return 0;
+      return extent==='segment'&&run.faint?2:1;
+   };
    let bands=[],seeds=[];
-   runs.sort((a,b)=>Number(!!a.ridgelet)-Number(!!b.ridgelet)||b.score-a.score);
+   runs.sort((a,b)=>priority(a)-priority(b)||b.score-a.score);
    for(let run of runs){
       let band=sqrRefineTrail(source,run,field,width,side,extent);
       const match=seeds.find(b=>{
