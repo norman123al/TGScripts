@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.0.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.0.4 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.0.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.0.4. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.0.0 — portable data model and astronomy functions.
+/* Astro Bucket List 1.0.4 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.0.0', EXT = '_astroBucketList';
+   const VERSION = '1.0.4', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -959,6 +959,11 @@ var ABL = (function () {
    // choices retain the current value when both copies provide one.
    function mergeObjectData(current,incoming) {
       let a=copy(current),b=copy(incoming);consolidateObjectInformation(a);consolidateObjectInformation(b);
+      // Resolve the PA on each original record. An explicit blank is a
+      // decision, while a size without an angle leaves the PA open.
+      const ac=catalogSize(a),bc=catalogSize(b),pa=positionAngle(a,ac);
+      const angle=pa.manual||pa.degrees!==null?pa:positionAngle(b,bc);
+      const catalogPA=catalogAngle(a,ac)||catalogAngle(b,bc);
       let am=meta(a),bm=meta(b),result=mergeMissing(a,b),m=meta(result);
       if(text(a.designation).trim()&&(own(am,'catalogIdentifier')||own(bm,'catalogIdentifier')))m.catalogIdentifier=catalogIdentifier(a);
       m.objectId=am.objectId||bm.objectId||uuid();
@@ -980,15 +985,16 @@ var ABL = (function () {
       // Sizes and classifications are atomic values: never combine a major
       // axis from one measurement with an incompatible minor axis from another.
       if(own(am,'angularSize'))m.angularSize=copy(am.angularSize);
-      else if(validSize(catalogSize(a)))delete m.angularSize;
-      if(validSize(catalogSize(a)))m.catalogAngularSize=copy(catalogSize(a));
-      else if(validSize(bm.catalogAngularSize))m.catalogAngularSize=copy(bm.catalogAngularSize);
-      setCatalogAngle(result,catalogAngle(a)||catalogAngle(b));
-      if(own(am,'manualPositionAngleDeg'))m.manualPositionAngleDeg=am.manualPositionAngleDeg;
-      else if(positionAngle(a).degrees!==null)delete m.manualPositionAngleDeg;
-      // Provenance follows the winning angle, even if both values are equal.
-      const owner=own(am,'manualPositionAngleDeg')?am:bm;
-      if(validPositionAngle(m.manualPositionAngleDeg)&&owner.manualPositionAngleSource==='User measurement')
+      else if(validSize(ac))delete m.angularSize;
+      if(validSize(ac))m.catalogAngularSize=ac;
+      else if(validSize(bc))m.catalogAngularSize=bc;
+      // Move embedded manual angles to the independent override so imported
+      // dimensions cannot mask a retained catalog angle on reopening.
+      if(plain(m.angularSize))delete m.angularSize.positionAngleDeg;
+      setCatalogAngle(result,catalogPA);
+      if(angle.manual)m.manualPositionAngleDeg=angle.degrees;
+      else delete m.manualPositionAngleDeg;
+      if(angle.manual&&angle.source==='User measurement')
          m.manualPositionAngleSource='User measurement';
       else delete m.manualPositionAngleSource;
       if(plain(am.targetBand)&&am.targetBand.mode==='manual')m.targetBand=copy(am.targetBand);
@@ -1589,10 +1595,12 @@ var ABL = (function () {
    }
    function chartObjectDetails(o) {
       let fields=[],type=text(o.Type).trim();if(type)fields.push(type);
-      if(Number.isFinite(o.diameter)&&o.diameter>0){
-         let major=o.diameter*60,minor=Number.isFinite(o.axisRatio)&&o.axisRatio>1?major/o.axisRatio:null;
+      const size=o['ABL size'];
+      if(size||Number.isFinite(o.diameter)&&o.diameter>0){
+         const major=size?size.majorArcmin:o.diameter*60;
+         const minor=size?size.minorArcmin:Number.isFinite(o.axisRatio)&&o.axisRatio>1?major/o.axisRatio:null;
          const number=v=>String(Number(v.toFixed(v<1?2:1)));
-         fields.push(number(major)+(minor?' × '+number(minor):'')+'′');
+         fields.push(number(major)+(minor&&minor<major?' × '+number(minor):'')+'′');
       }
       if(Number.isFinite(o.magnitude)&&Math.abs(o.magnitude)<90)fields.push('mag '+o.magnitude.toFixed(1));
       return fields.join(' · ');
@@ -2030,8 +2038,9 @@ var ABL = (function () {
       if(root==='ISM'||/^(?:nebula|integrated flux nebula \(ifn\)|hi shell)$/.test(label))return 'nebula';
       if(/^(?:open|globular)(?: star)? cluster$/.test(label))return 'cluster/'+label.split(' ')[0];
       if(root==='Cl*'||root==='As*'||/^(?:star cluster|stellar association)$/.test(label))return 'cluster';
+      // Local NGC/IC labels describe the orientation of the whole system.
+      if(['GrG','PaG','ClG','PCG','SCG','IG'].includes(root)||/^galaxy (?:pair|triplet|system)$/.test(label))return 'galaxy system';
       if(root==='G'||/\bgalaxy$/.test(label))return 'galaxy';
-      if(['GrG','PaG','ClG','PCG','SCG','IG'].includes(root))return 'galaxy system';
       if(root==='*'||/\bstar$/.test(label))return 'star';
       return '';
    }
@@ -2105,7 +2114,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.0.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.0.4 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2113,7 +2122,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.0.0"
+#define VERSION "1.0.4"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2576,6 +2585,7 @@ class ABLSkyChartEngine extends SkyChartEngine {
                o['ABL star label']=[name,details.starMagnitudes&&Number.isFinite(o.magnitude)?band+' '+o.magnitude.toFixed(1):''].filter(Boolean).join(' · ');
             }else{
                o['ABL type']=o.Type||ChartSymbols.TypeNames[o.chartType]||'';
+               o['ABL size']=ablChartSize(o,layer.catalog.name);
                o['ABL details']=ABL.chartObjectDetails(Object.assign({},o,{Type:''}));
                // Native catalog markers use the actual outline when present.
                // Unlisted nebulae remain in the separate context layer below.
@@ -2597,18 +2607,32 @@ class ABLSkyChartEngine extends SkyChartEngine {
    }
 }
 
+// CatalogRecord can lose both the axis ratio and a zero PA when the
+// angle is zero or absent. Recover only a unique ID and coordinate match
+// in this same installed catalog. A blank PA stays unknown for dashed ellipses.
+function ablChartSize(record,catalog){
+   if(!Number.isFinite(record.diameter)||record.diameter<=0)return null;
+   const major=record.diameter*60;
+   const minor=Number.isFinite(record.axisRatio)&&record.axisRatio>1?major/record.axisRatio:null;
+   const size={majorArcmin:major,minorArcmin:minor,source:'PixInsight local catalog: '+catalog};
+   if(ABL.validPositionAngle(record.posAngle))size.positionAngleDeg=record.posAngle;
+   else if(!minor&&record.name&&record.posRD){
+      const file=ablSizeFile(catalog);
+      if(file){
+         const match={name:record.name,ra:record.posRD.x,dec:record.posRD.y,catalogs:[catalog]};
+         const raw=ablLocalMeasurements(match,file).size;
+         if(raw&&(raw.minorArcmin>0&&raw.minorArcmin<raw.majorArcmin||ABL.validPositionAngle(raw.positionAngleDeg)))return raw;
+      }
+   }
+   return ABL.validSize(size)?size:null;
+}
 // Interaction metadata uses the same projection and frame as the drawing.
 // Keep only catalog facts, never native catalog/engine references. Catalog
 // symbols with centers outside the map and outline-only context are not picks.
 function ablChartPick(record,catalog,isStar=false){
    let name=String(record.name||'').trim(),type=isStar?'Star':String(record.Type||record['ABL type']||'').trim();
    let aliases=[name,record['NGC/IC'],record['Common name']].filter(v=>typeof v==='string'&&v.trim()).map(v=>v.trim());
-   let size=null;
-   if(!isStar&&Number.isFinite(record.diameter)&&record.diameter>0){
-      size={majorArcmin:record.diameter*60,minorArcmin:Number.isFinite(record.axisRatio)&&record.axisRatio>1?record.diameter*60/record.axisRatio:null,source:'PixInsight local catalog: '+catalog};
-      if(Number.isFinite(record.posAngle)&&record.posAngle>=0&&record.posAngle<180)size.positionAngleDeg=record.posAngle;
-      if(!ABL.validSize(size))size=null;
-   }
+   const size=isStar?null:record['ABL size']??ablChartSize(record,catalog);
    // Gaia XPSD records intentionally omit source identifiers. A positional
    // caption identifies the symbol on screen but is never a fabricated ID.
    return {designation:name,name:String(record['Common name']||name||(isStar?'Star at '+ABL.formatRA(record.posRD.x)+' '+ABL.formatDec(record.posRD.y):'')),type,aliases,ra:record.posRD.x,dec:record.posRD.y,
@@ -3045,7 +3069,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.0.0';
+const ABL_VERSION='1.0.4';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -3441,16 +3465,27 @@ function ablExtendedSizeRows(id,match){
    }
    return rows;
 }
-let ablSizeSources=null;
-function ablLocalMeasurements(match){
-   if(!ablSizeSources){
-      const files=new Map, sources=new Map;
-      for(const entry of ablChartCatalogs())if(entry.available&&entry.catalog.fields.includes('Diameter'))
-         files.set(entry.key==='collinder'?'Collinder':entry.catalog.id,entry.catalog.catalogPath);
+// Share one lazy CSV index between name lookups, Finder chart and Image review.
+// Chart records have a known file even without a configured name index.
+let ablSizeFiles=null,ablSizeSources=null;
+function ablSizeFile(identifier){
+   if(!ablSizeFiles){
+      ablSizeFiles=new Map;
+      for(const {available,catalog,label,key} of ablChartCatalogs())if(available&&catalog.fields.includes('Diameter')){
+         const id=key==='collinder'?'Collinder':catalog.id;
+         const source={id,path:catalog.catalogPath};
+         for(const name of [id,catalog.name,label])ablSizeFiles.set(name,source);
+      }
+   }
+   return ablSizeFiles.get(identifier);
+}
+function ablLocalMeasurements(match,file=null){
+   if(!file&&!ablSizeSources){
+      const sources=new Map;
       // ObjectNameSearch returns catalog titles, whereas ExtendedSources and
       // the local files use catalog identifiers. Resolve these per installation.
       for(const index of ObjectNameSearch.indexes())for(const {id,title} of index.header.catalogs){
-         if(!sources.has(title))sources.set(title,{id,path:files.get(id)});
+         if(!sources.has(title))sources.set(title,ablSizeFile(id)||{id});
          else if(sources.get(title)?.id!==id)sources.set(title,null);
       }
       ablSizeSources=sources;
@@ -3458,7 +3493,7 @@ function ablLocalMeasurements(match){
    const names=new Set([match.name,...(match.names||[])].map(ABL.norm).filter(Boolean));
    let size=null,angle=null;
    for(const title of match.catalogs||[]){
-      const source=ablSizeSources.get(title);
+      const source=file||ablSizeSources.get(title);
       if(!source)continue;
       try{
          let rows=[];
@@ -4712,10 +4747,9 @@ function ablMarkdownNotes(lines,heading,value){
 }
 function ablMarkdownSequence(lines,night,result,options){
    const {period}=night;
-   const {imaging,site,roundFor,from,to}=options;
-   // A valid shared range may miss this target. Invalid clock entries
-   // still stop the export before an existing report can be replaced.
-   const session=ablSessionWindows(result,period,from,to,true);
+   const {imaging,site,roundFor,requested}=options;
+   // A valid shared range can miss this particular target.
+   const session=ablClipSession(result,requested,true);
    if(!session){lines.push('','**Imaging sequence** · No usable time in this range.');return;}
    const {mode,filters}=roundFor(result);
    const {ordered,plan,cut,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=
@@ -4752,6 +4786,8 @@ function ablMarkdownSequence(lines,night,result,options){
 // or imaging date does not invalidate the visibility calculation.
 function ablPlanningMarkdown(night,rows,scope='All results',options={}){
    const {period,preferences:p}=night,{site=p,from='',to='',imaging=ablImagingPreferences()}=options;
+   // Validate once, even when no exported target has a usable interval.
+   const requested=ablSessionRange(period,from,to);
    const roundFor=options.roundFor??(r=>{
       const mode=ablTargetMode(r);
       return {mode,filters:ablPrepareRound(ablFilterInputs(mode,{}),imaging[mode],true,false)};
@@ -4800,7 +4836,7 @@ function ablPlanningMarkdown(night,rows,scope='All results',options={}){
       }
       if(rec.catalogSummary!==rec.objectType)ablMarkdownNotes(lines,'Catalog information',rec.catalogSummary);
       ablMarkdownNotes(lines,'Comments',rec.comments);
-      if(r.windows.length)ablMarkdownSequence(lines,night,r,{imaging,site,roundFor,from,to});
+      if(r.windows.length)ablMarkdownSequence(lines,night,r,{imaging,site,roundFor,requested});
    }
    lines.push('','---','','Generated by Astro Bucket List '+ABL_VERSION+' for PixInsight.');
    if(simbad)lines.push('','This report uses data from SIMBAD, operated at CDS, Strasbourg, France.');
@@ -5347,10 +5383,10 @@ function ablSessionTimeValue(combo){
 }
 
 // The evening's local noon is the origin, independent of the computer's
-// time zone. Intersect each interval separately to preserve visibility gaps.
-function ablSessionWindows(result,period,from,to,allowEmpty=false){
+// time zone. An empty pair of clock fields uses each target's full windows.
+function ablSessionRange(period,from,to){
    from=from.trim();to=to.trim();
-   if(!from&&!to)return result;
+   if(!from&&!to)return null;
    function clock(text,end){
       if(!text)return end?period.end:period.start;
       const m=/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?$/.exec(text);
@@ -5360,6 +5396,12 @@ function ablSessionWindows(result,period,from,to,allowEmpty=false){
    }
    const start=clock(from,false),end=clock(to,true);
    if(end<=start)throw Error('End must follow start within the observing night (noon to noon).');
+   return {start,end,from,to};
+}
+// Intersect each interval separately to preserve visibility gaps.
+function ablClipSession(result,requested,allowEmpty=false){
+   if(!requested)return result;
+   const {start,end,from,to}=requested;
    const windows=result.windows.map(([a,b])=>[Math.max(a,start),Math.min(b,end)]).filter(([a,b])=>a<b);
    if(!windows.length){
       if(allowEmpty)return null;
@@ -5367,6 +5409,9 @@ function ablSessionWindows(result,period,from,to,allowEmpty=false){
    }
    const clipped=!!(from&&windows[0][0]>start||to&&windows[windows.length-1][1]<end);
    return {windows,usable:ablPlanningDuration(windows),custom:true,clipped};
+}
+function ablSessionWindows(result,period,from,to,allowEmpty=false){
+   return ablClipSession(result,ablSessionRange(period,from,to),allowEmpty);
 }
 
 function ablOverheadMinutes(usable,percent=100){

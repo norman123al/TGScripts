@@ -1,4 +1,4 @@
-Astro Bucket List 1.0.0
+Astro Bucket List 1.0.4
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -180,6 +180,8 @@ sequence is a separate option for the same night. Review the coordinates
 and personal comments before sharing.
 
 Set filters and local start/end times in Imaging sequence before exporting.
+Markdown export checks the times even if no target is usable. Invalid times
+leave an existing file untouched. A valid range may exclude every target.
 You can export from any view. The report uses the current time limits for
 all targets, the shared broadband settings and each target's filter set and
 narrowband settings. Targets without a chosen set use HSO for narrowband
@@ -476,7 +478,9 @@ Update catalogs refreshes catalog angles even when a size is already known.
 If the lookup returns no angle, the existing angle stays in place. To fill
 only missing angles, choose Objects with no position angle for the current
 list or collection. This skips manual blanks and leaves all other properties
-unchanged. The results count angles filled or updated. Choose Save to keep
+unchanged. A galaxy pair or triplet has its own orientation. Its angle is
+excluded when updating a single galaxy, even at the same coordinates.
+The results count angles filled or updated. Choose Save to keep
 the changes.
 Catalog information combines the object description and catalog facts in one
 editable field, with matching lines reported once. Imported descriptions are
@@ -497,7 +501,9 @@ A primary identifier matching another main ID or alias requires a separation
 below 1 arcminute when both positions are known. Shared aliases, display
 names and nearby centers are clues only. One object can belong to many lists.
 Compare the two entries, edit either one or skip a finding. To merge, choose
-which entry to keep and confirm. The chosen values take priority. Lists,
+which entry to keep and confirm. The chosen values take priority. Merging
+resolves dimensions and position angle independently. A missing angle can
+come from the other entry. A deliberately cleared angle stays blank. Lists,
 aliases, comments and filters are combined, and an imaged target stays imaged.
 Save to persist changes. The guide explains the checks and review limits.
 Duplicate warnings identify the existing entry, catalog match and containing
@@ -635,7 +641,10 @@ marks catalog suggestions and gold marks the selection.
 
 Toggle Labels, Apparent sizes and Nebula contours independently. Circles
 and ellipses show the measured extent. A dashed ellipse means the position
-angle is unknown. Contours use the Finder chart outline source and brightness
+angle is unknown. A zero angle places the major axis north–south. For local
+catalog objects, Image review and Finder chart can recover both axes from
+a unique match by identifier and position in the same catalog.
+Contours use the Finder chart outline source and brightness
 level. Inspect the image before recording a match as imaged.
 
 Select one collection target on a solved image and choose Measure object.
@@ -926,7 +935,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.0.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.0.4.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
