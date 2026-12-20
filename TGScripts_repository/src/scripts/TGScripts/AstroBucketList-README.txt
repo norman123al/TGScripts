@@ -1,4 +1,4 @@
-Astro Bucket List 0.57.2
+Astro Bucket List 0.58.5
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -39,6 +39,17 @@ Expand Observing controls for Time and location, Ranking and results, and
 Actions. Rank by usable time, peak in darkness, name, observation start or
 observation end. Then by breaks ties using any of the remaining criteria.
 Time rankings use the longest window, earliest first across midnight.
+Opening Observing night highlights the current Table target and scrolls
+to its row. If Usable targets only hides it, the planner explains why.
+Clear that option in Configuration > Observing to see the target.
+Both graph legends name the target beside the blue curve, even when
+several rows are selected. Once planning finishes, select Show current
+target only beside Observing controls for a larger plot or imaging
+sequence. Clear the switch to restore the ranked rows and their selections.
+While focused, Export plan and Add to list use only the visible row if it
+matches the chosen result scope. The summary still covers the full plan.
+Changing the night, site or input targets clears focus. The main Table
+and its checkboxes stay unchanged.
 The altitude plot spans -30 to +90 degrees and labels local hours as space
 permits. The blue Sky strip above the plot marks the site's dark hours.
 In the plot below, green marks usable time for the selected target. Muted red
@@ -408,9 +419,11 @@ assignments modify the collection; chart settings and outline preferences do not
 Filters shows explicit filter mentions from comments unless you enter your
 own value through Edit object > Filters. Edited values, including a deliberately
 blank value, are saved with the collection.
-Apparent size shows measured major and minor diameters in arcminutes. Use
-Update catalogs for the selected object, missing sizes, or an entire list.
-Edit object lets you enter a manual size that catalog updates preserve.
+Apparent size shows the major and optional minor diameters in arcminutes.
+Look up and Update catalogs fill missing sizes from matching local catalog
+records. To fill gaps offline, choose Update catalogs, then Objects with
+no apparent size and Local catalogs only. Manual dimensions and deliberately
+blank sizes stay in effect until you select Use catalog size in Edit object.
 Catalog information combines the object description and catalog facts in one
 editable field, with matching lines reported once. Imported descriptions are
 retained here; Comments remains separate for imaging notes. Save persists
@@ -643,12 +656,28 @@ Preview recordings and the bounded vector tile cache remain in memory. Finder
 rendering, vector zoom and SVG/PDF export make no network connections.
 
 CATALOGS AND CHARTS
-Look up and Update catalogs search PixInsight's local indexes first and use
-SIMBAD for missing names or unavailable local indexes. Lookup source also
-offers explicit SIMBAD choices for richer descriptions, types and apparent
-sizes, even for locally known targets. Local indexes do not provide sizes.
-The source choice is retained for this manager session. Multiple exact local
-matches require a choice in the editor; bulk updates skip and report them.
+By default, Look up and Update catalogs search PixInsight's local indexes
+first and use SIMBAD for missing names or unavailable local indexes.
+Choose Local catalogs only to skip unmatched names without going online.
+Select SIMBAD explicitly for richer descriptions, types and apparent sizes,
+even for locally known targets. For a local match, the script reads
+dimensions from installed catalog files and local ExtendedSources databases.
+An unavailable size alone does not trigger a network request.
+The source choice is retained for this manager session.
+
+Update catalogs shows the current object, the local or SIMBAD source,
+the percentage complete and the number remaining. Stop keeps completed
+updates in memory. Choose Save in the main window to keep the changes.
+
+When several local entries match, Look up lets you choose one immediately.
+Update catalogs collects these objects under Multiple matches for review
+after the batch. Choose an object and compare the candidates by catalog,
+type, size, coordinates and separation from its position in the collection.
+Use selected applies the highlighted entry and advances to the next object.
+Skip leaves that object unchanged. Close leaves all unresolved objects
+unchanged. No local match and Lookup errors list other skipped objects and
+failed requests separately when applicable.
+
 Local refreshes preserve richer existing classifications and descriptions.
 Manual metadata, including unsaved edits and deliberately cleared fields, is
 retained. Edited coordinates are preserved; the reset symbol beside Enter
@@ -767,7 +796,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.57.2.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. Explicit SIMBAD lookup sends object identifiers over HTTPS to simbad.cfa.harvard.edu or simbad.cds.unistra.fr. Automatic mode uses SIMBAD for missing names or unavailable local indexes. Ambiguous local matches require a choice and do not trigger fallback. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.58.5.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

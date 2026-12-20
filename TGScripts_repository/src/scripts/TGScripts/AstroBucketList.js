@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.57.2 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.58.5 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.57.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.58.5. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.57.2 — portable data model and astronomy functions.
+/* Astro Bucket List 0.58.5 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.57.2', EXT = '_astroBucketList';
+   const VERSION = '0.58.5', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1864,7 +1864,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.57.2 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.58.5 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1872,7 +1872,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.57.2"
+#define VERSION "0.58.5"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2729,7 +2729,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.57.2';
+const ABL_VERSION='0.58.5';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
@@ -2860,7 +2860,7 @@ function ablWrite(path,doc){
 // Transport authentication and response validation are separate from a
 // publisher-provided digest. These live services do not supply such a digest.
 // Never describe a locally computed cache hash as authentication of the source.
-function ablTransfer(url,maxBytes,timeoutSeconds=30,contentType='text/plain'){
+function ablTransfer(url,maxBytes,timeoutSeconds=30,contentType='text/plain',keepGoing=null){
    if(!/^https:\/\/(?:simbad\.(?:cfa\.harvard\.edu|cds\.unistra\.fr)\/simbad\/sim-id|archive\.stsci\.edu\/cgi-bin\/dss_search)\?/.test(url))
       throw Error('Unsupported download address. An HTTPS SIMBAD or DSS endpoint is required.');
    let data=new ByteArray,transfer=new NetworkTransfer,start=Date.now(),stopped='';
@@ -2872,7 +2872,7 @@ function ablTransfer(url,maxBytes,timeoutSeconds=30,contentType='text/plain'){
    };
    transfer.onTransferProgress=function(){
       CoreApplication.processEvents();
-      if(console.abortRequested){stopped='Cancelled.';return false;}
+      if(console.abortRequested||keepGoing&&!keepGoing()){stopped='Cancelled.';return false;}
       if(Date.now()-start>1000*timeoutSeconds){stopped='The request timed out.';return false;}
       return true;
    };
@@ -2943,9 +2943,96 @@ function ablDSSImage(url,cache,files){
    }finally{if(check)check.clear();}
 }
 function ablBusy(dialog,label,operation,showConsole=true){
-   let wasEnabled=dialog.enabled,abort=console.abortEnabled;
-   dialog.enabled=false;console.abortEnabled=true;if(showConsole)console.show();console.writeln(label);CoreApplication.processEvents();
-   try{return operation();}finally{dialog.enabled=wasEnabled;console.abortEnabled=abort;}
+   // A modal progress dialog manages its own controls so Stop remains usable.
+   let wasEnabled=dialog?.enabled,abort=console.abortEnabled;
+   if(dialog)dialog.enabled=false;
+   try{
+      console.abortEnabled=true;if(showConsole)console.show();console.writeln(label);CoreApplication.processEvents();
+      return operation();
+   }finally{if(dialog)dialog.enabled=wasEnabled;console.abortEnabled=abort;}
+}
+// The name index identifies the object, but only the underlying catalog has
+// its dimensions. Index each installed CSV once, on demand, for batch updates.
+function ablIndexLocalSizes(path){
+   const lines=File.readLines(path,ReadTextOption.RemoveEmptyLines|ReadTextOption.TrimSpaces);
+   const index=new Map;
+   if(lines.length<2)return index;
+   const fields=line=>LocalFileCatalog.splitFields(line,',');
+   const headers=fields(lines[0]).map(s=>s.trim());
+   const [id,ra,dec,diameter,ratio,angle]=['id','alpha','delta','diameter','axisRatio','posAngle'].map(key=>headers.indexOf(key));
+   if(Math.min(id,ra,dec,diameter)<0)return index;
+   for(let i=1;i<lines.length;++i){
+      const row=fields(lines[i]),key=ABL.norm(row[id]);
+      if(!key||!row[ra]?.trim()||!row[dec]?.trim()||!row[diameter]?.trim())continue;
+      const major=Number(row[diameter]),axisRatio=Number(row[ratio]);
+      // CSV diameters are already in arcminutes. An absent ratio gives no
+      // minor axis, even if the catalog has a position angle.
+      const minor=Number.isFinite(axisRatio)&&axisRatio>=1?Math.min(major,Number((major/axisRatio).toPrecision(3))):null;
+      const entry={ra:Number(row[ra]),dec:Number(row[dec]),major,minor,angle:row[angle]?.trim()?Number(row[angle]):null};
+      if(!index.has(key))index.set(key,[]);
+      index.get(key).push(entry);
+   }
+   return index;
+}
+// ExtendedSources returns shapes intersecting the search cone. The nearest
+// object, an outline's bounding radius, or a point symbol is not a measurement.
+function ablExtendedSizeRows(id,match){
+   if(typeof XESDServer==='undefined'||!XESDServer.isAvailable(id))return [];
+   const search=new ExtendedSources;
+   search.command='search';search.database=id;search.centerRA=match.ra;search.centerDec=match.dec;
+   search.radius=30/3600;search.sourceLimit=256;search.loadOutlines=false;search.verbosity=0;
+   if(!search.executeGlobal())return [];
+   const rows=[];
+   for(const row of search.objects){
+      const shape=row[ExtendedSources.objects_shape];
+      if(shape!==XESDServer.Circle&&shape!==XESDServer.Ellipse)continue;
+      // XESD stores semiaxes in degrees. Drop floating-point storage noise.
+      const diameter=v=>Number((v*120).toPrecision(6));
+      const ellipse=shape===XESDServer.Ellipse;
+      rows.push({key:ABL.norm(row[ExtendedSources.objects_name]),ra:row[ExtendedSources.objects_ra],dec:row[ExtendedSources.objects_dec],
+         major:diameter(row[ExtendedSources.objects_a]),minor:ellipse?diameter(row[ExtendedSources.objects_b]):null,
+         angle:ellipse?row[ExtendedSources.objects_pa]:null});
+   }
+   return rows;
+}
+let ablSizeSources=null;
+function ablLocalSize(match){
+   if(!ablSizeSources){
+      const files=new Map, sources=new Map;
+      for(const entry of ablChartCatalogs())if(entry.available&&entry.catalog.fields.includes('Diameter'))
+         files.set(entry.key==='collinder'?'Collinder':entry.catalog.id,entry.catalog.catalogPath);
+      // ObjectNameSearch returns catalog titles, whereas ExtendedSources and
+      // the local files use catalog identifiers. Resolve these per installation.
+      for(const index of ObjectNameSearch.indexes())for(const {id,title} of index.header.catalogs){
+         if(!sources.has(title))sources.set(title,{id,path:files.get(id)});
+         else if(sources.get(title)?.id!==id)sources.set(title,null);
+      }
+      ablSizeSources=sources;
+   }
+   const names=new Set([match.name,...(match.names||[])].map(ABL.norm).filter(Boolean));
+   for(const title of match.catalogs||[]){
+      const source=ablSizeSources.get(title);
+      if(!source)continue;
+      try{
+         let rows=[];
+         if(source.path){
+            if(!source.index)source.index=ablIndexLocalSizes(source.path);
+            for(const name of names)rows.push(...(source.index.get(name)||[]));
+         }else rows=ablExtendedSizeRows(source.id,match).filter(r=>names.has(r.key));
+         // Use the same 30 arcsec tolerance as PixInsight's name index for
+         // merged nonstellar records. Never infer identity from proximity alone.
+         const exact=rows.filter(r=>Number.isFinite(r.ra)&&Number.isFinite(r.dec)&&
+            ObjectNameSearch.separation(match.ra,match.dec,r.ra,r.dec)<=30);
+         if(exact.length!==1)continue;
+         const r=exact[0],size={majorArcmin:r.major,minorArcmin:r.minor,source:'PixInsight local catalog: '+title};
+         if(Number.isFinite(r.angle)&&r.angle>=0&&r.angle<180)size.positionAngleDeg=r.angle;
+         if(ABL.validSize(size))return size;
+      }catch(e){
+         if(console.abortRequested)throw Error('Cancelled.');
+         console.warningln('Unable to read apparent sizes from '+title+': '+String(e));
+      }
+   }
+   return null;
 }
 // Name-index coordinates are ICRS at J2000. Catalog descriptions are not
 // available in these indexes; retain SIMBAD as an explicit enrichment source.
@@ -2963,10 +3050,21 @@ function ablLocalRecord(match,query){
    o[ABL.EXT]={objectId:ABL.uuid(),imaged:false,imagedOn:'',catalogMainId:main,aliases:Array.from(new Set(names.concat([query,main]))),
       catalogSummary:parts.join('\n'),catalogSource:'PixInsight local catalogs: '+catalogs.join(', '),catalogRetrieved:ABL.stamp(),
       catalogClass:star?'Star':'Nebula',positionFrame:'ICRS/J2000',catalogProvider:'local',localCatalogs:catalogs.slice()};
-   ABL.meta(o).catalogPosition=ABL.position(o);return o;
+   ABL.meta(o).catalogPosition=ABL.position(o);
+   if(match.exact&&!star){
+      // An unavailable size catalog must not discard a valid name match.
+      try{
+         const size=ablLocalSize(match);
+         if(size)ABL.meta(o).catalogAngularSize=size;
+      }catch(e){
+         if(console.abortRequested)throw Error('Cancelled.');
+         console.warningln('Apparent size unavailable for '+main+': '+String(e));
+      }
+   }
+   return o;
 }
 function ablLocalMatches(query){return ObjectNameSearch.search(query,false,100).filter(match=>match.exact);}
-function ablLookup(doc,query,serverIndex=0,refresh=false,mode='auto'){
+function ablLookup(doc,query,serverIndex=0,refresh=false,mode='auto',progress=null){
    query=String(query).trim();if(!query)throw Error('Enter a catalog identifier first.');
    if(query.length>200)throw Error('The catalog identifier is too long.');
    if(!refresh){let local=ABL.lookupLocal(doc,query);if(local)return local;}
@@ -2974,35 +3072,237 @@ function ablLookup(doc,query,serverIndex=0,refresh=false,mode='auto'){
       let matches=[];
       try{matches=ablLocalMatches(query);}catch(e){
          if(console.abortRequested)throw Error('Cancelled.');
+         if(mode==='local')throw e;
          console.warningln('Local catalog search unavailable: '+String(e)+'. Trying SIMBAD.');
       }
       if(console.abortRequested)throw Error('Cancelled.');
       if(matches.length===1)return ablLocalRecord(matches[0],query);
       if(matches.length>1){let error=Error('Several local catalog entries match '+query+'. Use Edit object to choose a match or select SIMBAD.');error.code='ABL_LOCAL_AMBIGUOUS';error.matches=matches;throw error;}
+      if(mode==='local'){let error=Error('No local catalog match for '+query+'.');error.code='ABL_LOCAL_MISSING';throw error;}
    }
    let errors=[];
    for(let index of [serverIndex,1-serverIndex]){
-      if(console.abortRequested)throw Error('Cancelled.');
+      // Announce each mirror before connecting, including automatic fallback.
+      const waiting=progress?()=>progress(index===0?'SIMBAD — Harvard':'SIMBAD — Strasbourg'):null;
+      if(console.abortRequested||waiting&&!waiting())throw Error('Cancelled.');
       let url=ABL_SERVERS[index]+'?Ident='+encodeURIComponent(query)+'&output.format=ASCII&otypedisp=V';
-      try{return ABL.parseSimbad(ablSimbadResponse(ablTransfer(url,2*1024*1024)),query,url);}
+      try{return ABL.parseSimbad(ablSimbadResponse(ablTransfer(url,2*1024*1024,30,'text/plain',waiting)),query,url);}
       catch(e){errors.push(e.message||String(e));if(/Cancelled/.test(String(e)))throw e;}
    }
    throw Error(errors.join('\n\n'));
 }
-// Ambiguity is a user decision. In bulk updates it remains a per-object error;
-// the editor presents every exact match, including its position and catalogs.
+// Keep the editor and batch updater on the same lookup policy. Offline mode
+// must never contact either SIMBAD mirror, even if an index is missing.
+const ABL_LOOKUP_SOURCES=[
+   {label:'Local catalogs, then SIMBAD',mode:'auto'},
+   {label:'SIMBAD — Harvard',mode:'simbad',server:0},
+   {label:'SIMBAD — Strasbourg',mode:'simbad',server:1},
+   {label:'Local catalogs only',mode:'local'}
+];
+function ablLookupSelector(parent,choice){
+   const control=new ComboBox(parent);
+   for(const source of ABL_LOOKUP_SOURCES)control.addItem(source.label);
+   control.currentItem=choice||0;
+   control.toolTip='Local catalogs fill missing sizes and preserve existing measurements. Choose Local catalogs only to skip unmatched names without contacting SIMBAD.';
+   return control;
+}
+function ablRefreshLookup(manager,query,choice,progress=null){
+   const source=ABL_LOOKUP_SOURCES[choice];
+   return manager.io.lookup(manager.doc,query,source.server||0,true,source.mode,progress);
+}
+// Present the same candidates in the editor and after a batch. Distance is
+// measured from the stored position and is only a comparison aid. Extended
+// objects can have different catalog centers, so never select by proximity.
+function ablMatchRows(tree,matches,query,record=null){
+   tree.clear();tree.headerVisible=true;tree.rootDecoration=false;tree.alternateRowColor=true;
+   const headers=['Object','Type','Apparent size','RA (J2000)','Dec (J2000)'];
+   if(record)headers.push('Separation');
+   headers.push('Catalogs');tree.numberOfColumns=headers.length;
+   for(const [i,title] of headers.entries())tree.setHeaderText(i,title);
+   const nodes=[];
+   for(const match of matches){
+      const n=new TreeBoxNode(tree);nodes.push(n);n.match=match;
+      try{n.found=ablLocalRecord(match,query);}
+      catch(e){n.problem=e.message||String(e);}
+      const size=n.found?ABL.catalogSize(n.found):null;
+      const values=[match.name,match.type||'',ABL.sizeText(size),ABL.formatRA(match.ra),ABL.formatDec(match.dec)];
+      if(record){
+         const distance=Number.isFinite(record.ra)&&Number.isFinite(record.dec)&&n.found?
+            ObjectNameSearch.separation(record.ra,record.dec,match.ra,match.dec):NaN;
+         values.push(!Number.isFinite(distance)?'—':distance<60?distance.toFixed(1)+'″':(distance/60).toFixed(2)+'′');
+      }
+      values.push((match.catalogs||[]).join(', '));
+      for(const [i,value] of values.entries())n.setText(i,value);
+      n.setToolTip(0,ABL.html((match.names||[]).join(', ')));
+      if(size)n.setToolTip(2,ABL.html(size.source));
+   }
+   for(let i=0;i<headers.length;++i)tree.adjustColumnWidthToContents(i);
+   return nodes;
+}
 class ABLLocalMatchDialog extends Dialog { constructor(parent,matches,query){
    super(parent);this.windowTitle='Choose local catalog object';this.autoDefaultButton=false;
-   this.info=new Label(this);this.info.wordWrapping=true;this.info.text='Several entries match '+query+'. Choose the intended object. Cancel keeps the editor unchanged; SIMBAD remains available in Lookup source.';
-   this.tree=new TreeBox(this);this.tree.numberOfColumns=5;this.tree.headerVisible=true;this.tree.rootDecoration=false;this.tree.alternateRowColor=true;
-   for(let [i,label] of ['Object','Type','RA (J2000)','Dec (J2000)','Catalogs'].entries())this.tree.setHeaderText(i,label);
-   this.nodes=[];for(let match of matches){let n=new TreeBoxNode(this.tree);n.match=match;n.setText(0,match.name);n.setText(1,match.type||'');n.setText(2,ABL.formatRA(match.ra));n.setText(3,ABL.formatDec(match.dec));n.setText(4,(match.catalogs||[]).join(', '));n.setToolTip(0,(match.names||[]).join(', '));this.nodes.push(n);}
-   for(let i=0;i<5;++i)this.tree.adjustColumnWidthToContents(i);
-   this.tree.setMinSize(this.logicalPixelsToPhysical(690),this.logicalPixelsToPhysical(150));
-   this.useButton=ablButton(this,'Use selected',()=>{if(this.tree.currentNode&&this.tree.currentNode.match){this.match=this.tree.currentNode.match;this.ok();}});this.useButton.enabled=false;
-   this.tree.onCurrentNodeUpdated=n=>{this.useButton.enabled=!!n&&!!n.match;};
+   this.info=new Label(this);this.info.wordWrapping=true;this.info.text='Several entries match '+ABL.html(query)+'. Choose the intended object. Cancel keeps the editor unchanged.';
+   this.tree=new TreeBox(this);this.nodes=ablMatchRows(this.tree,matches,query);
+   this.tree.setMinSize(this.logicalPixelsToPhysical(740),this.logicalPixelsToPhysical(150));
+   this.useButton=ablButton(this,'Use selected',()=>{const n=this.tree.selectedNodes[0];if(n?.found){this.match=n.match;this.ok();}});this.useButton.enabled=false;
+   this.tree.onNodeSelectionUpdated=()=>{this.useButton.enabled=!!this.tree.selectedNodes[0]?.found;};
    this.cancelButton=ablButton(this,'Cancel',()=>this.cancel());let buttons=new HorizontalSizer;buttons.addStretch();buttons.add(this.useButton);buttons.add(this.cancelButton);
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=8;this.sizer.add(this.info);this.sizer.add(this.tree);this.sizer.add(buttons);this.adjustToContents();
+}}
+// Apply a reviewed choice through the same validation, duplicate checks and
+// linked-list replacement as an unambiguous result. Count only committed rows.
+function ablApplyCatalogResult(doc,batch,record,found){
+   const replacement=ABL.refreshCatalog(record.object,found);
+   ABL.validateObject(replacement);ABL.replaceObject(doc,record.id,replacement);++batch.updated;
+   if(!record.size&&ABL.angularSize(replacement))++batch.sizesAdded;
+   if(!ABL.catalogSize(replacement))++batch.withoutSize;
+}
+class ABLCatalogChoices extends Control { constructor(parent,doc,batch,onChange){
+   super(parent);
+   const pending=batch.pending;
+   this.targets=new ComboBox(this);
+   for(const {record,query} of pending)this.targets.addItem(ABL.objectHeading(query,record.name));
+   this.current=new Label(this);this.current.wordWrapping=true;
+   this.tree=new TreeBox(this);this.tree.setMinSize(this.logicalPixelsToPhysical(800),this.logicalPixelsToPhysical(125));
+   this.tree.toolTip='Separation is the angular distance from the stored position. Catalogs may use different centers for an extended object.';
+   this.useButton=ablButton(this,'Use selected',()=>this.advance(true),'Apply the selected catalog entry to this object and continue.');
+   this.skipButton=ablButton(this,'Skip',()=>this.advance(false),'Leave this object unchanged and continue.');
+   const row=new HorizontalSizer;row.spacing=8;row.add(this.targets,100);row.add(this.useButton);row.add(this.skipButton);
+   this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(row);this.sizer.add(this.current);this.sizer.add(this.tree,100);
+   this.showTarget=()=>{
+      const item=pending[this.targets.currentItem];
+      this.useButton.enabled=false;
+      if(!item){
+         this.tree.clear();this.targets.enabled=this.skipButton.enabled=false;
+         this.current.text='No more matches to review.';return;
+      }
+      const {record,query,matches}=item;
+      const position=Number.isFinite(record.ra)&&Number.isFinite(record.dec)?
+         ABL.formatRA(record.ra)+'  '+ABL.formatDec(record.dec):'No saved position';
+      this.current.text=ABL.html(['In collection',record.objectType,position,record.size?'Size '+record.sizeText:''].filter(Boolean).join('  ·  '));
+      // Only fetch sizes for the displayed object, never for the whole queue.
+      this.nodes=ablMatchRows(this.tree,matches,query,record);
+   };
+   this.targets.onItemSelected=()=>this.showTarget();
+   this.tree.onNodeSelectionUpdated=()=>{
+      const n=this.tree.selectedNodes[0];this.useButton.enabled=!!n?.found;
+      this.useButton.toolTip=n?.problem||'Apply the selected catalog entry to this object and continue.';
+   };
+   this.advance=apply=>{
+      const i=this.targets.currentItem,item=pending[i];
+      if(!item)return;
+      if(apply){
+         const n=this.tree.selectedNodes[0];if(!n?.found||!item.matches.includes(n.match))return;
+         try{ablApplyCatalogResult(doc,batch,item.record,n.found);}
+         catch(e){this.current.text=ABL.html(e.message||String(e));return;}
+         ++batch.reviewed;
+      }else ++batch.skipped;
+      pending.splice(i,1);this.targets.removeItem(i);
+      if(pending.length)this.targets.currentItem=Math.min(i,pending.length-1);
+      this.showTarget();onChange();
+   };
+   this.showTarget();
+}}
+// Keep the scope, live progress and results in one modal dialog. The table
+// behind it cannot change the collection while the batch pumps GUI events.
+class ABLCatalogUpdateDialog extends Dialog { constructor(manager){
+   super(manager);this.windowTitle='Update catalogs';this.autoDefaultButton=false;
+   const px=n=>this.logicalPixelsToPhysical(n);
+   const selected=manager.selected(),all=ABL.records(manager.doc,manager.listId);
+   const choices=[],scopeName=manager.listId?'this list':'the collection';
+   this.setup=new Control(this);this.setup.sizer=new VerticalSizer;this.setup.sizer.spacing=8;
+   this.scope=new ComboBox(this.setup);this.source=ablLookupSelector(this.setup,manager.lookupSource);
+   if(selected){this.scope.addItem('Selected object: '+selected.designation);choices.push([selected]);}
+   this.scope.addItem('Objects with no apparent size in '+scopeName);choices.push(all.filter(r=>!r.size));
+   this.scope.addItem('All objects in '+scopeName);choices.push(all);
+   this.info=new Label(this);this.info.wordWrapping=true;
+   this.info.text='Local catalogs fill missing sizes and preserve manual edits. Automatic lookup uses SIMBAD for missing names. Review multiple matches when the update finishes.';
+   this.setup.sizer.add(ablRow(this.setup,'Update:',this.scope));this.setup.sizer.add(ablRow(this.setup,'Lookup source:',this.source));
+   this.meter=new Control(this);this.meter.setFixedHeight(px(9));this.fraction=0;
+   this.meter.onPaint=()=>{
+      const g=new Graphics(this.meter);
+      try{
+         g.fillRect(this.meter.boundsRect,new Brush(0xffc2c8ce));
+         const end=Math.floor(this.meter.width*this.fraction);
+         if(end>0)g.fillRect(0,0,end,this.meter.height,new Brush(0xff227bb7));
+      }finally{g.end();}
+   };
+   this.activity=new Label(this);this.activity.wordWrapping=true;
+   this.startButton=ablButton(this,'Update',()=>manager.safe(()=>this.run()));
+   this.cancelButton=ablButton(this,'Cancel',()=>this.running?this.stop():this.cancel());
+   this.stop=()=>{
+      this.stopped=true;this.cancelButton.enabled=false;
+      this.activity.text='Stopping… Completed updates will be kept.';
+   };
+   this.onClose=()=>{if(!this.running)return true;this.stop();return false;};
+   this.onHide=()=>{if(this.running)this.stopped=true;};
+   const buttons=new HorizontalSizer;buttons.spacing=6;buttons.addStretch();buttons.add(this.startButton);buttons.add(this.cancelButton);
+   this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=10;
+   this.sizer.add(this.info);this.sizer.add(this.setup);this.sizer.add(this.meter);this.sizer.add(this.activity);
+   this.details=new TabBox(this);this.hint=new Label(this);this.hint.wordWrapping=true;
+   this.sizer.add(this.details,100);this.sizer.add(this.hint);this.sizer.add(buttons);
+   this.meter.hide();this.activity.hide();this.details.hide();this.hint.hide();
+   this.setMinWidth(px(590));this.adjustToContents();
+
+   this.showCount=result=>{
+      this.fraction=result.processed/result.total;this.meter.update();
+      const remaining=result.total-result.processed;
+      this.info.text=(result.cancelled?'Stopped  ·  ':'')+result.processed+' of '+result.total+' complete  ·  '+
+         Math.floor(100*this.fraction)+'%  ·  '+(remaining?remaining+' remaining  ·  ':'')+result.updated+' updated';
+   };
+   this.progress=(result,query,phase)=>{
+      if(this.stopped)return false;
+      const now=Date.now(),changed=this.phase!==phase,newObject=this.currentQuery!==query;
+      if(changed||newObject){this.since=now;this.phase=phase;this.currentQuery=query;}
+      // Avoid repainting on every local hit or every network packet. Always
+      // paint a change of source before waiting for a synchronous transfer.
+      if(changed||(newObject&&phase!=='Local catalogs')||now-this.lastPaint>=80){
+         this.lastPaint=now;this.showCount(result);
+         const seconds=Math.floor((now-this.since)/1000);
+         this.activity.text=ABL.html(query)+'  ·  '+phase+(seconds?'  ·  '+seconds+' s':'');
+         CoreApplication.processEvents();
+      }
+      return !this.stopped&&!console.abortRequested;
+   };
+   this.run=()=>{
+      if(this.running||this.batch)return;
+      const targets=choices[this.scope.currentItem];
+      if(!targets.length){this.info.text='No objects need this update. Choose a different scope or cancel.';return;}
+      manager.lookupSource=this.source.currentItem;
+      this.running=true;this.startButton.hide();this.setup.hide();this.cancelButton.text='Stop';
+      this.meter.show();this.activity.show();this.activity.text='Starting…';this.adjustToContents();
+      try{
+         this.batch=manager.updateCatalogs(targets,manager.lookupSource,this.progress);
+         this.showResults(this.batch);
+      }finally{
+         this.running=false;this.cancelButton.text='Close';this.cancelButton.enabled=true;
+         this.adjustToContents();
+      }
+   };
+   this.showResults=result=>{
+      const summarize=()=>{
+         this.showCount(result);
+         this.activity.text=[result.sizesAdded+(result.sizesAdded===1?' missing size filled':' missing sizes filled'),
+            result.withoutSize?result.withoutSize+' updated without a catalog size':'',
+            result.pending.length?result.pending.length+' to review':'',result.skipped?result.skipped+' skipped':'',
+            result.unmatched?result.unmatched+' unmatched':'',result.errors.length?result.errors.length+' failed':''].filter(Boolean).join('  ·  ');
+         this.hint.text=(result.pending.length?'Choose a match or skip this object. Close leaves unresolved objects unchanged. ':'')+
+            (result.updated?'Save the collection to keep your updates.':result.pending.length?'':'No changes have been applied.');
+      };
+      if(result.pending.length){
+         this.review=new ABLCatalogChoices(this.details,manager.doc,result,summarize);
+         this.details.addPage(this.review,'Multiple matches');
+      }
+      const report=(title,lines)=>{
+         if(!lines.length)return;
+         const box=new TextBox(this.details);box.readOnly=true;box.font=this.font;box.setMinHeight(px(140));
+         box.text=ABL.html(lines.join('\n'));this.details.addPage(box,title+' ('+lines.length+')');
+      };
+      report('No local match',result.missing);
+      report('Lookup errors',result.errors);
+      this.details.visible=this.details.numberOfPages>0;
+      this.hint.show();summarize();
+   };
 }}
 function ablDialogValue(parent,title,name,description){
    let d=new Dialog(parent);d.windowTitle=title;
@@ -3163,9 +3463,8 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       this.membershipTree.adjustColumnWidthToContents(0);
       this.membershipTree.toolTip='Checked lists contain this object. Check or uncheck memberships, then Apply. The object can belong to several lists; unchecking every list keeps it in the collection. Cancel discards membership changes. Create new lists in the main window.';
    }
-   this.idEdit.toolTip='Examples: M 31, NGC 7000, LDN 1228, PK 164+31.1. Local catalogs are searched first. Select SIMBAD for richer descriptions, classifications and apparent dimensions.';
-   this.server=new ComboBox(this);for(let label of ['Local catalogs, then SIMBAD','SIMBAD — Harvard','SIMBAD — Strasbourg'])this.server.addItem(label);this.server.currentItem=parent.lookupSource||0;
-   this.server.toolTip='Local catalogs resolve exact names and aliases without a connection. Missing names fall back to SIMBAD. Choose SIMBAD explicitly to request richer data even when a local match exists. Manual edits are retained.';
+   this.idEdit.toolTip='Examples: M 31, NGC 7000, LDN 1228, PK 164+31.1. Local catalogs supply coordinates and available apparent dimensions. Select SIMBAD for additional catalog data.';
+   this.server=ablLookupSelector(this,parent.lookupSource);
    this.lookupButton=ablButton(this,'Look up',()=>{
       try{let previousObject=ABL.copy(this.source);ABL.setCatalogInformation(previousObject,this.catalogText.text);this.applyObjectType(previousObject);
          let previous=ABL.meta(previousObject);previous.notes=ABL.cleanNotes(this.notesEdit.text);
@@ -3177,7 +3476,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
          ABL.setTargetBand(previousObject,this.bandSelect.values[this.bandSelect.currentItem]);
          if(this.useCatalogSize.checked)delete previous.angularSize;else previous.angularSize=ABL.manualSize(this.majorEdit.text,this.minorEdit.text);
          let found,choice=this.server.currentItem;
-         try{found=ablBusy(this,'Looking up '+this.idEdit.text+(choice?' in SIMBAD…':' in local catalogs…'),()=>parent.io.lookup(parent.doc,this.idEdit.text,choice===2?1:0,true,choice?'simbad':'auto'));}
+         try{found=ablBusy(this,'Looking up '+enteredId+' using '+ABL_LOOKUP_SOURCES[choice].label+'…',()=>ablRefreshLookup(parent,enteredId,choice));}
          catch(e){if(e.code!=='ABL_LOCAL_AMBIGUOUS')throw e;let picker=new ABLLocalMatchDialog(this,e.matches,enteredId);if(!parent.executeDialog(picker))return;found=ablLocalRecord(picker.match,enteredId);}
          this.lookupPerformed=true;this.source=ABL.refreshCatalog(previousObject,found);
          ABL.setStellariumLabel(this.source,enteredId,enteredLabel);this.idEdit.text=enteredId;this.fill();parent.lookupSource=choice;
@@ -3238,7 +3537,8 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
    this.fillSize=()=>{let size=this.useCatalogSize.checked?ABL.catalogSize(this.source):ABL.angularSize(this.source);
       this.majorEdit.text=size?String(size.majorArcmin):'';this.minorEdit.text=size&&size.minorArcmin?String(size.minorArcmin):'';
       this.majorEdit.enabled=this.minorEdit.enabled=!this.useCatalogSize.checked;
-      this.sizeSource.text=this.useCatalogSize.checked?(size?'Catalog: '+(size.source||'imported measurement'):'Catalog size unavailable; use Look up or uncheck Use catalog size to enter dimensions.'):'Manual dimensions are retained when catalogs are updated.';};
+      const source=String(size?.source||'imported measurement').replace(/^PixInsight local catalog: /,'PixInsight ');
+      this.sizeSource.text=this.useCatalogSize.checked?(size?'Size from '+source:'Catalog size unavailable. Use Look up or uncheck Use catalog size to enter dimensions.'):'Manual dimensions are retained when catalogs are updated.';};
    this.useCatalogSize.onCheck=()=>this.fillSize();
    let sizeRow=new HorizontalSizer;sizeRow.spacing=6;sizeRow.add(this.majorEdit);let times=new Label(this);times.text='×';sizeRow.add(times);sizeRow.add(this.minorEdit);sizeRow.addSpacing(8);sizeRow.add(this.useCatalogSize);sizeRow.addStretch();
    this.raEdit.toolTip='J2000 right ascension: decimal degrees, or hh:mm:ss / 12h34m56s.';
@@ -3934,7 +4234,7 @@ function ablGraphEvents(night,result,site,range,filters,schedule,now){
 
 // Measure the legend at the current UI scale. Wrapping changes the plot's
 // origin, so painting and cursor hit testing use the same layout.
-function ablGraphLegend(night,filters,schedule,airmass,events,font,left,right,scale){
+function ablGraphLegend(night,filters,schedule,airmass,events,font,left,right,scale,record){
    const items=[],lineHeight=Math.max(scale(18),font.height+scale(4)),gap=scale(14);
    let x=left,y=lineHeight;
    const newLine=()=>{x=left;y+=lineHeight;};
@@ -3943,7 +4243,19 @@ function ablGraphLegend(night,filters,schedule,airmass,events,font,left,right,sc
       if(x>left&&x+width>right)newLine();
       items.push({x,y,text,color,kind,fill});x+=width+gap;
    };
-   add('Target',0xff72c8ff);add('Moon',0xffe8c465);add('Sun',filters?0xffe5b197:0xffc9a58b);
+   // Keep the catalog identifier visible when the row scrolls off screen.
+   let target=record?ABL.objectHeading(record.designation,record.name):'Target';
+   const maxWidth=Math.min(scale(320),(right-left)*.4);
+   if(font.width(target)>maxWidth){
+      const chars=Array.from(target);
+      let lo=0,hi=chars.length;
+      while(lo<hi){
+         const mid=Math.ceil((lo+hi)/2);
+         if(font.width(chars.slice(0,mid).join('')+'…')<=maxWidth)lo=mid;else hi=mid-1;
+      }
+      target=chars.slice(0,lo).join('')+'…';
+   }
+   add(target,0xff72c8ff);add('Moon',0xffe8c465);add('Sun',filters?0xffe5b197:0xffc9a58b);
    if(night.preferences.horizonEnabled)add('Horizon/min',0xffe6a861);
    if(airmass)add('Airmass (right)',0xffeda2e3,'airmass');
    // Keep related swatches together when the graph is narrow.
@@ -5071,6 +5383,9 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.controlsSection=new Control(this);
    this.controlsBar=new SectionBar(this,'Observing controls');
    ablStableSection(manager,this.controlsBar,this.controlsSection);
+   this.focusOnly=new CheckBox(this);this.focusOnly.text='Show current target only';this.focusOnly.enabled=false;
+   this.focusOnly.toolTip='Show just the highlighted row in Observing night. Clear to restore the ranked rows and their export selections.';
+   const controlsHeader=new HorizontalSizer;controlsHeader.spacing=12;controlsHeader.add(this.controlsBar,100);controlsHeader.add(this.focusOnly);
    this.timeGroup=ablGroup(this.controlsSection,'Time and location');
    this.rankGroup=ablGroup(this.controlsSection,'Ranking and results');
    this.actionsGroup=ablGroup(this.controlsSection,'Actions');
@@ -5121,7 +5436,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.exportRows=()=>!this.night||this.completedKey!==this.key?[]:(this.nodes||[]).filter(n=>this.exportScope.currentItem===0||this.exportScope.currentItem===1&&ablHasUsableTime(n.result,this.night.minimumUsableMinutes)||this.exportScope.currentItem===2&&n.selected).map(n=>n.result);
    this.updateExport=()=>{
       const scope=this.exportScope.currentItem,ready=this.night&&this.completedKey===this.key&&this.nodes.length>0;
-      const enabled=!!ready&&(scope===0||scope===1&&this.usableCount>0||scope===2&&this.tree.selectedNodes.length>0);
+      const enabled=!!ready&&(scope===0||scope===1&&this.displayedUsableCount>0||scope===2&&this.tree.selectedNodes.length>0);
       if(this.exportButton)this.exportButton.enabled=enabled;if(this.planListButton)this.planListButton.enabled=enabled;
    };
    this.chooseExportPath=()=>{let d=new SaveFileDialog;d.caption='Export observing plan';d.filters=[['CSV table','*.csv'],['PDF document','*.pdf']];d.defaultExtension='csv';d.overwritePrompt=true;d.initialPath='Observing-plan-'+this.date+'.csv';return manager.executeDialog(d)?d.filePath:'';};
@@ -5170,6 +5485,23 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.tree.numberOfColumns=columns.length;
    columns.forEach((label,i)=>this.tree.setHeaderText(i,label));
    this.tree.toolTip='Double-click a row to open its Finder chart.';
+   // The target ID survives a re-ranking that replaces all TreeBox nodes.
+   let displayedId='',pendingTableId='',hiddenSelections=new Set;
+   const showTarget=node=>{
+      displayedId=node?.result?.record.id||'';
+      this.focusOnly.enabled=!this.pendingRedraw&&(!!node||this.focusOnly.checked);
+      this.updatePlot(node?.result||null);
+   };
+   const setFocusOnly=enabled=>{
+      this.focusOnly.checked=enabled;
+      if(enabled)this.tree.setFixedHeight(2*this.tree.font.height+this.logicalPixelsToPhysical(40));
+      else{this.tree.setVariableHeight();this.tree.setMinHeight(this.logicalPixelsToPhysical(160));}
+   };
+   this.focusOnly.onCheck=checked=>{
+      if(checked)pendingTableId='';
+      setFocusOnly(checked&&!!displayedId);
+      this.rebuild();
+   };
    this.graph=new Control(this);this.graph.setMinSize(this.logicalPixelsToPhysical(620),this.logicalPixelsToPhysical(238));this.graph.mouseTracking=true;
    this.cursorTime=null;this.cursorHeld=false;
    this.resetCursor=()=>{this.cursorHeld=false;this.cursorTime=null;};
@@ -5210,19 +5542,25 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const index=ABL_PLANNING_VIEWS.findIndex(view=>view.key===key);
       if(index>=0&&index!==this.view.currentItem){this.view.currentItem=index;showView();}
    };
-   this.tree.onCurrentNodeUpdated=node=>{if(!this.building){this.selectedId=node?.result?.record.id||'';this.updatePlot();}};
+   this.tree.onCurrentNodeUpdated=node=>{if(!this.building){pendingTableId='';this.selectedId=node?.result?.record.id||'';showTarget(node);}};
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
-   this.refreshInput=()=>{this.refreshSites();this.setRecords((manager.nodes||[]).map(n=>n.record),manager.selected?.()?.id||'');this.updateExport();};
+   this.refreshInput=(entering=false)=>{this.refreshSites();this.setRecords((manager.nodes||[]).map(n=>n.record),manager.selected?.()?.id||'',entering);this.updateExport();};
    this.clearResults=()=>{
       this.resetCursor();
+      displayedId='';hiddenSelections.clear();this.focusOnly.enabled=false;
+      if(this.focusOnly.checked)setFocusOnly(false);
       this.night=null;this.results=[];this.plotResult=null;this.completedKey='';
       if(this.view.currentItem!==0)this.sequence.showTarget();
       this.building=true;try{this.tree.clear();this.nodes=[];this.tree.enabled=true;}finally{this.building=false;}
       this.graph.update();this.updateExport();
    };
-   this.setRecords=(records,selection)=>{
+   this.setRecords=(records,selection,entering=false)=>{
       this.records=records;
-      if(selection!==this.inputSelection){this.inputSelection=selection;this.selectedId=selection;}
+      // Revisit the Table target on tab entry even if its ID hasn't changed.
+      // Ordinary refreshes (including export) respect a choice made in this tab.
+      const syncTable=selection!==this.inputSelection||entering&&!!selection;
+      const changedTarget=syncTable&&selection!==this.selectedId;
+      if(syncTable){this.inputSelection=selection;this.selectedId=selection;pendingTableId=selection;}
       // Display and sequence options reuse the calculated night and ranked results.
       const {plotRange,beforeDuskHours,afterDawnHours,showAirmass,flipEnabled,flipDurationMinutes,...observingLimits}=manager.planningPreferences;
       let key=JSON.stringify([this.date,observingLimits,records.map(r=>[r.id,r.designation,r.name,r.band,ABL.position(r.object)])]);
@@ -5233,12 +5571,14 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          if(!records.length){this.pendingRedraw=false;showPlanStatus('No objects shown in Table. Adjust its list or filters to plan targets.');return;}
          this.pendingRedraw=true;showPlanStatus('Ready to plan '+records.length+' objects shown in Table.');this.queueRedraw();
       }else if(this.night){
-         if(this.displayedUsableOnly!==manager.previewPreferences.planningUsableOnly||this.night.minimumUsableMinutes!==manager.previewPreferences.minimumUsableMinutes)this.rebuild();
+         const resetFocus=this.focusOnly.checked&&changedTarget;
+         if(resetFocus)setFocusOnly(false);
+         if(resetFocus||this.displayedUsableOnly!==manager.previewPreferences.planningUsableOnly||this.night.minimumUsableMinutes!==manager.previewPreferences.minimumUsableMinutes)this.rebuild();
          else if(!this.job?.removingRows)this.selectCurrent();
       }
    };
    this.queueRedraw=()=>{this.redrawTimer.stop();if(this.pendingRedraw&&!this.disposed&&manager.tabs.currentPageIndex===3&&manager.visible){this.redrawTimer.interval=.001;this.redrawTimer.start();}};
-   this.activate=()=>{this.refreshInput();this.syncDefaultView();this.syncClock();this.queueRedraw();};
+   this.activate=()=>{this.refreshInput(true);this.syncDefaultView();this.syncClock();this.queueRedraw();};
    this.step=(budget=25)=>{
       if(!this.pendingRedraw||this.disposed)return;
       try{
@@ -5266,16 +5606,38 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       this.step();this.queueRedraw();
    };
    this.selectCurrent=()=>{
-      const current=this.tree.currentNode;
+      const current=this.tree.currentNode,id=pendingTableId||this.selectedId;
       let node=null;
-      if(this.selectedId)node=current?.result?.record.id===this.selectedId?current:this.nodes?.find(n=>n.result.record.id===this.selectedId);
-      if(!node&&(!this.pendingRedraw||!this.selectedId))node=this.nodes?.[0];
-      // TreeBox current-node assignment can select the focused row. Restore
-      // the exact export selection, including an explicitly empty selection.
-      if(node&&node!==this.tree.currentNode){const selected=this.tree.selectedNodes,wasSelected=node.selected;this.building=true;try{this.tree.currentNode=node;node.selected=wasSelected;for(const n of selected)n.selected=true;}finally{this.building=false;}}
+      if(id)node=current?.result?.record.id===id?current:this.nodes?.find(n=>n.result.record.id===id);
+      // A filtered-out Table target can become visible again after changing
+      // the observing limits. Keep it separate from the fallback graph row.
+      if(!node&&!this.pendingRedraw&&id&&id===this.inputSelection)pendingTableId=id;
+      const fromTable=!!node&&!!pendingTableId;
+      if(!node&&(!this.pendingRedraw||!id))node=this.nodes?.[0];
+      const changed=node&&node.result.record.id!==displayedId;
+      if(node&&(node!==current||changed||fromTable)){
+         // Use the same native row highlight as Table. Move a single highlight
+         // with the plot, but preserve explicit multi-selections and deselections
+         // when TreeBox recreates the rows for the same target.
+         const selected=this.tree.selectedNodes,wasSelected=node.selected;
+         const follow=changed&&(!selected.length||selected.length===1&&selected[0].result.record.id===displayedId);
+         this.building=true;
+         try{
+            this.tree.currentNode=node;
+            if(follow){
+               if(selected.length)selected[0].selected=false;
+               node.selected=true;
+            }else{
+               node.selected=fromTable||wasSelected;
+               for(const n of selected)n.selected=true;
+            }
+            this.tree.setNodeIntoViewport(node);
+            if(fromTable)pendingTableId='';
+         }finally{this.building=false;}
+      }
       // An explicitly chosen target may still be waiting for its calculation.
-      if(!this.pendingRedraw)this.selectedId=node?.result.record.id||'';
-      this.updatePlot(node?.result||null);
+      if(fromTable||!this.pendingRedraw)this.selectedId=node?.result.record.id||'';
+      showTarget(node);
    };
    const altitudeHeading=p=>p.horizonEnabled?'Clear horizon':'Above '+p.minAltitude+'°';
    const insertRow=(r,index,selected)=>{
@@ -5293,14 +5655,15 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const p=this.night.preferences,period=this.night.period,dark=ablPlanningDuration(this.night.darkIntervals);
       planText=(p.siteName||'Observing site')+' · '+p.latitude.toFixed(3)+'°, '+p.longitude.toFixed(3)+'° · '+this.date+' → '+ablPlanningLocalISO(period.end,period).slice(0,10)+' · '+ablPlanningTimeContext(period)+'\n'+usableCount+' / '+this.results.length+' targets usable (minimum '+ablMinimumTimeText(this.night.minimumUsableMinutes)+') · Darkness '+ablPlanningHours(dark)+' (Sun ≤ '+p.sunAltitude+'°) · Altitude ≥ '+p.minAltitude+'°'+(p.horizonEnabled?' + horizon':'')+' · '+ablSiteMoonLimitText(p);
    };
-   const rowPadding=this.logicalPixelsToPhysical(18),nameWidth=this.logicalPixelsToPhysical(240),rowFont=this.tree.font;
+   const rowPadding=this.logicalPixelsToPhysical(18),nameWidth=this.logicalPixelsToPhysical(320),rowFont=this.tree.font;
    this.initPublication=job=>{
       this.displayedUsableOnly=manager.previewPreferences.planningUsableOnly;
       this.night.minimumUsableMinutes=manager.previewPreferences.minimumUsableMinutes;
       this.tree.setHeaderText(2,altitudeHeading(this.night.preferences));
       job.widths=columns.map((_,i)=>rowFont.width(this.tree.headerText(i))+rowPadding);
       for(let i=0;i<columns.length;++i)this.tree.setColumnWidth(i,job.widths[i]);
-      job.published=0;job.usable=0;job.nextUpdate=0;
+      job.focusId=this.focusOnly.checked?this.selectedId:'';
+      job.published=0;job.usable=0;job.displayedUsable=0;job.nextUpdate=0;
    };
    this.publishRows=(job,deadline)=>{
       // Keep established TreeBox nodes (and their selection). Insert after
@@ -5327,8 +5690,11 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          while(!job.removingRows&&job.published<limit&&Date.now()<deadline){
             const r=job.results[job.published++],minimum=this.night.minimumUsableMinutes;
             if(r.usable>0)r.status=ablPositiveTimeStatus(r,minimum);
-            if(ablHasUsableTime(r,minimum))++job.usable;
+            const usable=ablHasUsableTime(r,minimum);
+            if(usable)++job.usable;
             else if(this.displayedUsableOnly)continue;
+            if(job.focusId&&r.record.id!==job.focusId)continue;
+            if(usable)++job.displayedUsable;
             let lo=0,hi=this.nodes.length;
             while(lo<hi){const mid=Math.floor((lo+hi)/2);if(compareRows(r,this.nodes[mid].result)<0)hi=mid;else lo=mid+1;}
             const cells=insertRow(r,lo,job.selection.delete(r.record.id));
@@ -5345,19 +5711,33 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const caughtUp=!job.removingRows&&job.published===job.index;
       if(caughtUp&&job.index===job.total){
          this.completedKey=job.key;this.job=null;this.pendingRedraw=false;this.stopButton.visible=false;
-         this.usableCount=job.usable;updateSummary(job.usable);
+         // IDs left over from the replay belong to rows hidden by focus.
+         // Restore them on the next replay without selecting the plotted row.
+         hiddenSelections=job.focusId?job.selection:new Set;
+         this.displayedUsableCount=job.displayedUsable;updateSummary(job.usable);
       }else if(job.removingRows)planText='Updating table…';
       else planText=job.index===job.total?'Updating table: '+job.published+' / '+job.index+' targets…':'Planning '+job.index+' / '+job.total+' objects…';
-      if(caughtUp){this.selectCurrent();this.updateExport();job.nextUpdate=Date.now()+750;}
+      if(caughtUp){
+         this.selectCurrent();this.updateExport();
+         // Later batches can move a previously plotted target off screen.
+         if(!this.pendingRedraw&&this.tree.currentNode)this.tree.setNodeIntoViewport(this.tree.currentNode);
+         job.nextUpdate=Date.now()+750;
+      }
       else showMessage();
    };
    this.rebuild=()=>{
       if(!this.night)return;
+      if(this.focusOnly.checked){
+         const current=this.results.find(r=>r.record.id===this.selectedId);
+         if(!current||manager.previewPreferences.planningUsableOnly&&!ablHasUsableTime(current,manager.previewPreferences.minimumUsableMinutes))
+            setFocusOnly(false);
+      }
+      this.focusOnly.enabled=false;
       // A completed plan already has every result. Start its publication at
       // row zero, with the calculation cursor at the end of the cached night.
       if(!this.job){
          const count=this.results.length;
-         this.job={key:this.key,night:this.night,results:this.results,total:count,index:count,selection:new Set};
+         this.job={key:this.key,night:this.night,results:this.results,total:count,index:count,selection:hiddenSelections};
       }
       const job=this.job;
       this.pendingRedraw=true;this.completedKey='';this.updateExport();
@@ -5382,6 +5762,13 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          const minimum=this.night.minimumUsableMinutes;
          targetText=(minimum?'No target has at least '+ablMinimumTimeText(minimum)+' of usable time.':'No target has any usable time.')+' Clear “Usable targets only” in Configuration → Observing to see each target’s status.';
       }
+      if(pendingTableId&&!this.pendingRedraw&&this.displayedUsableOnly){
+         const hidden=this.results.find(r=>r.record.id===pendingTableId);
+         if(hidden){
+            const showing=row?' Showing '+ABL.objectHeading(row.record.designation,row.record.name)+'.':'';
+            targetText=ABL.objectHeading(hidden.record.designation,hidden.record.name)+' hidden by “Usable targets only” ('+hidden.status+').'+showing+'\n'+targetText;
+         }
+      }
       if(this.cursorTime!==null){
          const range=ablPlanningPlotRange(this.night,manager.planningPreferences);
          if(this.cursorTime<range.start||this.cursorTime>range.end)this.resetCursor();
@@ -5396,7 +5783,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const width=Math.max(1,this.graph.width-left-scale(airmass?43:16));
       const range=ablPlanningPlotRange(this.night,site),duration=range.end-range.start;
       const events=ablGraphEvents(this.night,this.plotResult,site,range,filters,this.sequence.plotSchedule,now);
-      const legend=ablGraphLegend(this.night,filters,this.sequence.plotSchedule,airmass,events,this.font,left,left+width,scale);
+      const legend=ablGraphLegend(this.night,filters,this.sequence.plotSchedule,airmass,events,this.font,left,left+width,scale,this.plotResult?.record);
       const top=legend.bottom+scale(filters?39:20),height=Math.max(1,this.graph.height-top-scale(50));
       return {left,top,width,height,range,filters,airmass,events,legend,x:t=>left+(t-range.start)/duration*width,
          airY:value=>top+(5-value)*height/4,
@@ -5524,7 +5911,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          ablDrawGraphLegend(g,plot.legend,scale);
       }finally{g.end();}
    };
-   this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.controlsBar);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
+   this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(controlsHeader);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
    this.dispose=()=>{this.disposed=true;this.pendingRedraw=false;this.redrawTimer.stop();this.clockTimer.stop();this.job=null;this.night=null;this.results=[];this.plotResult=null;};
 }}
 
@@ -7634,7 +8021,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       if(!this.confirm('Remove '+r.designation+' from this list? The object stays in the collection and remains available in All objects.'))return;
       if(ABL.removeFromList(this.doc,this.listId,r.id)){this.changed();this.refreshTree();}
    }),'Remove only the current list membership. The object and its information remain in the collection.');
-   this.catalogButton=ablButton(this.tablePage,'Update catalogs…',()=>this.safe(()=>this.chooseCatalogUpdate()),'Refresh coordinates, object type and available angular dimensions from SIMBAD. Personal notes, imaging status, filters and manual sizes are retained.');
+   this.catalogButton=ablButton(this.tablePage,'Update catalogs…',()=>this.safe(()=>this.chooseCatalogUpdate()),'Fill missing sizes or update catalog information from local catalogs or SIMBAD. Personal notes, imaging status, filters and manual sizes are retained.');
    this.addToListButton=ablButton(this.tablePage,'Add selected to list…',()=>this.safe(()=>this.transferSelected('add')),'Add checked objects to an existing or new list. With no checks, use highlighted rows. Hidden checked objects are included; existing memberships are kept.');
    this.moveToListButton=ablButton(this.tablePage,'Move selected to list…',()=>this.safe(()=>this.transferSelected('move')),'Move checked objects, or highlighted rows when none are checked. Choose the source and destination in the dialog; other list memberships are kept.');
    this.checkSelectedButton=ablButton(this.tablePage,'Check selected',()=>this.checkForExport(true,true),'Check all highlighted rows for list actions or export. Use Ctrl-click for individual rows or Shift-click for a range. Existing checks are retained.');
@@ -7913,39 +8300,45 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       if(this.listId&&!d.editedListIds.includes(this.listId))this.listId='';
       this.changed();this.refreshLists(r.id);
    }};
-   this.updateCatalogs=(targets,choice=this.lookupSource||0)=>{
+   this.updateCatalogs=(targets,choice=this.lookupSource||0,progress=null)=>{
       // Each object is committed only after a successful lookup/validation.
-      // Console cancellation keeps completed updates, which still require Save.
-      let result={updated:0,withoutSize:0,errors:[],cancelled:false};
-      try{ablBusy(this,'Updating '+targets.length+' catalog objects…',()=>{
+      // Stop and console cancellation keep completed updates for an explicit Save.
+      const result={total:targets.length,processed:0,updated:0,sizesAdded:0,withoutSize:0,unmatched:0,missing:[],
+         pending:[],reviewed:0,skipped:0,errors:[],cancelled:false};
+      const source=ABL_LOOKUP_SOURCES[choice];
+      try{ablBusy(progress?null:this,'Updating '+targets.length+' catalog objects…',()=>{
          for(let i=0;i<targets.length;++i){
-            CoreApplication.processEvents();if(console.abortRequested){result.cancelled=true;break;}
-            let r=targets[i],query=String(r.designation).replace(/\s+marker$/i,'');
+            const r=targets[i],query=String(r.designation).replace(/\s+marker$/i,'');
+            const tick=progress?phase=>progress(result,query,phase):null;
+            CoreApplication.processEvents();
+            if(console.abortRequested||tick&&!tick(source.mode==='simbad'?source.label:'Local catalogs')){result.cancelled=true;break;}
             console.writeln('['+(i+1)+'/'+targets.length+'] '+query);
-            try{let found=this.io.lookup(this.doc,query,choice===2?1:0,true,choice?'simbad':'auto'),replacement=ABL.refreshCatalog(r.object,found);
-               ABL.validateObject(replacement);ABL.replaceObject(this.doc,r.id,replacement);this.changed();++result.updated;
-               if(!ABL.catalogSize(replacement))++result.withoutSize;
+            try{
+               const found=ablRefreshLookup(this,query,choice,tick);
+               ablApplyCatalogResult(this.doc,result,r,found);
             }catch(e){if(console.abortRequested||/Cancelled/.test(String(e))){result.cancelled=true;break;}
-               result.errors.push(query+': '+String(e));console.warningln(query+': '+String(e));}
+               if(e.code==='ABL_LOCAL_AMBIGUOUS')result.pending.push({record:r,query,matches:e.matches});
+               else if(e.code==='ABL_LOCAL_MISSING'){result.missing.push(query);++result.unmatched;console.writeln(e.message);}
+               else{
+                  const reason=Array.from(new Set(String(e.message||e).split(/\r?\n/).filter(Boolean))).join(' / ');
+                  result.errors.push(query+': '+reason);console.warningln(query+': '+reason);
+               }
+            }
+            ++result.processed;
          }
-      });}finally{this.refreshTree();}
+      },!progress);}finally{
+         // Compare the collection to its saved state once, even on Stop.
+         if(result.updated)this.changed();
+         this.refreshTree();
+      }
       return result;
    };
    this.chooseCatalogUpdate=()=>{
-      let selected=this.selected(),all=ABL.records(this.doc,this.listId),d=new Dialog(this);d.windowTitle='Update catalog information';
-      let scope=new ComboBox(d),choices=[];
-      if(selected){scope.addItem('Selected object: '+selected.designation);choices.push([selected]);}
-      scope.addItem('Objects with no apparent size in '+(this.listId?'this list':'the collection'));choices.push(all.filter(r=>!r.size));
-      scope.addItem('All objects in '+(this.listId?'this list':'the collection'));choices.push(all);
-      let source=new ComboBox(d);for(let label of ['Local catalogs, then SIMBAD','SIMBAD — Harvard','SIMBAD — Strasbourg'])source.addItem(label);source.currentItem=this.lookupSource||0;
-      let info=new Label(d);info.wordWrapping=true;info.text='Search local catalogs first, or select SIMBAD for richer classifications, descriptions and dimensions. Only missing names use SIMBAD in automatic mode. Manual edits and richer existing metadata are retained. Ambiguous local matches are reported for review in Edit object. Stop through the process console; completed updates remain available to save.';
-      let start=ablButton(d,'Update',()=>d.ok()),cancel=ablButton(d,'Cancel',()=>d.cancel()),buttons=new HorizontalSizer;buttons.addStretch();buttons.add(start);buttons.add(cancel);
-      d.sizer=new VerticalSizer;d.sizer.margin=12;d.sizer.spacing=10;d.sizer.add(info);d.sizer.add(scope);d.sizer.add(ablRow(d,'Lookup source:',source));d.sizer.add(buttons);d.setFixedWidth(600);d.adjustToContents();
-      if(!this.executeDialog(d))return;
-      let targets=choices[scope.currentItem];if(!targets.length){this.notice('No objects need this update.');return;}
-      this.lookupSource=source.currentItem;let result=this.updateCatalogs(targets,this.lookupSource);
-      this.notice((result.cancelled?'Stopped. ':'')+result.updated+' objects updated. '+result.withoutSize+' have no catalog size. '+result.errors.length+' failed.'+
-         (result.errors.length?'\n\n'+result.errors.slice(0,5).join('\n'):'')+'\n\nSave the collection to retain completed updates.');
+      const dialog=new ABLCatalogUpdateDialog(this);
+      try{this.executeDialog(dialog);}finally{
+         // Refresh the main table once for all choices made after the batch.
+         if(dialog.batch?.reviewed){this.changed();this.refreshTree();}
+      }
    };
    // Selection is transient UI state. Keep the native row alive inside its
    // checkbox callback, and never alter saved imaging information here.
