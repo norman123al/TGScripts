@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 0.63.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 0.64.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.63.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.64.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.63.0 — portable data model and astronomy functions.
+/* Astro Bucket List 0.64.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.63.0', EXT = '_astroBucketList';
+   const VERSION = '0.64.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2105,7 +2105,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.63.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.64.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2113,7 +2113,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.63.0"
+#define VERSION "0.64.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3042,7 +3042,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.63.0';
+const ABL_VERSION='0.64.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -6833,7 +6833,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.latitude=new Edit(this.siteGroup);this.longitude=new Edit(this.siteGroup);
    for(let control of [this.latitude,this.longitude])control.setFixedWidth(this.logicalPixelsToPhysical(100));
    this.latitude.toolTip='Geodetic latitude in decimal degrees, −90 to +90. North is positive.';
-   this.longitude.toolTip='Geodetic longitude in decimal degrees, −180 to +180. East is positive. Planning keeps site coordinates local; exported plans include them.';
+   this.longitude.toolTip='Geodetic longitude in decimal degrees, −180 to +180. East is positive. Exported plans include site coordinates. Choosing this site when plate solving also stores them in the image.';
    const number=(group,label,min,max,value,precision=0)=>{let edit=new NumericEdit(group);edit.label.text=label;edit.label.setFixedWidth(this.logicalPixelsToPhysical(155));edit.fixed=true;edit.autoEditWidth=false;edit.setRange(min,max);edit.setPrecision(precision);edit.setValue(value);edit.edit.setFixedWidth(this.logicalPixelsToPhysical(75));return edit;};
    this.siteHeight=number(this.siteGroup,'Height (m):',-500,10000,0);
    this.siteHeight.toolTip='Geodetic height above the reference ellipsoid. Zero is sufficient for ordinary planning if unknown.';
@@ -7958,6 +7958,78 @@ function ablSolveSeed(raText,decText,scaleText){
    return {ra,dec,resolution:Number(scale)/3600};
 }
 
+// ImageSolver uses a Julian date at the middle of the exposure for star
+// positions. Only a real start belongs in DATE-OBS / Observation:Time:Start.
+function ablSolveUTC(jd){
+   return new Date(Math.round((jd-2440587.5)*86400000)).toISOString().slice(0,-1).replace('T',' ').replace(/\.000$/,'');
+}
+function ablSolveStart(date,time,offset){
+   if(!date||!ABL.validDate(date))throw Error('Choose a valid acquisition date (YYYY-MM-DD).');
+   if(!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?$/.test(time))
+      throw Error('Enter the acquisition start as HH:MM or HH:MM:SS.');
+   // Interpret the entered calendar day at the selected fixed offset,
+   // independently of the computer's time zone or current daylight saving time.
+   const ms=Date.parse(date+'T'+time+'Z')-Math.round(offset*60)*60000;
+   return 2440587.5+ms/86400000;
+}
+function ablSolveSource(window,m){
+   const view=window.mainView,keys=window.keywords;
+   const key=name=>keys.find(k=>k.name===name)?.value.replace(/'/g,'').trim();
+   const start=m.startTime,instant=m.observationTime;
+   // Native extraction treats a date without a clock as midnight. Keep its
+   // calendar day fixed and offer just the missing UTC clock in that case.
+   const dateOnly=Number.isFinite(start)&&!view.hasProperty('Observation:Time:Start')&&
+      /^\d{4}-\d\d-\d\d$/.test(key('DATE-BEG')||key('DATE-OBS')||'');
+   let end=m.endTime,seconds=null;
+   if(!Number.isFinite(instant)||dateOnly){
+      // The native metadata reader discards an isolated end time, but it
+      // becomes useful once a missing start is entered by the user.
+      if(view.hasProperty('Observation:Time:End'))end=Math.calendarTimeToJD(view.propertyValue('Observation:Time:End').toISOString());
+      else if(key('DATE-END'))end=new WCSKeywords().ExtractDate(key('DATE-END'));
+      const exposure=view.hasProperty('Instrument:ExposureTime')?view.propertyValue('Instrument:ExposureTime'):
+         Number(key('EXPTIME')??key('EXPOSURE'));
+      if(Number.isFinite(exposure)&&exposure>0)seconds=exposure;
+   }
+   let longitude=m.obsLongitude,latitude=m.obsLatitude,height=m.obsHeight;
+   // The engine exposes only complete coordinate pairs. Check for individual
+   // components before accepting a profile that could overwrite one of them.
+   if(!m.topocentric){
+      const wcs=new WCSKeywords();wcs.Read(window);
+      longitude=wcs.longobs;latitude=wcs.latobs;height=wcs.altobs;
+   }
+   return {start,instant,end,seconds,dateOnly,longitude,latitude,height,hasSite:!!m.topocentric};
+}
+function ablObserverText(latitude,longitude,height){
+   return 'Lat '+Number(latitude.toFixed(6))+'° · Lon '+Number(longitude.toFixed(6))+'°'+
+      (Number.isFinite(height)?' · '+height+' m':'');
+}
+function ablSolveObservation(src,site,date,time,local){
+   const values={},info=[];
+   if(src.hasSite||site){
+      const longitude=src.longitude??site?.longitude,latitude=src.latitude??site?.latitude,height=src.height??site?.height;
+      if(!Number.isFinite(longitude)||!Number.isFinite(latitude)||Math.abs(latitude)>90||Math.abs(longitude)>360||
+         height!=null&&!Number.isFinite(height))throw Error('Invalid observer location. Check the image metadata.');
+      if(!src.hasSite){
+         if(Math.abs(latitude-site.latitude)>1e-6||Math.abs((longitude-site.longitude+540)%360-180)>1e-6)
+            throw Error('The saved site conflicts with a coordinate in the image. Choose a matching site or No site.');
+         Object.assign(values,{topocentric:true,obsLongitude:longitude,obsLatitude:latitude,obsHeight:height});
+      }
+      info.push((src.hasSite?'Image':'Site')+' · '+ablObserverText(latitude,longitude,height));
+   }else info.push(src.latitude!=null||src.longitude!=null||src.height!=null?'Incomplete image location · No site added':'No observer location');
+   let instant=src.instant;
+   if((!Number.isFinite(instant)||src.dateOnly)&&(time||date&&!src.dateOnly)){
+      if(local&&!site)throw Error('Choose an observing site for local time, or switch to UTC.');
+      const start=ablSolveStart(src.dateOnly?ablSolveUTC(src.start).slice(0,10):date,time,local?site.utcOffset:0);
+      if(Number.isFinite(src.end)&&src.end<start)throw Error('The start must be on or before the image’s observation end.');
+      instant=Number.isFinite(src.end)?start+(src.end-start)/2:start+(src.seconds||0)/172800;
+      Object.assign(values,{startTime:start,observationTime:instant});
+      if(Number.isFinite(src.end))values.endTime=src.end;
+      info.push('Entered start '+ablSolveUTC(start)+' UTC');
+   }else if(Number.isFinite(instant))info.push(src.dateOnly?'Image date only · Midnight UTC assumed':'Time from image');
+   info.push(Number.isFinite(instant)?'Solve at '+ablSolveUTC(instant)+' UTC':'No start time · J2000.0 for star positions only');
+   return {values,summary:info.join('　·　')};
+}
+
 // Keep the solve action next to the selected main view. Only the explicit
 // button can update an image. Scanning the field remains read-only.
 class ABLPlateSolvePanel extends Control { constructor(parent,manager){
@@ -7975,23 +8047,105 @@ class ABLPlateSolvePanel extends Control { constructor(parent,manager){
    this.blind.toolTip='Determine the center and scale from stars using the astrometric index configured in Gaia preferences.';
    this.solveButton=ablButton(this,'Plate solve',()=>manager.safe(()=>this.solve()),
       'Run the local ImageSolver engine on the selected open image. Save the image separately to retain the solution.');
+   this.site=new ComboBox(this);this.site.setFixedWidth(this.logicalPixelsToPhysical(194));
+   this.site.toolTip='Choose a saved observing site only if the exposure was taken there. Its coordinates and elevation will be stored in the solved image. Configure sites under Configuration → Observing.';
+   this.startDate=edit(98,'Acquisition start date, YYYY-MM-DD. Leave both date and time empty if unknown.');
+   this.startTime=edit(102,'Acquisition start in 24-hour time, HH:MM or HH:MM:SS. Fractional seconds are optional. The solver uses the exposure midpoint when available.');
+   this.clock=new ComboBox(this);this.clock.setFixedWidth(this.logicalPixelsToPhysical(166));
+   this.clock.toolTip='Interpret the entered date and time as UTC or as local time at the chosen site. Check the site’s fixed UTC offset for daylight saving time on that date.';
+   this.dateButton=ablButton(this,'Choose…',()=>manager.safe(()=>{
+      const offset=this.clock.currentItem===1?this.selectedSite()?.utcOffset||0:0;
+      const value=this.startDate.text.trim(),today=()=>ablPlanningToday(offset);
+      const picker=new ABLImagingDateDialog(manager,value&&ABL.validDate(value)?value:today());
+      picker.windowTitle='Acquisition start date';picker.todayButton.onClick=()=>picker.setDate(today());
+      picker.clearButton.toolTip='Clear the optional acquisition date and time.';
+      if(manager.executeDialog(picker)){
+         this.startDate.text=picker.selectedDate;
+         if(!picker.selectedDate)this.startTime.text='';
+         this.validate();
+      }
+   }),'Choose or clear the acquisition start date.');
+   this.observation=new Label(this);this.observation.wordWrapping=true;
+   this.observation.toolTip='Coordinates are in degrees, north and east positive. The solve time is the observation midpoint when available. Image metadata takes precedence.';
    this.hint=new Label(this);this.hint.wordWrapping=true;
    const row=new HorizontalSizer;row.spacing=6;
    for(let [name,control] of [['RA',this.ra],['Dec',this.dec],['Scale (″/px)',this.scale]]){
       const label=new Label(this);label.text=name;row.add(label);row.add(control);
    }
    row.add(this.fromTable);row.add(this.blind);row.addStretch();row.add(this.solveButton);
-   this.sizer=new VerticalSizer;this.sizer.spacing=6;this.sizer.add(row);this.sizer.add(this.hint);
+   const capture=new HorizontalSizer;capture.spacing=6;
+   for(const [name,control] of [['Site',this.site],['Start date',this.startDate],['',this.dateButton],['Time',this.startTime],['',this.clock]]){
+      if(name){const label=new Label(this);label.text=name;capture.add(label);}
+      capture.add(control);
+   }
+   capture.addStretch();
+   this.sizer=new VerticalSizer;this.sizer.spacing=6;this.sizer.add(row);this.sizer.add(capture);
+   this.sizer.add(this.observation);this.sizer.add(this.hint);
 
+   this.sites=[];this.source=null;this.loading=false;
+   this.selectedSite=()=>this.sites[this.site.currentItem-1]||null;
+   this.refreshClock=(local=false)=>{
+      const site=this.selectedSite();
+      this.clock.clear();this.clock.addItem('UTC');
+      if(site)this.clock.addItem('Site time ('+ablPlanningOffset(site.utcOffset)+')');
+      else if(local)this.clock.addItem('Site time (choose site)');
+      this.clock.currentItem=local?1:0;
+      this.clock.enabled=this.startTime.enabled&&!this.source.dateOnly&&(!!site||local);
+   };
+   this.refreshSites=(reset=false)=>{
+      if(!this.target||!this.source)return;
+      // Selecting a profile here is local to this image. The active planning
+      // site is offered first, never silently copied to an image header.
+      this.loading=true;
+      const old=reset?null:this.selectedSite(),local=!reset&&this.clock.currentItem===1;
+      const {active,sites}=manager.observingSites;
+      const ordered=[sites[active],...sites.filter((_,i)=>i!==active)];
+      this.sites=this.source.hasSite?[]:ordered.filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));
+      this.site.clear();
+      this.site.addItem(this.source.hasSite?'From image':this.sites.length?'No site':'No configured site');
+      let index=0;
+      this.sites.forEach((s,i)=>{
+         this.site.addItem(s.siteName+(s===sites[active]?' (active)':''));
+         if(old&&['siteName','latitude','longitude','height','utcOffset'].every(k=>s[k]===old[k]))index=i+1;
+      });
+      this.site.currentItem=index;this.site.enabled=this.sites.length>0;
+      this.refreshClock(local);this.loading=false;this.validate();
+   };
+   this.site.onItemSelected=()=>{
+      if(this.loading)return;
+      this.loading=true;
+      this.refreshClock(this.clock.currentItem===1&&!!(this.selectedSite()||this.startDate.text.trim()||this.startTime.text.trim()));
+      this.loading=false;this.validate();
+   };
+   this.clock.onItemSelected=this.startDate.onTextUpdated=this.startTime.onTextUpdated=()=>this.validate();
+   this.readObservation=(window,m)=>{
+      this.loading=true;
+      const src=this.source=ablSolveSource(window,m);
+      const start=Number.isFinite(src.start)?ablSolveUTC(src.start):'';
+      this.startDate.text=start.slice(0,10);this.startTime.text=src.dateOnly?'':start.slice(11);
+      this.startDate.enabled=this.dateButton.enabled=!Number.isFinite(src.instant);
+      this.startTime.enabled=this.startDate.enabled||src.dateOnly;
+      this.refreshSites(true);
+   };
+   this.observationData=()=>ablSolveObservation(this.source,this.selectedSite(),this.startDate.text.trim(),
+      this.startTime.text.trim(),this.clock.currentItem===1);
    this.seed=()=>ablSolveSeed(this.ra.text,this.dec.text,this.scale.text);
    this.validate=()=>{
+      if(this.loading||!this.target||!this.source)return;
       const blind=this.blind.enabled&&this.blind.checked,manual=!!this.catalog&&!blind;
       this.ra.enabled=this.dec.enabled=this.scale.enabled=manual;
       const r=manager.selected();this.fromTable.enabled=manual&&!!r&&ablChartTargetPosition(r);
-      this.solveButton.enabled=!!this.catalog&&(blind||!!this.seed());
+      let supplied=false,valid=true;
+      try{
+         const obs=this.observationData();
+         this.observation.text=obs.summary;
+         supplied=!!Object.keys(obs.values).length;
+      }catch(e){this.observation.text=String(e.message||e);valid=false;}
+      this.solveButton.enabled=valid&&!!this.catalog&&(blind||!!this.seed());
       this.hint.text=!this.catalog?'Configure local Gaia databases in PixInsight, then choose Refresh.':
-         !this.solveButton.enabled?'Enter the approximate J2000 center and a positive scale up to 1800″/px.'+
+         !blind&&!this.seed()?'Enter the approximate J2000 center and a positive scale up to 1800″/px.'+
             (this.blind.enabled?' Or select Blind solve.':' Blind solving requires an astrometric index in Gaia preferences.'):
+         supplied?'Uses local '+this.catalog.name+'. The solution and supplied observation data will be added to the open image in one undoable step.':
          'Uses local '+this.catalog.name+'. Updates the open image’s astrometry with undo support. Save the image separately to keep the solution.';
    };
    this.ra.onTextUpdated=this.dec.onTextUpdated=this.scale.onTextUpdated=this.blind.onCheck=()=>this.validate();
@@ -8004,7 +8158,9 @@ class ABLPlateSolvePanel extends Control { constructor(parent,manager){
       this.scale.text=engine?.seedFromImage.scale?String(Number((m.resolution*3600).toPrecision(8))):'';
       this.blind.enabled=!!engine&&!!engine.astrometricIndexFilePath();
       this.blind.checked=this.blind.enabled&&!this.seed();
-      this.validate();this.visible=true;
+      let metadata=m;
+      if(!metadata){metadata=new AstrometricMetadata('AstroBucketList');metadata.ExtractMetadata(window);}
+      this.readObservation(window,metadata);this.visible=true;
    };
    this.solve=()=>{
       const window=this.target,blind=this.blind.enabled&&this.blind.checked,seed=this.seed();
@@ -8012,6 +8168,16 @@ class ABLPlateSolvePanel extends Control { constructor(parent,manager){
       if(!this.catalog||(!blind&&!seed)){this.validate();return;}
       if(window.hasAstrometricSolution||SkyChartEngine.ImageMetadata(window)){parent.scan();return;}
       const engine=ablLocalSolver(window,this.catalog);
+      // Re-read the current image before solving. Previewing a profile must
+      // never grant it priority over metadata acquired after the panel opened.
+      if(JSON.stringify(ablSolveSource(window,engine.metadata))!==JSON.stringify(this.source)){
+         this.readObservation(window,engine.metadata);
+         parent.summary.text='Observation metadata changed. Review the current values before solving.';return;
+      }
+      this.validate();if(!this.solveButton.enabled)return;
+      // Set only missing fields on this fresh, initialized engine. Both blind
+      // and guided solves use the same metadata and native undo transaction.
+      Object.assign(engine.metadata,this.observationData().values);
       if(!blind){
          Object.assign(engine.metadata,seed,{useFocal:false});
          engine.userSeed={coordinates:true,scale:true};
@@ -8609,7 +8775,11 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
          this.summary.text=f.width+' × '+f.height+' px  ·  '+(f.date?'Observed '+f.date+' UTC':'No observation date')+
             '  ·  '+count+' in collection  ·  '+imaged+' imaged  ·  '+(this.rows.length-count)+' catalog only  ·  '+visible.length+' shown'+
             (f.failed.length?'  ·  Unavailable: '+f.failed.join(', '):'');
-         this.summary.toolTip=f.catalogs.length?'Local catalogs: '+f.catalogs.join(', '):'Collection only';
+         const m=f.metadata,details=[f.catalogs.length?'Local catalogs: '+f.catalogs.join(', '):'Collection only'];
+         if(m.topocentric&&Number.isFinite(m.obsLatitude)&&Number.isFinite(m.obsLongitude))
+            details.push(ablObserverText(m.obsLatitude,m.obsLongitude,m.obsHeight));
+         if(Number.isFinite(m.startTime))details.push('Acquisition start '+ablSolveUTC(m.startTime)+' UTC');
+         this.summary.toolTip=details.join('\n');
       }
       this.updateOverlays();
    };
@@ -9142,6 +9312,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       catch(e){let failures=[];for(let entry of attempted.reverse())try{entry.write(entry.before);}catch(restore){failures.push(String(restore));}
          throw Error('Could not save Configuration: '+e+(failures.length?' Some previous preferences could not be restored: '+failures.join('; '):' Previous preferences were restored.')+' The current chart and collection are unchanged.');}
       if(sitesChanged){this.observingSites=ABL.copy(sites);if(this.persistPreferences)this.observingSitesText=sitesText;}
+      if(sitesChanged)this.imagePage.solvePanel.refreshSites();
       const reviewSizesChanged=p.settings.showApparentSize!==sky.showApparentSize;
       const reviewContoursChanged=p.details.contours!==details.contours||pathChanged||level!==this.outlineLevel||state.status!==this.contourState.status;
       this.planningPreferences=ABL.copy(planning);this.previewPreferences=next;this.chartPresets=ABL.copy(presets);this.rememberCollection=value.rememberCollection;
