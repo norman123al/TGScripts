@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 0.65.1 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 0.66.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.65.1. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.66.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.65.1 — portable data model and astronomy functions.
+/* Astro Bucket List 0.66.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.65.1', EXT = '_astroBucketList';
+   const VERSION = '0.66.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2105,7 +2105,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.65.1 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.66.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2113,7 +2113,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.65.1"
+#define VERSION "0.66.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3042,7 +3042,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.65.1';
+const ABL_VERSION='0.66.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -6307,6 +6307,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    const showTarget=node=>{
       displayedId=node?.result?.record.id||'';
       this.focusOnly.enabled=!this.pendingRedraw&&(!!node||this.focusOnly.checked);
+      if(manager.tabs.currentPageIndex===3)manager.updateCubeButton?.();
       this.updatePlot(node?.result||null);
    };
    const setFocusOnly=enabled=>{
@@ -6369,6 +6370,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       this.night=null;this.results=[];this.plotResult=null;this.completedKey='';
       if(this.view.currentItem!==0)this.sequence.showTarget();
       this.building=true;try{this.tree.clear();this.nodes=[];this.tree.enabled=true;}finally{this.building=false;}
+      if(manager.tabs.currentPageIndex===3)manager.updateCubeButton?.();
       this.graph.update();this.updateExport();
    };
    this.setRecords=(records,selection,entering=false)=>{
@@ -8919,6 +8921,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.updateActions=()=>{
       if(this.building)return;
       const rows=this.selection(),one=rows.length===1?rows[0]:null,date=this.field?.date;
+      if(manager.tabs.currentPageIndex===4)manager.updateCubeButton?.();
       this.objectButton.enabled=!!one;this.objectButton.text=one?.existing?'Edit object…':'Add object…';
       this.tableButton.enabled=!!one?.existing;
       this.dateButton.enabled=!!date&&rows.every(r=>r.existing)&&rows.some(r=>!r.record.imaged||r.record.imagedOn!==date);
@@ -9441,6 +9444,37 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.summary=new Label(this);this.summary.wordWrapping=true;
    this.instanceButton=ablTool(this,':/process-interface/new-instance.png','Drag to save this collection path as a process icon. Save the collection first; unsaved edits are not stored in the icon.',()=>{});
    this.instanceButton.onMousePress=()=>this.safe(()=>{ablStoreInstance(this.path);this.newInstance();});
+   this.cubeButton=ablTool(this,':/icons/polyhedron-cube.png','Export a PixInsight process cube for the current target.',()=>this.safe(()=>this.exportCube()));
+   this.cubeTargetId=()=>{
+      const tab=this.tabs.currentPageIndex;
+      if(tab===3)return this.planningPage?.tree.currentNode?.result?.record.id;
+      if(tab===4){
+         const rows=this.imagePage?.selection();
+         return rows?.length===1&&rows[0].existing?rows[0].record.id:null;
+      }
+      if(tab===1||tab===2){
+         const page=tab===1?this.finderPage:this.dssPage;
+         return page&&!page.tableGroup&&!page.centerPick?page.object?.[ABL.EXT]?.objectId:null;
+      }
+      const id=this.tree.currentNode?.record?.id;
+      return id!==this.clearedSelectionId?id:null;
+   };
+   this.updateCubeButton=()=>{
+      this.cubeButton.enabled=!!this.cubeTargetId();
+      this.cubeButton.toolTip=this.cubeButton.enabled?'Export a process cube (.xpsm) for the current target. Choose charts, open images and a process icon.':
+         'Select a single collection target to export a process cube.';
+   };
+   this.exportCube=()=>{
+      const id=this.cubeTargetId(),record=ABL.records(this.doc).find(r=>r.id===id);
+      if(!record)throw Error('Select a single collection target first.');
+      if(!this.path||this.dirty||!File.exists(this.path)){
+         if(!this.confirm('The cube opens the target from its saved collection. Save the collection before continuing?')||!this.save())return false;
+      }
+      const dialog=new ABLCubeDialog(this,record);
+      if(!this.executeDialog(dialog))return false;
+      this.notice('Process cube saved to\n'+dialog.output+'\n\nOpen the .xpsm file in PixInsight to load the cube on Workspace01.');
+      return true;
+   };
    this.helpButton=ablTool(this,':/process-interface/browse-documentation.png','Open the PiDoc user guide.',()=>ablShowDocumentation());
    this.validateConfiguration=value=>{
       if(value.planning!==undefined)ablValidatePlanningPreferences(value.planning);
@@ -9544,6 +9578,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.exportChartButton=ablTool(this,':/icons/document-save.png','Export the full Finder chart as SVG or PDF, including its close-up or object key, regardless of preview zoom. For editable PDF text, see Configuration → General → PDF export.',()=>this.safe(()=>this.exportChart()));this.exportChartButton.enabled=false;
    this.updateFinderActions=()=>{
       let p=this.finderPage,active=this.tabs.currentPageIndex===1&&!!p&&!p.disposed;
+      this.updateCubeButton();
       this.allDetailsButton.enabled=active;
       this.allDetailsButton.checked=!!p&&p.allDetailsEnabled();
       this.allDetailsButton.toolTip='All details: '+(this.allDetailsButton.checked?'turn off all available annotations and catalogs.':'turn on all available annotations and catalogs.')+' Milky Way shading is included; star appearance, catalog labels and magnitude settings are retained. Available only on Finder chart.';
@@ -9560,7 +9595,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.listsGroup=ablGroup(this.collectionSection,'Lists');this.listsGroup.sizer.add(lists);this.listsGroup.sizer.add(listActions);this.listsGroup.sizer.addStretch();
    this.collectionSection.sizer=new HorizontalSizer;this.collectionSection.sizer.spacing=8;this.collectionSection.sizer.add(this.collectionGroup);this.collectionSection.sizer.add(this.listsGroup);this.collectionSection.sizer.addStretch();
    this.objectsGroup=ablGroup(this.tablePage,'Objects');this.objectsGroup.sizer.add(this.tree,100);this.objectsGroup.sizer.add(this.searchNotice);this.objectsGroup.sizer.add(objects);this.objectsGroup.sizer.add(selectedObjects);
-   let footer=new HorizontalSizer;footer.spacing=8;footer.add(this.instanceButton);footer.add(this.summary,100);
+   let footer=new HorizontalSizer;footer.spacing=8;footer.add(this.instanceButton);footer.add(this.cubeButton);footer.add(this.summary,100);
    footer.add(this.allDetailsButton);footer.add(this.exportChartButton);footer.add(this.openImageButton);
    footer.add(this.configurationButton);footer.add(this.closeButton);footer.add(this.helpButton);
    this.tablePage.sizer=new VerticalSizer;this.tablePage.sizer.margin=8;this.tablePage.sizer.spacing=8;this.tablePage.sizer.add(this.filterBar);this.tablePage.sizer.add(this.filterSection);this.tablePage.sizer.add(this.objectsGroup,100);this.tablePage.sizer.add(this.detailsBar);this.tablePage.sizer.add(this.details);
@@ -9679,6 +9714,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    };
    this.updateSummary=(all=ABL.records(this.doc,this.listId))=>{let highlighted=this.tree.selectedNodes.length;this.summary.text=this.nodes.length+' shown / '+all.length+' objects · '+all.filter(r=>r.imaged).length+' imaged · '+highlighted+' selected · '+this.exportIds.size+' checked';this.uncheckButton.enabled=this.exportIds.size>0;this.checkSelectedButton.enabled=highlighted>0;this.addToListButton.enabled=this.moveToListButton.enabled=this.exportSelectedButton.enabled=this.actionSelectionIds().length>0;this.checkShownButton.enabled=this.nodes.length>0;this.resetFiltersButton.enabled=!!this.searchEdit.text||this.monthFilter.currentItem!==0||this.statusFilter.currentItem!==0||this.constellationFilter.currentItem!==0||this.typeFilter.currentItem!==0||this.bandFilter.currentItem!==0||this.selectedOnlyFilter.checked;};
    this.updateSelection=()=>{let r=this.selected();this.editButton.enabled=this.deleteObjectButton.enabled=!!r;this.catalogButton.enabled=(this.listId?this.doc.observingLists[this.listId].objects:ABL.refs(this.doc)).length>0;this.removeButton.enabled=!!r&&!!this.listId;
+      this.updateCubeButton();
       this.consistencyButton.enabled=ABL.config(this.doc).objects.length>0;
       this.rowSelectionState={id:r?r.id:'',highlights:this.tree.selectedNodes.filter(n=>n.record).map(n=>n.record.id)};if(r)this.clearedSelectionId='';
       let p=this.finderPage,code=this.constellationFilter.values[this.constellationFilter.currentItem];p.scopeSelect.enabled=!!code;
@@ -9947,8 +9983,327 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.resize(Math.max(this.minWidth,this.logicalPixelsToPhysical(1560)),Math.max(this.minHeight,this.logicalPixelsToPhysical(820)));
 }}
 
-// Process icons store only the collection path. Running an icon reloads the
-// saved file; it cannot preserve unsaved edits held in the manager's memory.
+// Process polyhedrons use the documented XPSM 1.0 container. Delegate
+// instance serialization to PixInsight, including the script's file identity.
+// A normal New Instance still opens just the collection.
+function ablCubeId(record){
+   return 'ABL_'+(record.designation.replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48)||'Target');
+}
+function ablCubeTargetKey(record){
+   return JSON.stringify([record.designation,record.ra,record.dec]);
+}
+function ablCubeInstance(path,record){
+   const saved={};
+   for(const name of ['collectionPath','targetId','targetKey'])
+      if(Parameters.has(name))saved[name]=Parameters.getString(name);
+   try{
+      ablStoreInstance(path);
+      Parameters.set('targetId',record.id);
+      Parameters.set('targetKey',ablCubeTargetKey(record));
+      return new Script;
+   }finally{
+      Parameters.clear();
+      for(const [name,value] of Object.entries(saved))Parameters.set(name,value);
+   }
+}
+function ablRestoreCubeTarget(manager,id,key){
+   if(!id)return;
+   // Plain Stellarium lists can acquire new internal IDs each time they
+   // open. Only use an exact, unique designation and position as fallback.
+   const rows=ABL.records(manager.doc);
+   let target=rows.find(r=>r.id===id);
+   if(!target&&key){
+      const matches=rows.filter(r=>ablCubeTargetKey(r)===key);
+      if(matches.length===1)target=matches[0];
+   }
+   if(target)manager.openExistingObject(target.id,false);
+   else{
+      manager.clearObjectSelection(manager.tree.currentNode?.record?.id||'');
+      manager.notice('The saved target could not be identified in this collection. Select it in Table.');
+   }
+}
+
+// Each image is a new, monolithic XISF snapshot. Writing through the file
+// format API leaves the original window's path, pixels and history intact.
+function ablCubeSnapshot(path,id,image,window=null){
+   const f=new FileFormatInstance(new FileFormat('.xisf',false,true));
+   try{
+      if(!f.create(path,'verbosity 0 compression-codec zstd+sh'))throw Error('Cannot create the image for '+id+'.');
+      const d=new ImageDescription;
+      d.bitsPerSample=window?window.bitsPerSample:8;
+      d.ieeefpSampleFormat=window?window.isFloatSample:false;
+      if(window){
+         d.embedProperties=d.embedDisplayFunction=d.embedICCProfile=d.embedRGBWS=true;
+         d.imageType=window.imageType;
+      }
+      if(!f.setOptions(d))throw Error('Unsupported XISF image options for '+id+'.');
+      f.setImageId(id);
+      if(window){
+         f.keywords=window.keywords;
+         window.mainView.exportProperties(f);
+         f.displayFunction=window.mainView.stf;
+         f.rgbws=window.rgbWorkingSpace;
+         const profile=window.iccProfile;
+         if(profile.length)f.iccProfile=profile;
+      }
+      if(!f.writeImage(image)||!f.close())throw Error('Cannot finish the image for '+id+'.');
+   }finally{if(f.isOpen)f.close();}
+}
+
+// Stream large masters in bounded chunks. The first pass supplies XPSM's
+// required checksum. Recheck each attachment in the finished staging file.
+function ablCubeStream(file,size,output=null){
+   const hash=new CryptographicHash(CryptographicHash.SHA256);
+   hash.initialize();
+   while(size>0){
+      const count=Math.min(size,4*1024*1024),bytes=file.read(DataType.ByteArray,count);
+      if(bytes.length!==count)throw Error('Incomplete process cube image.');
+      hash.update(bytes);
+      if(output)output.write(bytes);
+      size-=count;
+   }
+   return hash.finalize().toHex();
+}
+function ablCubeAttachment(path){
+   const file=new File;
+   try{
+      file.openForReading(path);
+      const size=file.size;
+      if(!size)throw Error('Empty process cube image.');
+      return {path,size,digest:ablCubeStream(file,size),offset:0};
+   }finally{if(file.isOpen)file.close();}
+}
+function ablCubeHeader(id,unfolded,title,faces){
+   const instances=[],entries=[];
+   const description=text=>'<description>'+ABL.html(ablMarkdownText(text))+'</description>';
+   for(const [i,face] of faces.entries()){
+      const a=face.attachment;
+      let attrs='index="'+(i+1)+'" id="'+face.id+'"',content=description(face.label);
+      if(face.process){
+         const instanceId=id+'_face'+(i+1)+'_instance';
+         // Only rename the outer instance. ProcessContainer children have
+         // their own identifiers and parameters.
+         // Reuse the same bytes on every pass of the offset calculation.
+         const xml=face.xml;
+         if(!/^<instance\b[^>]*\sid="[^"]*"/.test(xml))throw Error('Cannot serialize the process on face '+(i+1)+'.');
+         instances.push(xml.replace(/^(<instance\b[^>]*?\sid=")[^"]*"/,'$1'+instanceId+'"'));
+         attrs+=' instance="'+instanceId+'"';
+      }else if(a){
+         attrs+=' image="'+face.id+'"';
+         content+='<image location="attachment:'+a.offset+':'+a.size+'" checksum="sha256:'+a.digest+'"/>';
+      }
+      entries.push('<face '+attrs+'>'+content+'</face>');
+   }
+   return ByteArray.stringToUTF8(['<?xml version="1.0" encoding="UTF-8"?>',
+      '<xpsm version="1.0" xmlns="http://www.pixinsight.com/xpsm">',...instances,
+      '<polyhedron id="'+id+'" faces="6" xpos="160" ypos="160" workspace="Workspace01" orientation="1,0,0,0" unfolded="'+unfolded+'">',
+      description(title),...entries,'</polyhedron>','</xpsm>'].join('\n')+'\n');
+}
+function ablCubeLayout(id,unfolded,title,faces){
+   for(const face of faces)if(face.process)face.xml=face.process.toSource('XPSM 1.0').trim();
+   // Offsets are measured in UTF-8 bytes from the beginning of the file.
+   // Their decimal lengths can change the size of the XML itself.
+   for(let pass=0;pass<12;++pass){
+      const header=ablCubeHeader(id,unfolded,title,faces);
+      let end=header.length,stable=true;
+      for(const {attachment:a} of faces)if(a){
+         const offset=Math.ceil((end+(end===header.length?1:0))/64)*64;
+         if(a.offset!==offset)stable=false;
+         a.offset=offset;end=offset+a.size;
+      }
+      if(stable)return {header,end};
+   }
+   throw Error('Cannot calculate process cube image offsets.');
+}
+function ablWriteCubeFile(path,header,end,faces){
+   const out=new File;
+   try{
+      out.createForWriting(path);out.write(header);
+      for(const {attachment:a} of faces)if(a){
+         if(out.position<a.offset)out.write(new ByteArray(a.offset-out.position,0));
+         const source=new File;
+         try{
+            source.openForReading(a.path);
+            if(ablCubeStream(source,a.size,out)!==a.digest)throw Error('The image changed during export.');
+         }finally{if(source.isOpen)source.close();}
+      }
+      out.close();
+      out.openForReading(path);
+      if(out.size!==end||ablCubeStream(out,header.length)!==ablSHA256(header))throw Error('Cannot verify the process cube header.');
+      for(const {attachment:a} of faces)if(a){
+         out.position=a.offset;
+         if(ablCubeStream(out,a.size)!==a.digest)throw Error('Cannot verify the exported image.');
+      }
+   }finally{if(out.isOpen)out.close();}
+}
+
+// Stage beside the destination to allow same-volume renames. Avoid reading
+// the previous cube into memory. Keep the recovery file if rollback fails.
+function ablPublishCube(path,header,end,faces){
+   const check=p=>TGFileProtection.assertOutsideInstallation(p,'Process cube export');
+   path=check(path);
+   const directory=File.extractDrive(path)+File.extractDirectory(path);
+   const unique=prefix=>{
+      const file=check(File.uniqueFileName(directory,20,prefix,'.tmp'));
+      if(File.exists(file)||File.directoryExists(file))throw Error('The temporary filename is occupied.');
+      return file;
+   };
+   const staged=unique('.tgscripts-write-');
+   let recovery='';
+   try{
+      ablWriteCubeFile(staged,header,end,faces);
+      check(path);check(staged);
+      if(File.exists(path)){
+         const file=unique('.tgscripts-recovery-');
+         File.moveFile(file,path);recovery=file;
+      }
+      try{File.moveFile(path,staged);}
+      catch(e){
+         if(recovery){
+            try{check(path);check(recovery);File.moveFile(path,recovery);}
+            catch(restore){throw Error(String(e)+'\nPrevious file preserved at '+recovery);}
+         }
+         throw e;
+      }
+      if(recovery)ablRemoveCubeTemp(recovery);
+   }finally{ablRemoveCubeTemp(staged);}
+}
+function ablRemoveCubeTemp(path){
+   try{if(File.exists(path))TGFileProtection.removeFile(path,'Temporary process cube file');}
+   catch(e){console.warningln('Temporary file remains at '+path+' · '+String(e));}
+}
+
+// Make a target-centered chart independently of navigation, group views and
+// image footprints. The DSS path always goes through the verified cache.
+function ablCubePreview(manager,record,sky){
+   const object=record.object,page=manager.finderPage;
+   const settings=ablPreviewSettings(object,sky,manager.previewPreferences[sky?'sky':'dss']);
+   let source;
+   if(sky){
+      const options=Object.assign(ABL.copy(page.details),ABL.chartAppearance(settings),
+         {style:settings.style,labelDensity:settings.labelDensity,contourPath:manager.contourPath,
+          outlineLevel:manager.outlineLevel,inset:settings.inset,insetDegrees:settings.insetDegrees});
+      if(!page.tableGroup&&!page.centerPick&&page.objectKey===page.targetKey(object,null))
+         options.labelEdits=page.labelEditor?.edits;
+      source=manager.io.skyChart(object,ABL.chartFraming(object,true).field,settings.coverage,options);
+   }else source=manager.io.finder(object,ABL.dssField(object,settings.coverage));
+   const bitmap=new Bitmap(typeof source==='string'?source:source.path);
+   try{
+      if(bitmap.isNull)throw Error('The preview could not be decoded.');
+      return bitmap.toImage(false);
+   }finally{bitmap.clear();}
+}
+function ablValidateCubeOptions(options,record){
+   const {master,final}=options;
+   if(typeof options.id!=='string'||!/^[A-Za-z_][A-Za-z_0-9]{0,62}$/.test(options.id))throw Error('Use up to 63 letters, digits or underscores for the cube identifier. Start with a letter or underscore.');
+   if(master&&master===final)throw Error('Choose different images for the master and final faces.');
+   if((options.finder||options.dss)&&!ablChartTargetPosition(record))throw Error('Set coordinates before including the Finder chart or DSS image.');
+}
+function ablExportCube(manager,record,options,path){
+   if(File.extractExtension(path).toLowerCase()!=='.xpsm')throw Error('Choose a filename ending in .xpsm.');
+   path=TGFileProtection.assertOutsideInstallation(path,'Process cube export');
+   if(manager.dirty||!manager.path||!File.exists(manager.path))throw Error('Save your collection before exporting a process cube.');
+   ablValidateCubeOptions(options,record);
+   const {id,master,final,icon}=options;
+   const title=ABL.objectHeading(record.designation,record.name);
+   const faces=['Target','Finder','DSS','Master','Processing','Final'].map(name=>({id:name,label:name}));
+   faces[0].process=ablCubeInstance(manager.path,record);
+   faces[0].label='Open '+title+' in Astro Bucket List';
+   if(icon){
+      const process=ProcessInstance.fromIcon(icon);
+      if(!process)throw Error('This process icon is no longer available. Choose a different icon.');
+      faces[4].process=process;faces[4].label=icon+' · '+process.processId();
+   }
+   const temps=[];
+   function attach(index,label,window=null){
+      const face=faces[index];
+      const file=TGFileProtection.assertOutsideInstallation(File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-cube-','.xisf'),'Temporary cube image');
+      if(File.exists(file)||File.directoryExists(file))throw Error('Temporary cube image path is occupied.');
+      temps.push(file);
+      face.label=label;face.id=id+'_'+face.id;
+      const image=window?window.mainView.image:ablCubePreview(manager,record,index===1);
+      try{ablCubeSnapshot(file,face.id,image,window);}
+      finally{if(!window)image.free();}
+      face.attachment=ablCubeAttachment(file);
+   }
+   function attachWindow(index,name){
+      if(!name)return;
+      const window=ImageWindow.windowById(name);
+      if(!window||window.isNull)throw Error('Image '+name+' is no longer open.');
+      attach(index,faces[index].label+' · '+name,window);
+   }
+   try{
+      if(options.finder)attach(1,'Finder chart · '+title);
+      if(options.dss)attach(2,'DSS2 Red · '+title);
+      attachWindow(3,master);attachWindow(5,final);
+      const {header,end}=ablCubeLayout(id,options.unfolded,title,faces);
+      ablPublishCube(path,header,end,faces);
+   }finally{for(const file of temps)ablRemoveCubeTemp(file);}
+}
+
+class ABLCubeDialog extends Dialog { constructor(manager,record){
+   super(manager);
+   this.windowTitle='Export process cube';
+   this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=8;
+   const title=new Label(this);title.useRichText=true;title.wordWrapping=true;
+   title.text='<b>'+ABL.html(ABL.objectHeading(record.designation,record.name))+'</b> · PixInsight process icons (.xpsm)';
+   this.sizer.add(title);
+   this.nameEdit=new Edit(this);this.nameEdit.text=ablCubeId(record);
+   this.nameEdit.toolTip='Workspace identifier. Use letters, digits and underscores.';
+   this.sizer.add(ablRow(this,'Cube identifier',this.nameEdit));
+   const group=ablGroup(this,'Cube faces');
+   const row=(name,control)=>{group.sizer.add(ablRow(group,name,control));return control;};
+   const target=row('1   Astro Bucket List',new Label(group));
+   target.text='Reopen this target in the saved collection';
+   target.toolTip=manager.path;
+   const hasPosition=ablChartTargetPosition(record);
+   this.finder=row('2   Finder chart',new CheckBox(group));
+   this.finder.text='Include a target-centered chart';this.finder.checked=this.finder.enabled=hasPosition;
+   this.dss=row('3   DSS survey',new CheckBox(group));
+   this.dss.text='Include DSS2 Red from STScI';this.dss.enabled=hasPosition;
+   this.dss.toolTip='Uses a verified cached preview when available. Otherwise sends the target coordinates and field size to archive.stsci.edu.';
+   if(!hasPosition)this.finder.toolTip=this.dss.toolTip='Set the target coordinates in Edit object first.';
+   const select=(name,items)=>{
+      const box=row(name,new ComboBox(group));
+      box.addItem('Leave empty');
+      for(const item of items)box.addItem(item);
+      box.currentItem=0;
+      box.setFixedWidth(this.logicalPixelsToPhysical(300));
+      return box;
+   };
+   const images=ImageWindow.windows.map(w=>w.mainView.id).sort();
+   this.master=select('4   Integrated master',images);
+   this.icon=select('5   Process icon',ProcessInstance.icons().sort());
+   this.finalImage=select('6   Final image',images);
+   this.master.toolTip=this.finalImage.toolTip='Embed a copy of the selected open image, including its storable properties.';
+   this.icon.toolTip='Copy an existing process icon from the current workspace without running it.';
+   this.sizer.add(group);
+   this.unfolded=new CheckBox(this);this.unfolded.text='Show all six faces when loaded';this.unfolded.checked=true;
+   this.sizer.add(this.unfolded);
+   const note=new Label(this);note.wordWrapping=true;note.useRichText=false;
+   note.setFixedWidth(this.logicalPixelsToPhysical(500));
+   note.text='The file includes the script and collection paths. Selected images, metadata and process settings are copied into the cube. Review them before sharing.';
+   this.sizer.add(note);
+   this.values=()=>{
+      const selected=box=>box.currentItem>0?box.itemText(box.currentItem):'';
+      return {id:this.nameEdit.text.trim(),finder:this.finder.checked,dss:this.dss.checked,master:selected(this.master),
+         icon:selected(this.icon),final:selected(this.finalImage),unfolded:this.unfolded.checked};
+   };
+   const buttons=new HorizontalSizer;buttons.spacing=6;buttons.addStretch();
+   this.exportButton=ablButton(this,'Export…',()=>manager.safe(()=>{
+      const options=this.values();ablValidateCubeOptions(options,record);
+      const dialog=new SaveFileDialog;dialog.caption='Export process cube';
+      dialog.filters=[['PixInsight process icons','*.xpsm']];dialog.defaultExtension='xpsm';
+      dialog.initialPath=options.id+'.xpsm';dialog.overwritePrompt=true;
+      if(!manager.executeDialog(dialog))return;
+      ablBusy(this,'Exporting process cube…',()=>ablExportCube(manager,record,options,dialog.filePath),false);
+      this.output=dialog.filePath;this.ok();
+   }));
+   buttons.add(this.exportButton);buttons.add(ablButton(this,'Cancel',()=>this.cancel()));
+   this.sizer.add(buttons);this.adjustToContents();this.setFixedSize();
+}}
+
+// New Instance stores the saved path. A process cube adds a target reference.
 function ablStoreInstance(path,parameters=Parameters){
    if(typeof path!=='string'||!path.trim())throw Error('Save the collection before creating a process instance.');
    parameters.clear();parameters.set('collectionPath',path);
@@ -9979,7 +10334,11 @@ function ablMain(){
    let instancePath=Parameters.has('collectionPath')?Parameters.getString('collectionPath'):null,last='';
    if(instancePath===null)last=ablRememberedCollectionPath();
    let initial=ablStartupCollection(instancePath,last),dialog=new ABLDialog(initial.doc,initial.path);
-   try{dialog.rememberCurrentCollection();dialog.execute();}finally{dialog.cleanup();}
+   try{
+      if(instancePath!==null&&Parameters.has('targetId'))
+         ablRestoreCubeTarget(dialog,Parameters.getString('targetId'),Parameters.has('targetKey')?Parameters.getString('targetKey'):'');
+      dialog.rememberCurrentCollection();dialog.execute();
+   }finally{dialog.cleanup();}
 }
 #ifndef ABL_LIBRARY
 ablMain();

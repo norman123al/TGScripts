@@ -1,4 +1,4 @@
-Astro Bucket List 0.65.1
+Astro Bucket List 0.66.0
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -297,7 +297,7 @@ the destination and backup intact and your edits unsaved. Export fewer objects
 or smaller lists to reduce output. UTF-8 files can occupy more bytes on disk.
 Replacing a saved file keeps its exact previous contents beside it as
 filename.sol.bak. Each successful save replaces this single backup with the
-immediately preceding version. Save as and Export do the same when replacing
+immediately preceding version. Save as and Stellarium list export do the same when replacing
 an existing destination. New filenames create no backup; cancellation leaves
 both files untouched. Failed replacements attempt to restore both previous
 files and report recovery paths if restoration fails. Backups with other names
@@ -400,6 +400,26 @@ process-icon or project commands to retain them between sessions.
 The icon contains no objects, notes or unsaved edits. Save collection changes
 before reopening it. If a file moves or is renamed, open it and create a new
 instance; existing icons retain their saved paths.
+
+EXPORT A PROCESS CUBE
+Select a target and click the cube beside New Instance at the lower left.
+Save the collection if prompted. Choose the faces, then export an .xpsm
+file. Open the file in PixInsight to load the cube on Workspace01.
+
+The first face opens the target in its saved collection. The second holds
+a target-centered Finder chart by default. Optionally add a DSS2 Red image,
+an open integrated master, a process icon from the current workspace and an
+open final image. Empty faces remain available for drag and drop.
+
+The cube stores the script and collection paths, target reference and
+copies of the chosen images, metadata and process settings. Keep the script
+and collection accessible. Review the file contents before sharing. Only
+the optional DSS face can make a network request during cube export.
+
+Export uses temporary AstroBucketList-cube-*.xisf images in the system
+temporary directory. The script verifies the assembled file beside its
+destination before replacing an existing cube. Allow room for both the
+temporary images and the complete cube.
 
 PLAN AND TRACK
 Target band classifies each object as Broadband, Narrowband or Unclassified.
@@ -901,7 +921,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.65.1.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.66.0.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

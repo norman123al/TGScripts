@@ -59,7 +59,7 @@ Recreate saved process icons that reference an old script filename from the corr
 
 | Script | Task | Version | What it does | Last&nbsp;update |
 | --- | --- | --- | --- | --- |
-| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 0.65.1 | Organizes Stellarium lists, matches targets to images, and plans filter sequences around visibility, twilight and meridian flips. | 2026&#8209;12&#8209;20 |
+| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 0.66.0 | Organizes Stellarium lists, matches targets to images, and plans filter sequences around visibility, twilight and meridian flips. | 2026&#8209;12&#8209;20 |
 | [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
 | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
@@ -84,7 +84,7 @@ Expand an example to see the interface, or open the guide for instructions. Some
 
 ### Astro Bucket List
 
-**Version:** 0.65.1 · **Last update:** 2026-12-20
+**Version:** 0.66.0 · **Last update:** 2026-12-20
 
 Plan an imaging night and use your images to keep your target lists up to date.
 
@@ -92,6 +92,7 @@ Plan an imaging night and use your images to keep your target lists up to date.
 - **Explore the sky.** Show target sizes and orientations on finder charts with local Gaia stars (including DR4), nebula outlines and editable labels. Inspect DSS previews and export charts as SVG or PDF.
 - **Review images.** Plate-solve with local Gaia data, adding a saved observing site and acquisition time when missing. Measure object sizes and position angles, inspect nebula contours and apply image dates to targets.
 - **Choose a target.** Rank targets by usable time using site profiles, custom horizons and Moon limits. Focus on one target to inspect transit and airmass on its altitude plot. Export the focused target or ranked results as Markdown (default), CSV or PDF.
+- **Export a process cube.** Keep a target, Finder chart, DSS reference, images and a process instance together in a PixInsight .xpsm file.
 - **Schedule exposures.** Set broadband or narrowband filter ratios and twilight priorities. Review filter blocks, waits and estimated meridian flips in the schedule or on the **Altitude + filters** timeline.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/AstroBucketList.js) · [Guide](TGScripts_repository/doc/scripts/AstroBucketList/AstroBucketList.html) · [PiDoc source](TGScripts_docu/pidoc/AstroBucketList.pidoc)
