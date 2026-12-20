@@ -1,4 +1,4 @@
-Astro Bucket List 0.58.5
+Astro Bucket List 0.59.0
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -665,9 +665,19 @@ dimensions from installed catalog files and local ExtendedSources databases.
 An unavailable size alone does not trigger a network request.
 The source choice is retained for this manager session.
 
-Update catalogs shows the current object, the local or SIMBAD source,
-the percentage complete and the number remaining. Stop keeps completed
+Look up and Update catalogs use SIMBAD's Table Access Protocol (TAP).
+Choose Harvard, IDIA (South Africa) or Strasbourg to try that server first.
+Automatic lookup tries Harvard first. If a server fails, the script tries
+the other mirrors. Update catalogs skips a failed server for two minutes
+within that batch. Starting a new lookup resets the wait.
+
+Update catalogs groups up to 32 online identifiers per request. Progress
+shows the first name in the group, the number of additional objects, the
+current server and the number of completed objects. Stop keeps completed
 updates in memory. Choose Save in the main window to keep the changes.
+When available, the size reference appears below the dimensions in Edit
+object. An identifier like PNG G075.5+01.7 is sent as PN G075.5+01.7.
+The saved label stays unchanged.
 
 When several local entries match, Look up lets you choose one immediately.
 Update catalogs collects these objects under Multiple matches for review
@@ -675,8 +685,8 @@ after the batch. Choose an object and compare the candidates by catalog,
 type, size, coordinates and separation from its position in the collection.
 Use selected applies the highlighted entry and advances to the next object.
 Skip leaves that object unchanged. Close leaves all unresolved objects
-unchanged. No local match and Lookup errors list other skipped objects and
-failed requests separately when applicable.
+unchanged. No local match and No SIMBAD match list unidentified objects.
+Lookup errors lists failed requests and unusable results separately.
 
 Local refreshes preserve richer existing classifications and descriptions.
 Manual metadata, including unsaved edits and deliberately cleared fields, is
@@ -786,8 +796,10 @@ or DSS with a loaded image and is disabled on Table.
 
 Network and temporary storage
 Downloads explicitly require TLS with server certificate and hostname checks,
-HTTP 200, the expected response type and a bounded nonempty body. SIMBAD object
-records and coordinates are validated before use. DSS GIF framing, dimensions
+HTTP 200, the expected response type and a bounded nonempty body. SIMBAD
+JSON responses are limited to 2 MiB. The script checks columns, units,
+identifiers, row numbers and completeness before using the response.
+It validates coordinates and dimensions for each object. DSS GIF framing, dimensions
 and native decoding are checked before caching; a SHA-256 digest in memory
 detects changes to temporary DSS files before cache reuse. These services have
 no publisher-supplied cryptographic digest or signature available to the script.
@@ -796,7 +808,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. Explicit SIMBAD lookup sends object identifiers over HTTPS to simbad.cfa.harvard.edu or simbad.cds.unistra.fr. Automatic mode uses SIMBAD for missing names or unavailable local indexes. Ambiguous local matches require a choice and do not trigger fallback. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.58.5.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. Explicit SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. Ambiguous local matches require a choice and do not trigger fallback. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.59.0.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

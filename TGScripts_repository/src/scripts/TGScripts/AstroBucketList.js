@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.58.5 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.59.0 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.58.5. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.59.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.58.5 — portable data model and astronomy functions.
+/* Astro Bucket List 0.59.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.58.5', EXT = '_astroBucketList';
+   const VERSION = '0.59.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1304,7 +1304,9 @@ var ABL = (function () {
       if(own(m,'catalogAngularSize'))return validSize(m.catalogAngularSize)?copy(m.catalogAngularSize):null;
       // Existing SIMBAD summaries already identify their units explicitly.
       let line=text(m.catalogSummary).match(/^Angular size \(arcmin\):\s*(.+)$/m);
-      return line?parseAngularSize(line[1]):null;
+      if(!line)return null;
+      const formatted=line[1].match(/^([\d.]+)(?:\s*×\s*([\d.]+))?(?:\s*·\s*PA\s*([\d.]+)°)?$/);
+      return parseAngularSize(formatted?[formatted[1],formatted[2]||'~',formatted[3]||'~'].join(' '):line[1]);
    }
    function angularSize(o) {
       let m=plain(o[EXT])?o[EXT]:{};
@@ -1808,37 +1810,41 @@ var ABL = (function () {
       value=text(value).trim().replace(/^Catalog object\s*\(([^()]+)\)$/i,'$1').trim();
       return TYPE_CODES[value]||TYPE_LABELS[value.toLowerCase()]||null;
    }
-   // Parse explicit catalog fields; never infer coordinates from a display
-   // name. New objects retain clean catalog labels; coordinate markers are opt-in.
-   function parseSimbad(s,query,source) {
-      s=text(s);let header=s.match(/^Object\s+(.+?)\s+---\s+(.+?)\s+---/m);
-      if(!header)throw Error('SIMBAD did not identify '+query+'. Try a full identifier such as M 31, NGC 7000 or PN G075.5+01.7.');
-      let coord=s.match(/Coordinates\(ICRS,ep=J2000,eq=2000\):\s*(\d+)\s+(\d+)\s+([\d.]+)\s+([+-])(\d+)\s+(\d+)\s+([\d.]+)/);
-      if(!coord)throw Error('SIMBAD identifies this object but has no usable J2000 coordinates. Enter coordinates manually.');
-      let components=[coord[1],coord[2],coord[3],coord[5],coord[6],coord[7]].map(Number);
-      if(components.some(x=>!Number.isFinite(x))||components[0]>=24||components[1]>=60||components[2]>=60||components[3]>90||components[4]>=60||components[5]>=60||components[3]===90&&(components[4]!==0||components[5]!==0))
-         throw Error('SIMBAD returned invalid J2000 coordinate components.');
-      const ra=15*(Number(coord[1])+Number(coord[2])/60+Number(coord[3])/3600);
-      const dec=(Number(coord[5])+Number(coord[6])/60+Number(coord[7])/3600)*(coord[4]==='-'?-1:1);
-      // Request verbose names at the service, decode known cached/short names
-      // locally, and retain unfamiliar responses without inventing a type.
-      const type=header[2].trim(),info=catalogTypeInfo(type),label=info?info.label:type,parts=[label,'SIMBAD identifier: '+header[1].trim()];
-      for(let [pattern,title] of [[/^Morphological type:\s*(.+)$/m,'Morphology'],[/^Spectral type:\s*(.+)$/m,'Spectral type'],[/^Angular size:\s*(.+)$/m,'Angular size (arcmin)'],[/^Flux V\s*:\s*(.+)$/m,'V magnitude']]){
-         let m=s.match(pattern);if(m&&!/^~(?:\s|$)/.test(m[1]))parts.push(title+': '+m[1].trim());}
-      let aliases=[],block=s.match(/Identifiers\s*\(\d+\):\s*\n([\s\S]*?)(?:\n\s*\n|$)/);
-      if(block)aliases=block[1].split(/\n| {2,}/).map(x=>x.trim()).filter(Boolean);
+   // TAP supplies decimal ICRS coordinates and separate size fields. Preserve
+   // the measurement reference with the size, even if the summary is edited.
+   function simbadObject(row,query,source) {
+      const {ra,dec}=row;
+      if(!Number.isFinite(ra)||ra<0||ra>=360||!Number.isFinite(dec)||Math.abs(dec)>90)
+         throw Error('SIMBAD has no valid J2000 coordinates for '+query+'.');
+      const clean=s=>text(s).trim().replace(/\s+/g,' ');
+      const main=clean(row.main_id),type=clean(row.otype),description=clean(row.description);
+      if(!main||!type)throw Error('Incomplete SIMBAD identification for '+query+'.');
+      const info=catalogTypeInfo(type)||catalogTypeInfo(description),label=info?.label||description||type;
+      const parts=[label,'SIMBAD identifier: '+main];
+      if(row.morph_type)parts.push('Morphology: '+clean(row.morph_type));
+      if(row.sp_type)parts.push('Spectral type: '+clean(row.sp_type));
+      let size=null;
+      if(row.galdim_majaxis!==null){
+         size={majorArcmin:row.galdim_majaxis,minorArcmin:row.galdim_minaxis,source:'SIMBAD'};
+         if(!validSize(size))throw Error('Invalid SIMBAD dimensions for '+query+'.');
+         if(row.galdim_angle!==null&&row.galdim_angle>=0&&row.galdim_angle<180)size.positionAngleDeg=row.galdim_angle;
+         if(row.galdim_bibcode)size.bibcode=clean(row.galdim_bibcode);
+         parts.push('Angular size (arcmin): '+size.majorArcmin+(size.minorArcmin?' × '+size.minorArcmin:'')+
+            (size.positionAngleDeg!==undefined?'  ·  PA '+size.positionAngleDeg+'°':''));
+      }
+      if(row.vmag!==null)parts.push('V magnitude: '+row.vmag);
+      const aliases=Array.from(new Set([query,main,clean(row.resolved),...text(row.ids).split('|').map(clean)].filter(Boolean)));
       // Verbose types have no asterisk. Use the catalog hierarchy, excluding
       // nonstellar entries also placed in the stellar-evolution tree.
-      let star=info&&info.path?/^\*(?: >|$)/.test(info.path)&&!['PN','PN?','Pl','Pl?','HH','out','of?'].includes(info.code):/\*|\*r/.test(type)&&type!=='Cl*',main=header[1].trim();
+      let star=info&&info.path?/^\*(?: >|$)/.test(info.path)&&!['PN','PN?','Pl','Pl?','HH','out','of?'].includes(info.code):/\*|\*r/.test(type)&&type!=='Cl*';
       // Stellarium highlights stored coordinates using this exact label.
       // Named coordinate-marker selection is available as an explicit opt-in.
       let o={designation:query.replace(/\s+marker$/i,'').trim(),name:main,nameI18n:main,type:star?'Star':'Nebula',objtype:label,
-         ra:formatRA(ra),dec:formatDec(dec),constellation:constellation(ra,dec),isVisibleMarker:false,fov:2};
-      o[EXT]={objectId:uuid(),imaged:false,imagedOn:'',catalogMainId:main,aliases:aliases.concat([query]),
+         ra:formatRA(ra,4),dec:formatDec(dec,4),constellation:constellation(ra,dec),isVisibleMarker:false,fov:2};
+      o[EXT]={objectId:uuid(),imaged:false,imagedOn:'',catalogMainId:main,aliases,
          catalogSummary:parts.join('\n'),catalogSource:source,catalogRetrieved:stamp(),catalogClass:star?'Star':'Nebula',positionFrame:'ICRS/J2000',catalogProvider:'simbad'};
       meta(o).catalogPosition=position(o);
-      let dimensions=s.match(/^Angular size:[ \t]*(.*)$/m);
-      meta(o).catalogAngularSize=dimensions?parseAngularSize(dimensions[1]):null;
+      meta(o).catalogAngularSize=size;
       return o;
    }
    function lookupLocal(doc,query) {
@@ -1859,12 +1865,12 @@ var ABL = (function () {
    }
    return {VERSION,EXT,MONTHS,STAR_CATALOGS,own,plain,copy,text,uuid,today,stamp,norm,html,coordinate,formatRA,formatDec,position,constellation,normalizeConstellation,
       monthKey,meta,config,refs,catalogIdentifier,setStellariumLabel,objectMatchIndex,same,newDocument,normalizeDocument,parseDocument,parseListImport,addList,deleteList,removeFromList,deleteObject,transferObjects,importDocuments,importListChoices,importListDestination,importObjectsAsList,exportDocument,exportObjects,setState,duplicateMatches,validateNewObject,addObject,replaceObject,
-      objectType,objectTypeChoices,reevaluateObjectType,cleanNotes,cleanDocumentNotes,commentText,informationText,fetchedCatalogInformation,catalogInformation,consolidateObjectInformation,consolidateDocumentInformation,setCatalogInformation,filterInfo,BAND_LABELS,bandFilters,targetBand,setTargetBand,objectHeading,validSize,parseAngularSize,catalogSize,angularSize,sizeText,manualSize,chartFraming,defaultSkyCoverage,defaultInsetCoverage,parseOutlines,chartAppearance,chartDetails,chartObjectDetails,refreshCatalog,record,records,adjacentMonths,filter,sortedRecords,validDate,validateObject,parseSimbad,lookupLocal,dssField,finderURL};
+      objectType,objectTypeChoices,reevaluateObjectType,cleanNotes,cleanDocumentNotes,commentText,informationText,fetchedCatalogInformation,catalogInformation,consolidateObjectInformation,consolidateDocumentInformation,setCatalogInformation,filterInfo,BAND_LABELS,bandFilters,targetBand,setTargetBand,objectHeading,validSize,parseAngularSize,catalogSize,angularSize,sizeText,manualSize,chartFraming,defaultSkyCoverage,defaultInsetCoverage,parseOutlines,chartAppearance,chartDetails,chartObjectDetails,refreshCatalog,record,records,adjacentMonths,filter,sortedRecords,validDate,validateObject,simbadObject,lookupLocal,dssField,finderURL};
 })();
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.58.5 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.59.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1872,7 +1878,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.58.5"
+#define VERSION "0.59.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2729,10 +2735,15 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.58.5';
+const ABL_VERSION='0.59.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
-const ABL_SERVERS=['https://simbad.cfa.harvard.edu/simbad/sim-id','https://simbad.cds.unistra.fr/simbad/sim-id'];
+const ABL_SIMBAD=[
+   {name:'Harvard',url:'https://simbad.cfa.harvard.edu/simbad/sim-tap/sync'},
+   {name:'Strasbourg',url:'https://simbad.cds.unistra.fr/simbad/sim-tap/sync'},
+   {name:'IDIA',url:'https://simbad.idia.ac.za/simbad/sim-tap/sync'}
+];
+const ABL_TAP_LIMIT=32;
 
 function ablError(e){(new MessageBox(ABL.html(e.message||e),ABL_TITLE,StdIcon.Error,StdButton.Ok)).execute();}
 function ablNotice(s){(new MessageBox(ABL.html(s),ABL_TITLE,StdIcon.Information,StdButton.Ok)).execute();}
@@ -2860,12 +2871,15 @@ function ablWrite(path,doc){
 // Transport authentication and response validation are separate from a
 // publisher-provided digest. These live services do not supply such a digest.
 // Never describe a locally computed cache hash as authentication of the source.
-function ablTransfer(url,maxBytes,timeoutSeconds=30,contentType='text/plain',keepGoing=null){
-   if(!/^https:\/\/(?:simbad\.(?:cfa\.harvard\.edu|cds\.unistra\.fr)\/simbad\/sim-id|archive\.stsci\.edu\/cgi-bin\/dss_search)\?/.test(url))
+function ablTransfer(url,maxBytes,timeoutSeconds,contentType,keepGoing=null,post=null){
+   const allowed=post?ABL_SIMBAD.some(server=>server.url===url):url.startsWith('https://archive.stsci.edu/cgi-bin/dss_search?');
+   if(!allowed)
       throw Error('Unsupported download address. An HTTPS SIMBAD or DSS endpoint is required.');
    let data=new ByteArray,transfer=new NetworkTransfer,start=Date.now(),stopped='';
    transfer.setURL(url);transfer.setConnectionTimeout(10);transfer.setSSL(true,true,true,true);
-   transfer.setCustomHTTPHeaders(['User-Agent: '+CoreApplication.agentName+' AstroBucketList/'+ABL_VERSION,'Accept: '+contentType]);
+   const headers=['User-Agent: '+CoreApplication.agentName+' AstroBucketList/'+ABL_VERSION,'Accept: '+contentType];
+   if(post)headers.push('Content-Type: multipart/form-data; boundary='+post.boundary);
+   transfer.setCustomHTTPHeaders(headers);
    transfer.onDownloadDataAvailable=function(chunk){
       if(data.length+chunk.length>maxBytes){stopped='The server response is too large.';return false;}
       data.add(chunk);return true;
@@ -2876,22 +2890,97 @@ function ablTransfer(url,maxBytes,timeoutSeconds=30,contentType='text/plain',kee
       if(Date.now()-start>1000*timeoutSeconds){stopped='The request timed out.';return false;}
       return true;
    };
-   if(!transfer.download())throw Error(stopped||transfer.errorInformation||'Download failed.');
+   const received=post?transfer.post(post.body):transfer.download();
+   if(!received)throw Error(stopped||transfer.errorInformation||'Download failed.');
    if(transfer.responseCode!==200)throw Error('The server returned HTTP '+transfer.responseCode+'.');
    if(String(transfer.contentType).split(';')[0].trim().toLowerCase()!==contentType)
       throw Error('The server returned an unexpected content type.');
    if(!data.length)throw Error('The server returned an empty response.');
    return data;
 }
-function ablSimbadResponse(data){
-   let text=data.utf8ToString();
-   if(!/^C\.D\.S\.[^\r\n]*SIMBAD/.test(text)||/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]/.test(text))
-      throw Error('The server did not return a valid SIMBAD text response.');
-   // The ASCII service terminates an object record with a separator. Refuse a
-   // partial record even when its early coordinate fields happened to arrive.
-   if(/^Object\s/m.test(text)&&(!/\n={10,}\s*$/.test(text)||(text.match(/^Object\s/gm)||[]).length!==1))
-      throw Error('The SIMBAD object response is incomplete or ambiguous.');
-   return text;
+// Send the names as data, never as ADQL. A left join returns the original
+// name and row number even for unknown names and rewritten catalog aliases.
+const ABL_TAP_QUERY='SELECT u.seq,u.target,i.id AS resolved,b.main_id,b.ra,b.dec,b.otype,t.description,'+
+   'b.morph_type,b.sp_type,b.galdim_majaxis,b.galdim_minaxis,b.galdim_angle,b.galdim_bibcode,f.V AS vmag,a.ids '+
+   'FROM TAP_UPLOAD.targets AS u LEFT JOIN ident AS i ON u.target=i.id LEFT JOIN basic AS b ON i.oidref=b.oid '+
+   'LEFT JOIN otypedef AS t ON b.otype=t.otype LEFT JOIN allfluxes AS f ON f.oidref=b.oid LEFT JOIN ids AS a ON a.oidref=b.oid';
+function ablTapRequest(names){
+   if(!names.length||names.length>ABL_TAP_LIMIT)throw Error('Invalid SIMBAD request size.');
+   const boundary='----AstroBucketList'+ABL.uuid().slice(1,-1);
+   const fields={request:'doQuery',lang:'adql',format:'json',query:ABL_TAP_QUERY,upload:'targets,param:input'};
+   const parts=[];
+   for(const [key,value] of Object.entries(fields))
+      parts.push('--'+boundary,'Content-Disposition: form-data; name="'+key+'"','',value);
+   const rows=names.map((name,i)=>'<TR><TD>'+i+'</TD><TD>'+ABL.html(name)+'</TD></TR>');
+   parts.push('--'+boundary,'Content-Disposition: form-data; name="input"; filename="targets.xml"',
+      'Content-Type: application/x-votable+xml','','<?xml version="1.0" encoding="UTF-8"?>',
+      '<VOTABLE xmlns="http://www.ivoa.net/xml/VOTable/v1.3" version="1.3"><RESOURCE><TABLE>',
+      '<FIELD name="seq" datatype="int"/><FIELD name="target" datatype="char" arraysize="*"/>',
+      '<DATA><TABLEDATA>'+rows.join('')+'</TABLEDATA></DATA></TABLE></RESOURCE></VOTABLE>','--'+boundary+'--','');
+   return {boundary,body:parts.join('\r\n')};
+}
+function ablTapResponse(bytes,names){
+   let json;
+   try{json=JSON.parse(bytes.utf8ToString());}catch(e){throw Error('SIMBAD returned incomplete or invalid JSON.');}
+   const units={ra:'deg',dec:'deg',galdim_majaxis:'arcmin',galdim_minaxis:'arcmin',galdim_angle:'deg'};
+   const numeric=new Set(['seq','vmag',...Object.keys(units)]);
+   const columns=new Set([...numeric,'target','resolved','main_id','otype','description','morph_type','sp_type','galdim_bibcode','ids']);
+   if(!Array.isArray(json?.metadata)||!Array.isArray(json.data)||json.error||json.overflow||json.metadata.length!==columns.size)
+      throw Error('Unexpected SIMBAD TAP response.');
+   const keys=json.metadata.map(col=>{
+      const key=String(col?.name).toLowerCase();
+      if(!columns.delete(key)||units[key]&&col.unit!==units[key])throw Error('Unexpected SIMBAD columns or units.');
+      return key;
+   });
+   // Validate the entire reply before any row is applied. Never use result
+   // order, proximity or a guessed alias to assign a record to an object.
+   const rows=names.map(()=>[]);
+   for(const values of json.data){
+      if(!Array.isArray(values)||values.length!==keys.length)throw Error('Incomplete SIMBAD row.');
+      const row={};
+      for(const [i,key] of keys.entries()){
+         const v=values[i];
+         if(v!==null&&(numeric.has(key)?!Number.isFinite(v):typeof v!=='string'||/[\x00-\x1f\ufffd]/.test(v)))
+            throw Error('Invalid SIMBAD value for '+key+'.');
+         row[key]=v;
+      }
+      if(!Number.isInteger(row.seq)||row.seq<0||row.seq>=names.length||row.target!==names[row.seq])
+         throw Error('SIMBAD returned an unexpected identifier.');
+      if(row.resolved===null&&keys.some(k=>k!=='target'&&k!=='seq'&&row[k]!==null))
+         throw Error('Inconsistent SIMBAD identification.');
+      rows[row.seq].push(row);
+   }
+   if(rows.some(group=>!group.length))throw Error('SIMBAD omitted one or more requested rows.');
+   return rows;
+}
+// Cooldowns live for one update only. Explicit Look up starts fresh, and a
+// valid no-match response never counts against the selected service.
+function ablTapLookup(queries,preferred,paused,progress){
+   // Some Stellarium entries repeat the G in a Galactic PN designation.
+   // Standardize only the spelling sent to SIMBAD, never the saved label.
+   const names=queries.map(q=>q.replace(/^PNG\s+G(?=\d{3}\.\d[+-]\d{2}\.\d$)/i,'PN G'));
+   const post=ablTapRequest(names),failures=[];
+   for(const index of new Set([preferred,0,2,1])){
+      if(Date.now()<(paused.get(index)||0))continue;
+      const server=ABL_SIMBAD[index],waiting=progress?()=>progress('SIMBAD — '+server.name):null;
+      if(console.abortRequested||waiting&&!waiting())throw Error('Cancelled.');
+      let groups;
+      try{
+         const reply=ablTransfer(server.url,2*1024*1024,30,'application/json',waiting,post);
+         groups=ablTapResponse(reply,names);
+      }catch(e){
+         if(console.abortRequested||/Cancelled/.test(String(e)))throw Error('Cancelled.');
+         paused.set(index,Date.now()+120000);
+         failures.push(server.name+' — '+(e.message||String(e)));continue;
+      }
+      return groups.map((group,i)=>{
+         if(group.length!==1)return {error:'Several SIMBAD entries match. Try a more specific identifier.'};
+         if(group[0].resolved===null)return {missing:true};
+         try{return {found:ABL.simbadObject(group[0],queries[i],server.url)};}
+         catch(e){return {error:e.message||String(e)};}
+      });
+   }
+   throw Error(failures.join(' / ')||'All SIMBAD servers are temporarily unavailable. Try again later.');
 }
 // Check GIF framing before writing or invoking the native image decoder.
 // This detects truncation and bounds allocations; it is not a service checksum.
@@ -3064,9 +3153,16 @@ function ablLocalRecord(match,query){
    return o;
 }
 function ablLocalMatches(query){return ObjectNameSearch.search(query,false,100).filter(match=>match.exact);}
-function ablLookup(doc,query,serverIndex=0,refresh=false,mode='auto',progress=null){
-   query=String(query).trim();if(!query)throw Error('Enter a catalog identifier first.');
+function ablLookupName(query){
+   query=String(query).trim();
+   if(!query)throw Error('Enter a catalog identifier first.');
    if(query.length>200)throw Error('The catalog identifier is too long.');
+   if(/[\x00-\x1f\ufffd\ufffe\uffff]/.test(query))throw Error('Invalid character in catalog identifier.');
+   return query;
+}
+// A null result requests an online lookup. Both callers use the same local
+// policy, including the offline guarantee and the manual ambiguity review.
+function ablTryLocal(doc,query,refresh,mode){
    if(!refresh){let local=ABL.lookupLocal(doc,query);if(local)return local;}
    if(mode!=='simbad'){
       let matches=[];
@@ -3080,30 +3176,29 @@ function ablLookup(doc,query,serverIndex=0,refresh=false,mode='auto',progress=nu
       if(matches.length>1){let error=Error('Several local catalog entries match '+query+'. Use Edit object to choose a match or select SIMBAD.');error.code='ABL_LOCAL_AMBIGUOUS';error.matches=matches;throw error;}
       if(mode==='local'){let error=Error('No local catalog match for '+query+'.');error.code='ABL_LOCAL_MISSING';throw error;}
    }
-   let errors=[];
-   for(let index of [serverIndex,1-serverIndex]){
-      // Announce each mirror before connecting, including automatic fallback.
-      const waiting=progress?()=>progress(index===0?'SIMBAD — Harvard':'SIMBAD — Strasbourg'):null;
-      if(console.abortRequested||waiting&&!waiting())throw Error('Cancelled.');
-      let url=ABL_SERVERS[index]+'?Ident='+encodeURIComponent(query)+'&output.format=ASCII&otypedisp=V';
-      try{return ABL.parseSimbad(ablSimbadResponse(ablTransfer(url,2*1024*1024,30,'text/plain',waiting)),query,url);}
-      catch(e){errors.push(e.message||String(e));if(/Cancelled/.test(String(e)))throw e;}
-   }
-   throw Error(errors.join('\n\n'));
+   return null;
 }
-// Keep the editor and batch updater on the same lookup policy. Offline mode
-// must never contact either SIMBAD mirror, even if an index is missing.
+function ablLookup(doc,query,serverIndex=0,refresh=false,mode='auto',progress=null){
+   query=ablLookupName(query);
+   const local=ablTryLocal(doc,query,refresh,mode);
+   if(local)return local;
+   const result=ablTapLookup([query],serverIndex,new Map,progress)[0];
+   if(result.missing)throw Error('SIMBAD did not identify '+query+'. Check the catalog prefix and number.');
+   if(result.error)throw Error(result.error);
+   return result.found;
+}
 const ABL_LOOKUP_SOURCES=[
    {label:'Local catalogs, then SIMBAD',mode:'auto'},
    {label:'SIMBAD — Harvard',mode:'simbad',server:0},
    {label:'SIMBAD — Strasbourg',mode:'simbad',server:1},
-   {label:'Local catalogs only',mode:'local'}
+   {label:'Local catalogs only',mode:'local'},
+   {label:'SIMBAD — IDIA',mode:'simbad',server:2}
 ];
 function ablLookupSelector(parent,choice){
    const control=new ComboBox(parent);
    for(const source of ABL_LOOKUP_SOURCES)control.addItem(source.label);
    control.currentItem=choice||0;
-   control.toolTip='Local catalogs fill missing sizes and preserve existing measurements. Choose Local catalogs only to skip unmatched names without contacting SIMBAD.';
+   control.toolTip='Choose Local catalogs only to work offline. A selected SIMBAD server is tried first. If it fails, the other mirrors are tried automatically.';
    return control;
 }
 function ablRefreshLookup(manager,query,choice,progress=null){
@@ -3256,7 +3351,7 @@ class ABLCatalogUpdateDialog extends Dialog { constructor(manager){
       if(changed||newObject){this.since=now;this.phase=phase;this.currentQuery=query;}
       // Avoid repainting on every local hit or every network packet. Always
       // paint a change of source before waiting for a synchronous transfer.
-      if(changed||(newObject&&phase!=='Local catalogs')||now-this.lastPaint>=80){
+      if(changed||(newObject&&phase.startsWith('SIMBAD'))||now-this.lastPaint>=80){
          this.lastPaint=now;this.showCount(result);
          const seconds=Math.floor((now-this.since)/1000);
          this.activity.text=ABL.html(query)+'  ·  '+phase+(seconds?'  ·  '+seconds+' s':'');
@@ -3299,6 +3394,7 @@ class ABLCatalogUpdateDialog extends Dialog { constructor(manager){
          box.text=ABL.html(lines.join('\n'));this.details.addPage(box,title+' ('+lines.length+')');
       };
       report('No local match',result.missing);
+      report('No SIMBAD match',result.simbadMissing);
       report('Lookup errors',result.errors);
       this.details.visible=this.details.numberOfPages>0;
       this.hint.show();summarize();
@@ -3538,7 +3634,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       this.majorEdit.text=size?String(size.majorArcmin):'';this.minorEdit.text=size&&size.minorArcmin?String(size.minorArcmin):'';
       this.majorEdit.enabled=this.minorEdit.enabled=!this.useCatalogSize.checked;
       const source=String(size?.source||'imported measurement').replace(/^PixInsight local catalog: /,'PixInsight ');
-      this.sizeSource.text=this.useCatalogSize.checked?(size?'Size from '+source:'Catalog size unavailable. Use Look up or uncheck Use catalog size to enter dimensions.'):'Manual dimensions are retained when catalogs are updated.';};
+      this.sizeSource.text=this.useCatalogSize.checked?(size?'Size from '+ABL.html(source)+(size.bibcode?'  ·  Reference '+ABL.html(size.bibcode):''):'Catalog size unavailable. Use Look up or uncheck Use catalog size to enter dimensions.'):'Manual dimensions are retained when catalogs are updated.';};
    this.useCatalogSize.onCheck=()=>this.fillSize();
    let sizeRow=new HorizontalSizer;sizeRow.spacing=6;sizeRow.add(this.majorEdit);let times=new Label(this);times.text='×';sizeRow.add(times);sizeRow.add(this.minorEdit);sizeRow.addSpacing(8);sizeRow.add(this.useCatalogSize);sizeRow.addStretch();
    this.raEdit.toolTip='J2000 right ascension: decimal degrees, or hh:mm:ss / 12h34m56s.';
@@ -8303,29 +8399,61 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.updateCatalogs=(targets,choice=this.lookupSource||0,progress=null)=>{
       // Each object is committed only after a successful lookup/validation.
       // Stop and console cancellation keep completed updates for an explicit Save.
-      const result={total:targets.length,processed:0,updated:0,sizesAdded:0,withoutSize:0,unmatched:0,missing:[],
+      const result={total:targets.length,processed:0,updated:0,sizesAdded:0,withoutSize:0,unmatched:0,missing:[],simbadMissing:[],
          pending:[],reviewed:0,skipped:0,errors:[],cancelled:false};
-      const source=ABL_LOOKUP_SOURCES[choice];
+      const source=ABL_LOOKUP_SOURCES[choice],paused=new Map,online=[];
+      const tick=(query,phase)=>{
+         CoreApplication.processEvents();
+         return !console.abortRequested&&(!progress||progress(result,query,phase));
+      };
+      const failed=(query,reason)=>{
+         result.errors.push(query+': '+reason);console.warningln(query+': '+reason);
+      };
+      // Only unresolved names enter the request. Keep references here, outside
+      // the payload, and count a queued object only when its result is known.
+      const flush=()=>{
+         if(!online.length)return;
+         const names=online.map(item=>item.query);
+         const caption=names[0]+(names.length>1?' (+'+(names.length-1)+' more)':'');
+         let answers;
+         try{answers=ablTapLookup(names,source.server||0,paused,phase=>tick(caption,phase));}
+         catch(e){
+            if(console.abortRequested||/Cancelled/.test(String(e))){result.cancelled=true;return;}
+            answers=online.map(()=>({error:e.message||String(e)}));
+         }
+         for(const [i,{query,record}] of online.entries()){
+            if(!tick(query,'Processing SIMBAD results')){result.cancelled=true;return;}
+            const answer=answers[i];
+            if(answer.missing){result.simbadMissing.push(query);++result.unmatched;}
+            else if(answer.error)failed(query,answer.error);
+            else try{ablApplyCatalogResult(this.doc,result,record,answer.found);}
+            catch(e){failed(query,e.message||String(e));}
+            ++result.processed;
+         }
+         online.length=0;
+      };
       try{ablBusy(progress?null:this,'Updating '+targets.length+' catalog objects…',()=>{
          for(let i=0;i<targets.length;++i){
-            const r=targets[i],query=String(r.designation).replace(/\s+marker$/i,'');
-            const tick=progress?phase=>progress(result,query,phase):null;
-            CoreApplication.processEvents();
-            if(console.abortRequested||tick&&!tick(source.mode==='simbad'?source.label:'Local catalogs')){result.cancelled=true;break;}
+            const r=targets[i],query=String(r.designation).replace(/\s+marker$/i,'').trim();
+            if(!tick(query,source.mode==='simbad'?'Preparing SIMBAD request':'Local catalogs')){result.cancelled=true;break;}
             console.writeln('['+(i+1)+'/'+targets.length+'] '+query);
             try{
-               const found=ablRefreshLookup(this,query,choice,tick);
+               const found=ablTryLocal(this.doc,ablLookupName(query),true,source.mode);
+               if(!found){
+                  online.push({query,record:r});
+                  if(online.length===ABL_TAP_LIMIT)flush();
+                  if(result.cancelled)break;
+                  continue;
+               }
                ablApplyCatalogResult(this.doc,result,r,found);
             }catch(e){if(console.abortRequested||/Cancelled/.test(String(e))){result.cancelled=true;break;}
                if(e.code==='ABL_LOCAL_AMBIGUOUS')result.pending.push({record:r,query,matches:e.matches});
                else if(e.code==='ABL_LOCAL_MISSING'){result.missing.push(query);++result.unmatched;console.writeln(e.message);}
-               else{
-                  const reason=Array.from(new Set(String(e.message||e).split(/\r?\n/).filter(Boolean))).join(' / ');
-                  result.errors.push(query+': '+reason);console.warningln(query+': '+reason);
-               }
+               else failed(query,e.message||String(e));
             }
             ++result.processed;
          }
+         if(!result.cancelled)flush();
       },!progress);}finally{
          // Compare the collection to its saved state once, even on Stop.
          if(result.updated)this.changed();
