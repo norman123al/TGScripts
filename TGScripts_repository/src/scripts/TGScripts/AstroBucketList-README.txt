@@ -1,4 +1,4 @@
-Astro Bucket List 0.60.0
+Astro Bucket List 0.61.2
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -424,6 +424,17 @@ Look up and Update catalogs fill missing sizes from matching local catalog
 records. To fill gaps offline, choose Update catalogs, then Objects with
 no apparent size and Local catalogs only. Manual dimensions and deliberately
 blank sizes stay in effect until you select Use catalog size in Edit object.
+Position angle (PA) measures the major axis eastward from celestial north.
+Add object and Edit object show the catalog angle and its source when known.
+Clear Use catalog angle to enter a value from 0 to less than 180 degrees
+or leave it blank for an unknown orientation. The angle and size controls
+are independent. Manual angles survive Look up, Update catalogs and Save.
+Update catalogs refreshes catalog angles even when a size is already known.
+If the lookup returns no angle, the existing angle stays in place. To fill
+only missing angles, choose Objects with no position angle for the current
+list or collection. This skips manual blanks and leaves all other properties
+unchanged. The results count angles filled or updated. Choose Save to keep
+the changes.
 Catalog information combines the object description and catalog facts in one
 editable field, with matching lines reported once. Imported descriptions are
 retained here; Comments remains separate for imaging notes. Save persists
@@ -671,6 +682,8 @@ rendering, vector zoom and SVG/PDF export make no network connections.
 CATALOGS AND CHARTS
 By default, Look up and Update catalogs search PixInsight's local indexes
 first and use SIMBAD for missing names or unavailable local indexes.
+For Objects with no position angle, automatic lookup also tries SIMBAD
+when no plausible local match has an angle.
 Choose Local catalogs only to skip unmatched names without going online.
 Select SIMBAD explicitly for richer descriptions, types and apparent sizes,
 even for locally known targets. For a local match, the script reads
@@ -693,9 +706,13 @@ object. An identifier like PNG G075.5+01.7 is sent as PN G075.5+01.7.
 The saved label stays unchanged.
 
 When several local entries match, Look up lets you choose one immediately.
-Update catalogs collects these objects under Multiple matches for review
-after the batch. Choose an object and compare the candidates by catalog,
-type, size, coordinates and separation from its position in the collection.
+Update catalogs collects unresolved choices under Multiple matches.
+For missing position angles (PA), the script checks the object type and
+distance from the saved coordinates. It allows a separation of one arcminute
+or half the saved major diameter, whichever is larger. Review is needed only
+when several plausible entries remain and at least one has a PA. No catalog
+angle lists identified names with no usable PA. Other updates retain all
+matching entries for review.
 Use selected applies the highlighted entry and advances to the next object.
 Skip leaves that object unchanged. Close leaves all unresolved objects
 unchanged. No local match and No SIMBAD match list unidentified objects.
@@ -716,7 +733,16 @@ Styled sky charts use configured local Gaia catalogs or bundled
 bright stars and work offline. Finder coverage defaults to 45 degrees, with
 Fit object size off. DSS defaults to fitting, with a 30-arcminute fallback for
 unknown sizes. Preferences apply to all targets and are remembered between
-launches. Chart details displays Annotations and Catalogs horizontally. The catalog checklist
+launches.
+
+Configuration > Finder chart > Show apparent size is on by default. It shades
+each target at its angular scale without changing the field of view. A single
+diameter gives a circle. Two axes give an ellipse using the saved position
+angle when available. A dashed ellipse means that the orientation is unknown.
+Targets without a size retain their usual markers. For small objects, zoom
+in or enable the close-up inset. The shading is included in chart exports.
+
+Chart details displays Annotations and Catalogs horizontally. The catalog checklist
 shows each catalog's purpose: Messier, NGC/IC, Caldwell, Collinder clusters,
 Green supernova remnants, WISE H II regions and Mandel-Wilson IFN. All use local
 bundled data. Messier and NGC/IC start enabled; unavailable choices cannot be checked.
@@ -821,7 +847,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. Explicit SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. Ambiguous local matches require a choice and do not trigger fallback. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.60.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.61.2.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
