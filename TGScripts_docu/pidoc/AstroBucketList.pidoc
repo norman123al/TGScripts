@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{AstroBucketList}
 \keywords{astronomy, imaging, bucket list, Stellarium, observing lists, constellation, SIMBAD, finder chart, DSS}
-\brief{Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.62.1.}
+\brief{Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.63.0.}
 
 \description{
 Astro Bucket List maintains Stellarium observing lists inside PixInsight 1.9.6 build 1725 or later using the V8 JavaScript runtime. It displays objects in a flat table with their IAU constellation, uses configurable planning months, and records which objects you have imaged. You create your own lists or open and import Stellarium collections.
@@ -239,6 +239,8 @@ Clear \e{Use catalog angle} to enter a decimal value from 0 up to, but excluding
 
 The Apparent size column shows the major diameter and, when available, the minor diameter, in arcminutes (the prime symbol). Unknown means no measured size is available. A missing minor diameter is left unspecified. The script does not treat Stellarium's field-of-view setting as an object measurement.
 
+To measure the visible extent yourself, select the object on a solved image in \e{Image review} and choose \e{Measure object}. You can return to catalog dimensions and orientation independently in Edit object.
+
 Look up and Update catalogs fill missing apparent sizes from PixInsight's installed catalogs. The script checks the identifier and position of the local match against the corresponding catalog record. Sources include NGC/IC, Messier, Caldwell, Collinder, Green SNR, WISE H II and local ExtendedSources databases. The script uses catalog diameters and derives the minor diameter from the axis ratio when available. Edit object shows the source of the catalog size. Sizes can vary with wavelength, surface-brightness limit and catalog.
 
 To fill gaps offline, choose Update catalogs, select Objects with no apparent size and set Lookup source to Local catalogs only. This option also works with Look up in the object editor. It never contacts SIMBAD. The batch report counts newly filled sizes and lists the number of unmatched names skipped. Choose Save to keep the updates.
@@ -447,6 +449,20 @@ Choose \e{Apparent sizes} to project the measured dimensions onto the image usin
 Image review starts with the Finder chart settings for apparent sizes and contours. The switches on this tab affect the current review session only. Changing an overlay leaves the image, collection and Finder chart unchanged.
 }
 
+\subsection{Measure an object}{
+Select one collection object on a plate-solved image and choose \e{Measure object}. For a catalog suggestion, use \e{Add object} first. The image expands to fill the space normally shared with the table. The current dimensions appear as an editable outline when available.
+
+Choose \e{New ellipse} to clear an existing outline. Drag from the object's center to one end of its longest axis. The initial width is 60 percent of the major diameter. Adjust it to match the visible object before applying the measurement. Use the same stretch and surface brightness threshold when comparing measurements across images.
+
+Drag the white center to move the ellipse. Drag either gold square to change the major diameter and rotate the ellipse. Hold Shift while dragging a gold square to rotate without resizing. Drag either aqua circle to adjust the minor diameter. Use the wheel to zoom, hold Space and drag to pan, or choose \e{Zoom to object} to frame the ellipse. After using a toolbar zoom tool, select the crosshair to resume drawing.
+
+The readout above the image gives the full diameters in arcminutes and the position angle (PA) in degrees east of celestial north. The script converts the handle positions through the original plate solution. The displayed image can be rotated, mirrored or reduced. A dash indicates an unknown orientation or a circle. These measurements describe the extent you can see at the chosen stretch. Faint outer regions can extend beyond it.
+
+\e{Reset} restores the outline from the collection. \e{Cancel} discards the draft. Choose \e{Apply measurement} to update this object in all its lists, then save the collection. The script asks before replacing manual values. The fitted center positions the outline in Image review and on Finder charts. The object's RA and Dec, its imaging status and the source image stay unchanged.
+
+The collection stores the fitted dimensions, center and angle with the source \e{User measurement}. Catalog updates retain the measurement. In \e{Edit object}, check \e{Use catalog size} to restore the catalog dimensions and return the outline to the object's coordinates. Check \e{Use catalog angle} to restore the catalog orientation. Apply the edit and save the collection.
+}
+
 \subsection{Plate solve an image}{
 When an image has no solution, \e{Plate solve} runs the ImageSolver engine included with PixInsight. Configure local Gaia database files in the Gaia process preferences. The solver prefers standard Gaia DR4 and can use other installed Gaia releases. The selected local catalog appears below the controls. The solver does not query online catalogs.
 
@@ -645,7 +661,7 @@ On Windows, file protection runs the operating system utility mountvol.exe from 
 
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 
-Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. The script contacts SIMBAD when you select a SIMBAD source or when automatic lookup finds no local match or cannot access the name indexes. When filling only missing position angles, automatic lookup also sends the identifier if no plausible local match supplies an angle. With Local catalogs only selected, all object lookups stay offline. Objects awaiting manual review stay local. SIMBAD lookups send a fixed query and an in-memory VOTable of requested identifiers and temporary row numbers over HTTPS to /simbad/sim-tap/sync at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. A retry sends the same data to another mirror. The script does not write the request or response to a temporary file. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.62.1.
+Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. The script contacts SIMBAD when you select a SIMBAD source or when automatic lookup finds no local match or cannot access the name indexes. When filling only missing position angles, automatic lookup also sends the identifier if no plausible local match supplies an angle. With Local catalogs only selected, all object lookups stay offline. Objects awaiting manual review stay local. SIMBAD lookups send a fixed query and an in-memory VOTable of requested identifiers and temporary row numbers over HTTPS to /simbad/sim-tap/sync at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. A retry sends the same data to another mirror. The script does not write the request or response to a temporary file. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.63.0.
 
 Downloads require TLS with certificate-chain and hostname verification. Failed transfers, non-200 HTTP responses, unexpected content types and empty responses are rejected. SIMBAD JSON responses are limited to 2 MiB per request. The script checks the table columns, units, row structure, returned names and row numbers before applying any result. It rejects incomplete replies. Multiple results for one name, invalid coordinates or inconsistent dimensions leave that object unchanged. DSS GIF responses are limited to 128 MiB, checked for complete framing and bounded dimensions, then decoded with PixInsight before being accepted into the session cache. A SHA-256 digest held in memory checks the temporary DSS file after writing and before its subsequent cache reuse; missing or altered files are downloaded again. Rejected preview files are removed when possible, otherwise their paths are reported and retained for cleanup on closing.
 

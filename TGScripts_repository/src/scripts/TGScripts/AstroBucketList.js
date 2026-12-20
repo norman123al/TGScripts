@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 0.62.1 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 0.63.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.62.1. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.63.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.62.1 — portable data model and astronomy functions.
+/* Astro Bucket List 0.63.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.62.1', EXT = '_astroBucketList';
+   const VERSION = '0.63.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -986,6 +986,11 @@ var ABL = (function () {
       setCatalogAngle(result,catalogAngle(a)||catalogAngle(b));
       if(own(am,'manualPositionAngleDeg'))m.manualPositionAngleDeg=am.manualPositionAngleDeg;
       else if(positionAngle(a).degrees!==null)delete m.manualPositionAngleDeg;
+      // Provenance follows the winning angle, even if both values are equal.
+      const owner=own(am,'manualPositionAngleDeg')?am:bm;
+      if(validPositionAngle(m.manualPositionAngleDeg)&&owner.manualPositionAngleSource==='User measurement')
+         m.manualPositionAngleSource='User measurement';
+      else delete m.manualPositionAngleSource;
       if(plain(am.targetBand)&&am.targetBand.mode==='manual')m.targetBand=copy(am.targetBand);
       else if(plain(bm.targetBand)&&bm.targetBand.mode==='manual')m.targetBand=copy(bm.targetBand);
       else if(own(am,'targetBand')||own(bm,'targetBand')){m.targetBand={mode:'auto'};m.targetBand.value=targetBand(result).value;}
@@ -1495,7 +1500,8 @@ var ABL = (function () {
       const manual=override||validPositionAngle(m.angularSize?.positionAngleDeg);
       const angle=catalogAngle(o,catalog);
       const value=override?m.manualPositionAngleDeg:manual?m.angularSize.positionAngleDeg:angle?.degrees;
-      return {degrees:validPositionAngle(value)?value:null,manual,source:manual?'Manual':angle?.source||'Catalog'};
+      const measured=override&&validPositionAngle(value)&&m.manualPositionAngleSource==='User measurement';
+      return {degrees:validPositionAngle(value)?value:null,manual,source:measured?'User measurement':manual?'Manual':angle?.source||'Catalog'};
    }
    function angularSize(o,catalog=catalogSize(o),angle=positionAngle(o,catalog)) {
       const m=o[EXT]||{},size=own(m,'angularSize')?(validSize(m.angularSize)?copy(m.angularSize):null):catalog;
@@ -2099,7 +2105,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.62.1 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.63.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2107,7 +2113,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.62.1"
+#define VERSION "0.63.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2368,6 +2374,12 @@ function ablTableChartTargets(records){
       size:r.size?ABL.copy(r.size):null,type:r.objectType,displayName:r.name,aliases:(ABL.meta(r.object).aliases||[]).slice()}));
 }
 function ablChartTargetPosition(t){return Number.isFinite(t.ra)&&t.ra>=0&&t.ra<360&&Number.isFinite(t.dec)&&Math.abs(t.dec)<=90;}
+// The center of a visible nebula can differ from its catalog position.
+// Only its outline moves. Keep chart markers and object coordinates intact.
+function ablExtentCenter(t){
+   const center=t.size?.measurementCenter;
+   return center&&ablChartTargetPosition(center)?center:t;
+}
 function ablChartSizeText(size){
    return ABL.sizeText(size)+(ABL.validPositionAngle(size?.positionAngleDeg)?' · PA '+size.positionAngleDeg+'°':'');
 }
@@ -2396,7 +2408,9 @@ function ablTableChartFrame(targets,minimum=45,projection='auto'){
    const unit=a=>{let n=Math.hypot(...a);if(n<1e-10)throw Error('These objects cannot fit in one finder chart. Narrow the filters.');return a.map(v=>v/n);};
    let centers=valid.map(t=>vector(t.ra*rad,t.dec*rad)),initial=unit(centers.reduce((a,v)=>a.map((x,i)=>x+v[i]),[0,0,0])),points=[];
    for(let t of valid){
-      let ra=t.ra*rad,dec=t.dec*rad,c=vector(ra,dec),east=[-Math.sin(ra),Math.cos(ra),0],north=[-Math.sin(dec)*Math.cos(ra),-Math.sin(dec)*Math.sin(ra),Math.cos(dec)];points.push(c);
+      const origin=ablExtentCenter(t);
+      if(origin!==t)points.push(vector(t.ra*rad,t.dec*rad));
+      let ra=origin.ra*rad,dec=origin.dec*rad,c=vector(ra,dec),east=[-Math.sin(ra),Math.cos(ra),0],north=[-Math.sin(dec)*Math.cos(ra),-Math.sin(dec)*Math.sin(ra),Math.cos(dec)];points.push(c);
       // Enclose the full major diameter without inventing a position angle.
       let radius=t.size?t.size.majorArcmin/120*rad:0;
       if(radius)for(let i=0;i<32;++i){let a=i*Math.PI/16;points.push(c.map((v,j)=>v*Math.cos(radius)+(east[j]*Math.cos(a)+north[j]*Math.sin(a))*Math.sin(radius)));}
@@ -2435,6 +2449,7 @@ function ablTableChartFrame(targets,minimum=45,projection='auto'){
 function ablTargetExtent(metadata,target){
    const size=target.size;
    if(!ablChartTargetPosition(target)||!ABL.validSize(size))return null;
+   target=ablExtentCenter(target);
    const rad=Math.PI/180,major=size.majorArcmin*rad/120,minor=(size.minorArcmin||size.majorArcmin)*rad/120;
    const known=ABL.validPositionAngle(size.positionAngleDeg);
    const pa=known?size.positionAngleDeg*rad:Math.PI/2,cp=Math.cos(pa),sp=Math.sin(pa);
@@ -3027,7 +3042,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.62.1';
+const ABL_VERSION='0.63.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -4047,7 +4062,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
          if(!enteredLabel||this.labelAutomatic&&ABL.norm(enteredLabel)!==ABL.norm(enteredId))enteredLabel=enteredId+(useMarker?' marker':'');
          previous.imagedOn=this.imagedDate.text.trim();previous.imaged=this.imaged.checked||!!previous.imagedOn;previous.filters=this.filtersEdit.text;
          ABL.setTargetBand(previousObject,this.bandSelect.values[this.bandSelect.currentItem]);
-         if(this.useCatalogSize.checked)delete previous.angularSize;else previous.angularSize=ABL.manualSize(this.majorEdit.text,this.minorEdit.text);
+         this.applySize(previous);
          this.applyAngle(previous);
          let found,choice=this.server.currentItem;
          try{found=ablBusy(this,'Looking up '+enteredId+' using '+ABL_LOOKUP_SOURCES[choice].label+'…',()=>ablRefreshLookup(parent,enteredId,choice));}
@@ -4112,7 +4127,15 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       this.majorEdit.text=size?String(size.majorArcmin):'';this.minorEdit.text=size&&size.minorArcmin?String(size.minorArcmin):'';
       this.majorEdit.enabled=this.minorEdit.enabled=!this.useCatalogSize.checked;
       const source=String(size?.source||'imported measurement').replace(/^PixInsight local catalog: /,'PixInsight ');
-      this.sizeSource.text=this.useCatalogSize.checked?(size?'Size from '+ABL.html(source)+(size.bibcode?'  ·  Reference '+ABL.html(size.bibcode):''):'Catalog size unavailable. Use Look up or uncheck Use catalog size to enter dimensions.'):'Manual dimensions are retained when catalogs are updated.';};
+      this.sizeSource.text=this.useCatalogSize.checked?(size?'Size from '+ABL.html(source)+(size.bibcode?'  ·  Reference '+ABL.html(size.bibcode):''):'Catalog size unavailable. Use Look up or uncheck Use catalog size to enter dimensions.'):
+         source==='User measurement'?'User measurement · Use catalog size to restore the catalog dimensions and center.':'Manual dimensions are retained when catalogs are updated.';};
+   this.applySize=m=>{
+      if(this.useCatalogSize.checked){delete m.angularSize;return;}
+      const size=ABL.manualSize(this.majorEdit.text,this.minorEdit.text),old=m.angularSize;
+      // Look up and unrelated form edits must preserve a fitted sky center.
+      if(size&&old?.source==='User measurement'&&old.majorArcmin===size.majorArcmin&&old.minorArcmin===size.minorArcmin)return;
+      m.angularSize=size;
+   };
    this.useCatalogSize.onCheck=()=>this.fillSize();
    let sizeRow=new HorizontalSizer;sizeRow.spacing=6;sizeRow.add(this.majorEdit);let times=new Label(this);times.text='×';sizeRow.add(times);sizeRow.add(this.minorEdit);sizeRow.addSpacing(8);sizeRow.add(this.useCatalogSize);sizeRow.addStretch();
    this.angleEdit=new Edit(this);this.angleEdit.setFixedWidth(100);
@@ -4123,11 +4146,14 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       const catalog=ABL.catalogAngle(this.source),fromCatalog=this.useCatalogAngle.checked;
       const angle=fromCatalog?catalog?.degrees:ABL.positionAngle(this.source).degrees;
       this.angleEdit.text=ABL.validPositionAngle(angle)?String(angle):'';this.angleEdit.enabled=!fromCatalog;
-      this.angleSource.text=fromCatalog?(ABL.validPositionAngle(angle)?ABL.html(String(catalog.source||'Imported measurement').replace(/^PixInsight local catalog: /,'PixInsight ')):'Angle unavailable'):'Manual';
+      this.angleSource.text=fromCatalog?(ABL.validPositionAngle(angle)?ABL.html(String(catalog.source||'Imported measurement').replace(/^PixInsight local catalog: /,'PixInsight ')):'Angle unavailable'):
+         ABL.positionAngle(this.source).source==='User measurement'?'User measurement':'Manual';
    };
    this.applyAngle=m=>{
-      if(this.useCatalogAngle.checked)delete m.manualPositionAngleDeg;
-      else m.manualPositionAngleDeg=ABL.manualPositionAngle(this.angleEdit.text);
+      const value=this.useCatalogAngle.checked?undefined:ABL.manualPositionAngle(this.angleEdit.text);
+      if(value===undefined||value!==m.manualPositionAngleDeg)delete m.manualPositionAngleSource;
+      if(value===undefined)delete m.manualPositionAngleDeg;
+      else m.manualPositionAngleDeg=value;
    };
    this.useCatalogAngle.onCheck=()=>this.fillAngle();
    const convention=new Label(this);convention.text='0° N · 90° E';convention.setFixedWidth(this.minorEdit.width);
@@ -4222,7 +4248,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       ABL.setCatalogInformation(o,this.catalogText.text);
       this.applyObjectType(o);
       ABL.setTargetBand(o,this.bandSelect.values[this.bandSelect.currentItem]);
-      if(this.useCatalogSize.checked)delete m.angularSize;else m.angularSize=ABL.manualSize(this.majorEdit.text,this.minorEdit.text);
+      this.applySize(m);
       this.applyAngle(m);
       let label=this.stellariumLabelEdit.text.trim();
       if(!label||this.labelAutomatic&&ABL.norm(label)!==ABL.norm(o.designation))label=o.designation+(this.marker.checked?' marker':'');
@@ -4243,7 +4269,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
          if(unchanged([2,3]))restore(o,original,['constellation']);
          if(unchanged([4,5,6])){
             restore(m,old,['angularSize']);
-            if(unchanged([17,18]))restore(m,old,['manualPositionAngleDeg']);
+            if(unchanged([17,18]))restore(m,old,['manualPositionAngleDeg','manualPositionAngleSource']);
             else if(m.angularSize)delete m.angularSize.positionAngleDeg;
          }
          // Replacing imported dimensions moves their angle into the independent
@@ -8122,6 +8148,150 @@ function ablReviewContours(field,path,level){
    return lines;
 }
 
+// Invert the spherical offsets used by ablTargetExtent. The bearing is north
+// through east in the tangent frame of the fitted center. This also handles a
+// mirrored image, a nonuniform scale, the RA seam and high declinations.
+function ablMeasureOffset(center,tip){
+   const rad=Math.PI/180,d=(tip.ra-center.ra)*rad,a=center.dec*rad,b=tip.dec*rad;
+   const east=Math.cos(b)*Math.sin(d),north=Math.cos(a)*Math.sin(b)-Math.sin(a)*Math.cos(b)*Math.cos(d);
+   const along=Math.sin(a)*Math.sin(b)+Math.cos(a)*Math.cos(b)*Math.cos(d);
+   const diameter=120*Math.atan2(Math.hypot(east,north),along)/rad;
+   return {diameter,pa:(Math.atan2(east,north)/rad+180)%180};
+}
+
+// A draft contains angular dimensions and a J2000 center, never preview
+// coordinates. Handles come from the same projected outline as the Finder
+// chart. Only the drag origin and hit tolerance depend on the current zoom.
+class ABLReviewMeasurement {
+   constructor(field,match){
+      this.field=field;this.match=match;
+      this.reset();
+   }
+   reset(){
+      this.drag=null;this.shape=null;this.edited=false;this.issue='';
+      const r=this.match.record;
+      if(r.size){
+         const {ra,dec}=ablExtentCenter(r),s=r.size;
+         this.project({ra,dec},s.majorArcmin,s.minorArcmin||s.majorArcmin,s.positionAngleDeg);
+      }
+   }
+   sky(point){
+      const f=this.field;
+      if(!(point.x>=0&&point.y>=0&&point.x<f.width&&point.y<f.height))return null;
+      try{
+         const q=f.metadata.Convert_I_RD(point,true);
+         if(q){
+            const sky={ra:(q.x+360)%360,dec:q.y};
+            if(ablChartTargetPosition(sky))return sky;
+         }
+      }catch(e){}
+      return null;
+   }
+   project(center,majorArcmin,minorArcmin,positionAngleDeg){
+      const size={majorArcmin,minorArcmin,positionAngleDeg};
+      if(!ABL.validSize(size))return false;
+      try{
+         const m=this.field.metadata,p=m.Convert_RD_I(new Point(center.ra,center.dec),true);
+         if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y))return false;
+         const area=ablTargetExtent(m,{...center,size});
+         if(!area)return false;
+         const line=area.points,k=line.length/4;
+         // Opposite handle pairs are separated by half a revolution.
+         const handles=[p,line[0],line[k],line[2*k],line[3*k]];
+         line.push(line[0]);
+         this.shape={center,size,handles,line};
+         return true;
+      }catch(e){return false;}
+   }
+   press(point,scale,radius,shift){
+      const start=this.sky(point);
+      if(!start)return;
+      let action='draw',best=radius;
+      if(this.shape)this.shape.handles.forEach((p,i)=>{
+         const d=Math.hypot(p.x-point.x,p.y-point.y)*scale;
+         if(d<best){best=d;action=i===0?'move':i%2?(shift?'rotate':'major'):'minor';}
+      });
+      this.drag={action,start,point,base:this.shape};
+      this.issue='';
+   }
+   move(point,scale,threshold){
+      const drag=this.drag;
+      if(!drag||Math.hypot(point.x-drag.point.x,point.y-drag.point.y)*scale<threshold&&!drag.moved)return;
+      drag.moved=true;
+      const sky=this.sky(point);
+      this.issue='Drag inside the solved image.';
+      if(!sky)return;
+      const {action,base}=drag;
+      const center=action==='draw'?drag.start:action==='move'?sky:base.center;
+      const old=base?.size;
+      let major=old?.majorArcmin,minor=old?.minorArcmin,pa=old?.positionAngleDeg;
+      if(action!=='move'){
+         const offset=ablMeasureOffset(center,sky);
+         if(offset.diameter<1e-8){this.issue='Drag farther from the center.';return;}
+         if(action==='minor'){
+            // Orthogonal component of the offset along the minor axis.
+            const width=offset.diameter*Math.abs(Math.sin((offset.pa-(pa??90))*Math.PI/180));
+            if(width<1e-8){this.issue='Drag away from the major axis.';return;}
+            minor=Math.min(major,width);
+         }else{
+            pa=offset.pa;
+            if(action!=='rotate')major=offset.diameter;
+            minor=action==='draw'?major*.6:Math.min(major,minor);
+         }
+      }
+      if(!this.project(center,major,minor,pa)){this.issue='The ellipse is outside the plate solution.';return;}
+      this.issue='';this.edited=true;
+   }
+   get canApply(){return !!this.shape&&this.edited&&!this.issue&&!this.drag;}
+   get angle(){
+      const s=this.shape?.size;
+      // The orientation of a circle is undefined. Never store the default
+      // east-west display of an unknown PA as an observation.
+      if(!s||s.majorArcmin===s.minorArcmin||!ABL.validPositionAngle(s.positionAngleDeg))return null;
+      return Number(s.positionAngleDeg.toFixed(3))%180;
+   }
+   get readout(){
+      if(this.issue)return this.issue;
+      if(!this.shape)return 'Drag from the center to the end of the major axis.';
+      const s=this.shape.size,fmt=v=>Number(v.toPrecision(6))+'′';
+      return 'Major '+fmt(s.majorArcmin)+'　 Minor '+fmt(s.minorArcmin)+'　 PA '+(this.angle===null?'—':this.angle+'°');
+   }
+   apply(doc){
+      if(!this.canApply)throw Error('Adjust the ellipse before applying the measurement.');
+      const r=this.match.record;
+      if(!this.match.existing||!r.id||!ABL.refs(doc).some(ref=>ref.object===r.object&&ABL.meta(ref.object).objectId===r.id))
+         throw Error('This object is no longer available. Refresh Image review.');
+      const object=ABL.copy(r.object),m=ABL.meta(object),{center,size}=this.shape;
+      m.angularSize={majorArcmin:Number(size.majorArcmin.toPrecision(6)),minorArcmin:Number(size.minorArcmin.toPrecision(6)),
+         source:'User measurement',measurementCenter:{...center}};
+      m.manualPositionAngleDeg=this.angle;
+      if(this.angle===null)delete m.manualPositionAngleSource;
+      else m.manualPositionAngleSource='User measurement';
+      ABL.replaceObject(doc,r.id,object);
+   }
+}
+
+function ablPaintMeasurement(g,shape,x,y,scale,px){
+   const view=p=>new Point(x+p.x*scale,y+p.y*scale);
+   const line=shape.line.map(view),handles=shape.handles.map(view);
+   const gold=0xffffc457,aqua=0xff4cebe2,ink=0xff10161e;
+   g.pen=new Pen(0xc010161e,px(4));g.drawPolyline(line);
+   g.pen=new Pen(gold,px(2));g.drawPolyline(line);
+   for(let i=1;i<=2;++i){
+      g.pen=new Pen(i===1?gold:aqua,px(1.3),PenStyle.Dash);
+      g.drawPolyline([handles[i],handles[0],handles[i+2]]);
+   }
+   g.pen=new Pen(ink,px(1.5));
+   handles.forEach((p,i)=>{
+      const a=p.x,b=p.y,r=px(i===0?5:6),color=i===0?0xffffffff:i%2?gold:aqua;
+      if(i%2){
+         g.fillRect(a-r,b-r,a+r,b+r,new Brush(color));g.strokeRect(a-r,b-r,a+r,b+r);
+      }else{
+         g.fillEllipse(a-r,b-r,a+r,b+r,new Brush(color));g.strokeEllipse(a-r,b-r,a+r,b+r);
+      }
+   });
+}
+
 // Draw in the viewport only. The bitmap, its display stretch and the source
 // image are independent of selection, zoom, labels and projected geometry.
 function ablPaintReview(page,g){
@@ -8147,6 +8317,7 @@ function ablPaintReview(page,g){
       }
       for(const node of page.nodes){
          const match=node.match,selected=node.selected;
+         if(match===page.measurement?.match&&page.measurement.shape)continue;
          const color=colors[match.existing?match.record.imaged?0:1:2];
          if(page.sizes.checked&&match.area&&inView(match.area.bounds)){
             g.pen=new Pen(selected?gold:color,px(selected?2:1)/scale,match.area.unknownAngle?PenStyle.Dash:PenStyle.Solid);
@@ -8163,6 +8334,7 @@ function ablPaintReview(page,g){
          g.pen=new Pen(0xd010141b,px(4));g.strokeEllipse(a-r,b-r,a+r,b+r);
          g.pen=new Pen(selected?gold:color,px(2));g.strokeEllipse(a-r,b-r,a+r,b+r);
       }
+      if(page.measurement?.shape)ablPaintMeasurement(g,page.measurement.shape,x,y,scale,px);
       if(!page.labels.checked)return;
       // Give selected and collection targets first choice of space. Try all
       // four corners before dropping a crowded label. The marker stays active.
@@ -8174,6 +8346,8 @@ function ablPaintReview(page,g){
          const width=g.font.width(text)+2*pad,offset=r+pad;
          for(const [u,v] of [[a+offset,b-offset-height],[a+offset,b+offset],[a-offset-width,b-offset-height],[a-offset-width,b+offset]]){
             if(u<left||v<top||u+width>right||v+height>bottom)continue;
+            if(page.measurement?.shape?.handles.some(p=>Math.abs(x+p.x*scale-u-width/2)<width/2+px(9)&&
+               Math.abs(y+p.y*scale-v-height/2)<height/2+px(9)))continue;
             if(hits.some(h=>h.x0<u+width+pad&&h.x1>u-pad&&h.y0<v+height+pad&&h.y1>v-pad))continue;
             if(markers.some(m=>m.a+m.r>u&&m.a-m.r<u+width&&m.b+m.r>v&&m.b-m.r<v+height))continue;
             g.fillRect(u,v,u+width,v+height,new Brush(0xd4111820));
@@ -8209,7 +8383,8 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.map=new ABLReviewView(this);this.map.setMinSize(px(390),px(225));
    this.map.viewportCanvasColor=0xff171d25;
    this.map.customMode_Button.icon=this.scaledResource(':/toolbar/image-mode-readout.png');
-   this.map.customMode_Button.toolTip='Click a marker or label to select it. Shift-click to toggle individual selections. Drag to pan.';
+   this.selectHint='Click a marker or label to select it. Shift-click to toggle individual selections. Drag to pan.';
+   this.map.customMode_Button.toolTip=this.selectHint;
    this.map.customMode_Button.show();this.map.mode=ImageView.CustomMode;
    this.zoomButton=ablButton(this.map,'Zoom to object',()=>manager.safe(()=>this.zoomSelection()),
       'Frame the selected object using its apparent size. Use Fit to return to the whole image.');
@@ -8246,7 +8421,10 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.zoomSelection=()=>{
       const selected=this.selection();
       if(!this.field||selected.length!==1||!this.map.isValid)return;
-      const match=selected[0],area=ablReviewExtent(this.field,match),p=match.p,k=this.map.imageScale;
+      const match=selected[0],draft=this.measurement?.shape;
+      const area=draft?{bounds:ablReviewBounds(draft.line)}:ablReviewExtent(this.field,match),k=this.map.imageScale;
+      const center=ablExtentCenter(match.record);
+      const p=draft?draft.handles[0]:center!==match.record?ablImagePoint(this.field.metadata,center)||match.p:match.p;
       // The projection can rotate an elongated target. Fit its actual bounds
       // with a small margin. Give unresolved targets enough surrounding sky.
       const radius=(center,min,max)=>Math.max(px(24)/k,1.12*Math.max(center-min,max-center));
@@ -8260,6 +8438,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.previewMode.toolTip='Automatic uses the view STF if set, or stretches a dark preview. Display changes leave the image and plate solving untouched.';
    this.preview=null;
    this.clearPreview=()=>{
+      if(this.measurement)this.finishMeasurement();
       this.map.fitTimer.stop();this.map.metadata=null;this.map.reset();this.map.setStatusMessage('');
       this.drag=null;
       this.labelHits=[];this.contourLines=[];this.contourField=null;this.contourIssue='';
@@ -8305,6 +8484,19 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       let row=this.selection()[0];if(row?.existing)manager.openExistingObject(row.record.id,false);
    }));
    this.dateButton=ablButton(this,'Apply image date…',()=>manager.safe(()=>this.applyDate()));
+   this.measurement=null;
+   this.measureButton=ablButton(this,'Measure object',()=>manager.safe(()=>this.beginMeasurement()),
+      'Select one collection object on a solved image to measure its apparent dimensions and position angle. Add a catalog suggestion to the collection first.');
+   this.measureReadout=label('');this.measureReadout.useRichText=true;this.measureReadout.wordWrapping=true;
+   this.measureReadout.toolTip='Full diameters in arcminutes. Position angle is measured east from north. A circle has no position angle.';
+   this.redrawButton=ablButton(this,'New ellipse',()=>{
+      this.measurement.shape=null;this.measurement.edited=false;this.measurement.issue='';this.updateMeasurement();
+   },'Clear the draft and draw a new ellipse from its center.');
+   this.resetMeasureButton=ablButton(this,'Reset',()=>{this.measurement.reset();this.updateMeasurement();},
+      'Return to the dimensions and position angle stored for this object.');
+   this.applyMeasureButton=ablButton(this,'Apply measurement',()=>manager.safe(()=>this.applyMeasurement()),
+      'Update the object in the collection and all its lists. The fitted center only positions the outline. Save the collection to keep your measurement.');
+   this.cancelMeasureButton=ablButton(this,'Cancel',()=>this.finishMeasurement(),'Discard the draft and return to selection mode.');
    this.chartButton=ablButton(this,'Show footprint',()=>manager.safe(()=>this.showFootprint()),
       'Open the Finder chart with the image boundary and selected positions. With no selection, number the visible collection objects.');
    this.message=label('');this.message.wordWrapping=true;this.message.useRichText=true;
@@ -8314,13 +8506,61 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    // remaining width to the image instead of stretching the Source column.
    const content=new HorizontalSizer;content.spacing=8;content.add(this.tree,50);content.add(this.map,50);
    const buttons=new HorizontalSizer;buttons.spacing=8;buttons.add(this.objectButton);buttons.add(this.tableButton);buttons.add(this.dateButton);
+   buttons.add(this.measureButton);
+   this.measureControls=[this.redrawButton,this.resetMeasureButton,this.applyMeasureButton,this.cancelMeasureButton];
+   for(const c of this.measureControls){buttons.add(c);c.hide();}
    buttons.addStretch();buttons.add(label('Preview'));buttons.add(this.previewMode);buttons.add(this.chartButton);
    const status=new HorizontalSizer;status.spacing=10;status.add(this.summary,100);
+   status.add(this.measureReadout,100);this.measureReadout.hide();
    status.add(this.labels);status.add(this.sizes);status.add(this.contours);
    this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;
    this.sizer.add(top);this.sizer.add(status);this.sizer.add(this.solvePanel);this.sizer.add(content,100);this.sizer.add(buttons);this.sizer.add(this.message);
 
    this.selection=()=>this.tree.selectedNodes.map(n=>n.match);
+   // Keep the draft bound to one object and one solution. Normal selection,
+   // catalog and image changes resume on Apply or Cancel. Zoom and display
+   // stretch remain available while drawing.
+   this.measureMode=active=>{
+      this.tree.visible=this.summary.visible=!active;
+      this.measureReadout.visible=active;
+      this.sources.enabled=this.showRows.enabled=this.refreshButton.enabled=!active;
+      this.image.enabled=!active&&this.windows.length>0;
+      for(const c of [this.objectButton,this.tableButton,this.dateButton,this.measureButton,this.chartButton])c.visible=!active;
+      for(const c of this.measureControls)c.visible=active;
+      this.map.customMode_Button.toolTip=active?'Edit the ellipse. Hold Space and drag to pan.':this.selectHint;
+      this.drag=null;this.map.mode=ImageView.CustomMode;
+      this.updateActions();
+   };
+   this.beginMeasurement=()=>{
+      const rows=this.selection();
+      if(this.measurement||!this.field||!this.map.isValid||rows.length!==1||!rows[0].existing)return;
+      this.measurement=new ABLReviewMeasurement(this.field,rows[0]);
+      this.measureMode(true);
+   };
+   this.finishMeasurement=()=>{
+      this.measurement=null;
+      this.measureMode(false);
+   };
+   this.updateMeasurement=()=>{
+      const draft=this.measurement;
+      const name=draft.match.record.designation;
+      this.measureReadout.text='<b>'+ABL.html(name.length>36?name.slice(0,35)+'…':name)+'</b>　·　'+ABL.html(draft.readout);
+      this.applyMeasureButton.enabled=draft.canApply;
+      this.redrawButton.enabled=!!draft.shape;
+      this.map.forceRedraw();
+   };
+   this.applyMeasurement=()=>{
+      const draft=this.measurement;
+      if(!draft?.canApply)return;
+      const r=draft.match.record;
+      if(draft.field!==this.field||manager.doc!==this.document||this.revision!==manager.objectRevision)
+         throw Error('The image or collection changed. Cancel and select the target again.');
+      if((ABL.own(ABL.meta(r.object),'angularSize')||ABL.positionAngle(r.object).manual)&&
+         !manager.confirm('Replace the current manual dimensions and position angle for '+r.designation+' with this measurement?'))return;
+      draft.apply(manager.doc);
+      this.finishMeasurement();
+      manager.changed();this.syncCollection(r.id);manager.refreshTree();
+   };
    this.updateActions=()=>{
       if(this.building)return;
       const rows=this.selection(),one=rows.length===1?rows[0]:null,date=this.field?.date;
@@ -8330,6 +8570,14 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       this.dateButton.toolTip=!date?'This image has no valid observation start date.':'Mark selected collection objects as imaged on '+date+' (UTC), after confirmation.';
       this.chartButton.enabled=!!this.field?.outline;
       this.zoomButton.enabled=!!one&&!!this.field&&this.map.isValid;
+      this.measureButton.enabled=this.zoomButton.enabled&&!!one.existing;
+      if(this.measurement){
+         this.message.text=(this.map.mode===ImageView.CustomMode?
+            'Drag from center to edge to draw　·　Space + drag to pan　·　Wheel to zoom':
+            'Choose the crosshair tool to resume drawing')+
+            '<br/>Drag the white center to move　·　Gold squares to resize and rotate (Shift to rotate only)　·　Aqua circles for width';
+         this.updateMeasurement();return;
+      }
       this.message.text=this.solvePanel.target?'After a successful solve, matches appear here automatically.':
          !this.field?'Choose an open image to review its field.':
          '<font color="#38b687">●</font> Imaged　<font color="#3899db">●</font> Not imaged　<font color="#9880d0">●</font> Catalog only'+
@@ -8339,6 +8587,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       this.map.forceRedraw();
    };
    this.populate=(selectId='')=>{
+      if(this.measurement)this.finishMeasurement();
       let mode=this.showRows.currentItem;
       const visible=this.rows.filter(r=>mode===0||(mode===4?!r.existing:r.existing&&(mode===1||r.record.imaged===(mode===2))));
       this.building=true;this.tree.canUpdate=false;
@@ -8373,6 +8622,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    };
    this.scan=(refreshPreview=true)=>{
       if(this.building)return;
+      if(this.measurement)this.finishMeasurement();
       this.field=this.document=null;this.rows=[];this.summary.toolTip='';
       this.map.metadata=null;this.labelHits=[];
       this.solvePanel.visible=false;this.solvePanel.target=null;this.solvePanel.solveButton.enabled=false;
@@ -8404,7 +8654,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
          this.windows=ImageWindow.windows;
          this.image.clear();
          for(let win of this.windows)this.image.addItem(win.mainView.id);
-         this.image.enabled=this.windows.length>0;
+         this.image.enabled=!this.measurement&&this.windows.length>0;
          if(this.windows.length){
             let index=this.windows.findIndex(w=>previous&&!previous.isNull&&w.mainView.id===previous.mainView.id);
             if(index<0){
@@ -8463,6 +8713,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.tree.onNodeActivated=()=>manager.safe(()=>this.openObject());
 
    this.map.onCustomPaint=g=>ablPaintReview(this,g);
+   const original=p=>new Point(p.x/this.map.imageScale,p.y/this.map.imageScale);
    this.selectAt=(point,extend=false)=>{
       if(!this.field)return;
       const view=this.map.imageToViewport(point.x,point.y),{scale}=ablReviewGeometry(this.map);
@@ -8485,11 +8736,22 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    // wheel, middle-button and Space panning remain owned by ImageView.
    this.drag=null;
    this.map.onCustomMousePress=(p,modifiers)=>{
+      if(this.measurement){
+         this.measurement.press(original(p),ablReviewGeometry(this.map).scale,px(10),!!(modifiers&KeyModifier.Shift));
+         this.updateMeasurement();return;
+      }
       const sb=this.map.scrollbox;
       this.drag={start:this.map.imageToViewport(p.x,p.y),h:sb.horizontalScrollPosition,v:sb.verticalScrollPosition,
          extend:!!(modifiers&KeyModifier.Shift),moved:false};
    };
    this.map.onCustomMouseMove=(p,buttons)=>{
+      if(this.measurement){
+         if(this.measurement.drag&&(buttons&MouseButton.Left)){
+            this.measurement.move(original(p),ablReviewGeometry(this.map).scale,px(2));
+            this.updateMeasurement();
+         }
+         return;
+      }
       if(!this.drag||!(buttons&MouseButton.Left))return;
       const a=this.map.imageToViewport(p.x,p.y),d=this.drag,dx=a.x-d.start.x,dy=a.y-d.start.y;
       if(!d.moved&&Math.hypot(dx,dy)<px(4))return;
@@ -8498,10 +8760,22 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       this.map.scrollbox.verticalScrollPosition=Math.round(d.v-dy);
    };
    this.map.onCustomMouseRelease=p=>{
+      if(this.measurement){
+         this.measurement.move(original(p),ablReviewGeometry(this.map).scale,px(2));
+         this.measurement.drag=null;
+         this.updateMeasurement();return;
+      }
       const d=this.drag;this.drag=null;
       if(d&&!d.moved)this.selectAt(p,d.extend);
    };
-   this.map.onModeChanged=()=>{this.drag=null;};
+   this.map.onModeChanged=()=>{
+      this.drag=null;
+      if(this.measurement){this.measurement.drag=null;this.updateActions();}
+   };
+   this.map.onCustomKeyPress=key=>{
+      if(key!==KeyCode.Escape||!this.measurement)return false;
+      this.finishMeasurement();return true;
+   };
    this.updateOverlays();
 }}
 
