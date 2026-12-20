@@ -5,10 +5,10 @@
         TGScripts - PixInsight scripts provided by Thorsten Glebe.
      </p>
    </description>
-   <platform os="all" arch="noarch" version="1.9.6.1723:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="fa49cfeced7e10ff0a0067d0f687b42fea57003e" type="script" releaseDate="20261219224001">
+   <platform os="all" arch="noarch" version="1.9.6.1725:1.9.99">
+      <package fileName="TGScripts_repository.tar.gz" sha1="3a431f1fdb53e83b3d01663d9e7da1d2252cdbd9" type="script" releaseDate="20261220223557">
          <title>
-            TGScripts - SubframeQualityReview 1.0.4
+            TGScripts - Astro Bucket List 1.0.4
          </title>
          <remove>
             src/scripts/TGScripts
@@ -36,7 +36,10 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview 1.0.4 supports WBPP 3.4 and adds four difference views for aligned images across all three Blink tabs. Autofocus labels show temperature and adapt to avoid overlap. Gaia sky calibration uses the reported observing site and observation time. On PixInsight build 1725 or later, native ImageView tools simplify trail drawing and ROI selection. Ridgelet-assisted detection follows fading trails and preserves gaps in Visible segment mode.
+               Astro Bucket List 1.0.4 adds interactive image review with catalog overlays. Measure object sizes and position angles on plate-solved images, use saved observing sites with ImageSolver, and display object outlines on Finder charts. Faster SIMBAD lookups and a new consistency check help you update catalogs and resolve duplicates.
+            </p>
+            <p>
+               Follow the selected target on the Observing night tab, export a focused or ranked plan as Markdown, and save a target with its charts and images in a PixInsight process cube. This release also improves high-DPI display, preserves position angles during merges, distinguishes individual galaxies from pairs and triplets, recovers missing catalog dimensions and validates report times before saving.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -45,4 +48,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-19T22:42:28.305Z" encoding="Base64">UWIKToythz4LnavjJxybrC0jsec7uDMRo59om3LN4xIYz9+CP/QChmpIIQCgLIroV/MEXyGN6fXUm1uBce7jAg==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-20T22:38:48.814Z" encoding="Base64">8/GdTsPmOhleYCbKmHEDolg6p6Pc9NfRQ2gKn5JCQ45OfXPwc0EHKjD4VY2HZ4MY6uEn8bvcPioc7pLli7+1Bw==</Signature>

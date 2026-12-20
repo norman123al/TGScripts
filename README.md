@@ -41,7 +41,7 @@ To run a script manually, download or clone this repository. Keep the script wit
 - **LRGB Deconvolution Match:** requires an installed, licensed **BlurXTerminator** with its AI model.
 - **BBStarReduction:** [StarXTerminator](https://www.rc-astro.com/resources/StarXTerminator/) for automatic star removal, or an existing matching starless image.
 
-The current updater package requires PixInsight 1.9.6 build 1723 or later. Check the script requirements above when running the repository source.
+The current updater package requires PixInsight 1.9.6 build 1725 or later. Check the script requirements above when running the repository source.
 
 ### Renamed scripts
 
