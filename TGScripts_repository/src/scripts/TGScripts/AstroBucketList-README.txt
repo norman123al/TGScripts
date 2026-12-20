@@ -1,11 +1,16 @@
-Astro Bucket List 0.57.2
+Astro Bucket List 1.0.4
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
-PixInsight 1.9.6 build 1723 or later with V8 and its standard PJSR astrometry,
+PixInsight 1.9.6 build 1725 or later with V8 and its standard PJSR astrometry,
 SkyChartGenerator and AnnotateImage components. Use the documentation button for the full guide.
 In PixInsight's contained window mode, use the + in the title bar to
 maximize and restore the dialog.
+
+The toolbar icons, chart markers and editing handles follow PixInsight's
+display scaling. Zoom changes the view while the DSS crosshair and selection
+rings keep their on-screen size. Display scaling leaves measurements and
+exported charts unchanged.
 
 OBSERVING NIGHT
 Open Observing night to plan all targets currently shown in Table. Open the
@@ -39,6 +44,18 @@ Expand Observing controls for Time and location, Ranking and results, and
 Actions. Rank by usable time, peak in darkness, name, observation start or
 observation end. Then by breaks ties using any of the remaining criteria.
 Time rankings use the longest window, earliest first across midnight.
+Opening Observing night highlights the current Table target and scrolls
+to its row. If Usable targets only hides it, the planner explains why.
+Clear that option in Configuration > Observing to see the target.
+Both graph legends name the target beside the blue curve, even when
+several rows are selected. Once planning finishes, select Show current
+target only below View in Actions for a larger plot or imaging sequence.
+Export plan then saves just this target in any format, regardless of Results.
+Add to list still requires the visible row to match Results. Clear the switch
+to restore the ranked rows, selections and normal export scope. The summary
+still covers the full plan.
+Changing the night, site or input targets clears focus. The main Table
+and its checkboxes stay unchanged.
 The altitude plot spans -30 to +90 degrees and labels local hours as space
 permits. The blue Sky strip above the plot marks the site's dark hours.
 In the plot below, green marks usable time for the selected target. Muted red
@@ -139,10 +156,12 @@ the target center; allow room for large targets near obstructions. Obstructions
 do not change twilight or Moon-up calculations.
 
 EXPORT OBSERVING PLANS
-Export plan offers CSV and A4 landscape PDF. Choose All displayed rows, Usable
-rows or Selected rows. Ctrl/Shift-click planning rows for multiple selection;
-Table checkboxes are independent. Export follows the current ranking and stays
-disabled until the plan is complete and its chosen scope is nonempty.
+Export plan defaults to Markdown (.md). CSV and A4 landscape PDF are also
+available. With Show current target only off, choose All displayed rows,
+Usable rows or Selected rows under Results. Ctrl/Shift-click planning rows
+for multiple selection. Table checkboxes are independent. Export follows
+the current ranking and requires a completed plan with at least one result
+in the chosen scope.
 Reports include site coordinates, evening date, fixed UTC offset, limits,
 horizon state, target names and bands, applied Moon limits, peak altitude,
 durations and every usable window.
@@ -153,9 +172,26 @@ explicitly local, with calendar dates on peaks and windows to show midnight cros
 or use CSV for larger plans. Review location details before sharing.
 For editable PDF text, see Configuration > General > PDF export. The same
 font settings apply to Finder charts and observing plans.
+
+For an editable night report, keep the suggested .md extension and save.
+The ranked overview is followed by each target's
+catalog information, imaging status, comments and usable windows. Each
+sequence is a separate option for the same night. Review the coordinates
+and personal comments before sharing.
+
+Set filters and local start/end times in Imaging sequence before exporting.
+Markdown export checks the times even if no target is usable. Invalid times
+leave an existing file untouched. A valid range may exclude every target.
+You can export from any view. The report uses the current time limits for
+all targets, the shared broadband settings and each target's filter set and
+narrowband settings. Targets without a chosen set use HSO for narrowband
+or RGBL otherwise. Tables show frame counts, integration by filter, local
+round times, waits, meridian flips and operation time. Export runs offline.
+
 The chooser asks before replacing a file. Cancel writes nothing. Export does
-not change the collection. CSV is generated in memory; PDF uses a temporary
-AstroBucketList-plan- file in the system temporary directory, removed afterwards.
+not change the collection. CSV and Markdown are generated in memory.
+PDF uses an AstroBucketList-plan- file in the system temporary directory
+and removes it afterwards.
 Shared verified replacement creates .tgscripts-write-/.tgscripts-recovery- files
 beside the destination when needed; failures report retained recovery paths.
 Exports make no .bak file. Windows file protection uses the read-only mountvol
@@ -268,7 +304,7 @@ the destination and backup intact and your edits unsaved. Export fewer objects
 or smaller lists to reduce output. UTF-8 files can occupy more bytes on disk.
 Replacing a saved file keeps its exact previous contents beside it as
 filename.sol.bak. Each successful save replaces this single backup with the
-immediately preceding version. Save as and Export do the same when replacing
+immediately preceding version. Save as and Stellarium list export do the same when replacing
 an existing destination. New filenames create no backup; cancellation leaves
 both files untouched. Failed replacements attempt to restore both previous
 files and report recovery paths if restoration fails. Backups with other names
@@ -372,6 +408,26 @@ The icon contains no objects, notes or unsaved edits. Save collection changes
 before reopening it. If a file moves or is renamed, open it and create a new
 instance; existing icons retain their saved paths.
 
+EXPORT A PROCESS CUBE
+Select a target and click the cube beside New Instance at the lower left.
+Save the collection if prompted. Choose the faces, then export an .xpsm
+file. Open the file in PixInsight to load the cube on Workspace01.
+
+The first face opens the target in its saved collection. The second holds
+a target-centered Finder chart by default. Optionally add a DSS2 Red image,
+an open integrated master, a process icon from the current workspace and an
+open final image. Empty faces remain available for drag and drop.
+
+The cube stores the script and collection paths, target reference and
+copies of the chosen images, metadata and process settings. Keep the script
+and collection accessible. Review the file contents before sharing. Only
+the optional DSS face can make a network request during cube export.
+
+Export uses temporary AstroBucketList-cube-*.xisf images in the system
+temporary directory. The script verifies the assembled file beside its
+destination before replacing an existing cube. Allow room for both the
+temporary images and the complete cube.
+
 PLAN AND TRACK
 Target band classifies each object as Broadband, Narrowband or Unclassified.
 Galaxies (including starburst galaxies), star clusters, reflection nebulae,
@@ -408,9 +464,24 @@ assignments modify the collection; chart settings and outline preferences do not
 Filters shows explicit filter mentions from comments unless you enter your
 own value through Edit object > Filters. Edited values, including a deliberately
 blank value, are saved with the collection.
-Apparent size shows measured major and minor diameters in arcminutes. Use
-Update catalogs for the selected object, missing sizes, or an entire list.
-Edit object lets you enter a manual size that catalog updates preserve.
+Apparent size shows the major and optional minor diameters in arcminutes.
+Look up and Update catalogs fill missing sizes from matching local catalog
+records. To fill gaps offline, choose Update catalogs, then Objects with
+no apparent size and Local catalogs only. Manual dimensions and deliberately
+blank sizes stay in effect until you select Use catalog size in Edit object.
+Position angle (PA) measures the major axis eastward from celestial north.
+Add object and Edit object show the catalog angle and its source when known.
+Clear Use catalog angle to enter a value from 0 to less than 180 degrees
+or leave it blank for an unknown orientation. The angle and size controls
+are independent. Manual angles survive Look up, Update catalogs and Save.
+Update catalogs refreshes catalog angles even when a size is already known.
+If the lookup returns no angle, the existing angle stays in place. To fill
+only missing angles, choose Objects with no position angle for the current
+list or collection. This skips manual blanks and leaves all other properties
+unchanged. A galaxy pair or triplet has its own orientation. Its angle is
+excluded when updating a single galaxy, even at the same coordinates.
+The results count angles filled or updated. Choose Save to keep
+the changes.
 Catalog information combines the object description and catalog facts in one
 editable field, with matching lines reported once. Imported descriptions are
 retained here; Comments remains separate for imaging notes. Save persists
@@ -420,6 +491,21 @@ a date marks the object as imaged. Edited catalog text survives lookups;
 Use catalog text restores the retrieved summary. Save retains these fields.
 Leftover hollow circles and generated source headings are removed from comments.
 Save after opening a collection to retain any automatic cleanup.
+Check consistency on the Table tab reviews the whole collection offline,
+including hidden and unlisted objects. Multiple matches in Update catalogs
+means one search returned several catalog records. That alone says nothing
+about the number of copies in the collection. A rejected update that matches
+another saved entry can be compared during the current session.
+The same internal ID or normalized primary identifier identifies one object.
+A primary identifier matching another main ID or alias requires a separation
+below 1 arcminute when both positions are known. Shared aliases, display
+names and nearby centers are clues only. One object can belong to many lists.
+Compare the two entries, edit either one or skip a finding. To merge, choose
+which entry to keep and confirm. The chosen values take priority. Merging
+resolves dimensions and position angle independently. A missing angle can
+come from the other entry. A deliberately cleared angle stays blank. Lists,
+aliases, comments and filters are combined, and an imaged target stays imaged.
+Save to persist changes. The guide explains the checks and review limits.
 Duplicate warnings identify the existing entry, catalog match and containing
 lists. Open existing object reveals it in All objects, clears Find and filters,
 and opens its editor without copying or adding the new entry. Sorting and
@@ -546,23 +632,62 @@ Open an image in PixInsight. In Image review, choose its main view.
 Refresh reads the current solution and metadata. The default search
 checks the whole collection and the local Messier and NGC/IC catalogs.
 Sources also offers collection only or all installed deep-sky catalogs.
-The preview shows the image with rings at the matching object centers.
-Click a ring to select its row. Inspect the image to confirm visibility.
-On wide screens the preview takes the space beyond the table columns.
+Use the wheel to zoom and drag to pan. Zoom to Fit restores the whole
+preview. The cursor readout shows original image pixels and, on a solved
+image, J2000 coordinates. Click a ring or label to select its row and use
+Zoom to object to frame the target. Shift-click to extend the selection.
+Green marks imaged objects, blue marks targets awaiting imaging, violet
+marks catalog suggestions and gold marks the selection.
+
+Toggle Labels, Apparent sizes and Nebula contours independently. Circles
+and ellipses show the measured extent. A dashed ellipse means the position
+angle is unknown. A zero angle places the major axis north–south. For local
+catalog objects, Image review and Finder chart can recover both axes from
+a unique match by identifier and position in the same catalog.
+Contours use the Finder chart outline source and brightness
+level. Inspect the image before recording a match as imaged.
+
+Select one collection target on a solved image and choose Measure object.
+Adjust the existing ellipse, or choose New ellipse and drag from the center
+to one end of the major axis. Move the white center, drag a gold square to
+resize and rotate (Shift for rotation only), and adjust the width with an
+aqua circle. The readout shows both diameters in arcminutes and the angle
+east of north. Hold Space and drag to pan. Reset restores the saved shape.
+
+Apply measurement updates the object across its lists. Save the collection
+to keep it. The fitted center moves only the outline. Catalog updates retain
+user measurements. In Edit object, choose Use catalog size or Use catalog
+angle to restore each catalog value independently.
 
 Automatic uses the view's screen transfer function (STF) when set and
 otherwise stretches dark previews. Choose Auto stretch to force a fresh
 stretch, Original pixels to omit it, or Positions only to hide the image.
-Only the reduced preview changes. Plate solving works on the original
+The preview uses at most 2400 pixels on the longer side. Zoom magnifies
+this preview. Plate solving works on the original
 pixels, including linear data. No permanent stretch is needed.
 
 If the image has no solution, check the approximate J2000 center and scale
 in arcseconds per pixel. Use table target copies the selected object's
 coordinates. Blind solve can find both center and scale when an astrometric
-index is configured in Gaia preferences. Choose Plate solve to run the
+index is configured in Gaia preferences.
+
+ImageSolver keeps the image's location and acquisition time when present.
+For missing coordinates, choose a saved observing site or leave No site
+selected. Configuration > Observing manages the profiles. The active site
+appears first. Choosing a site for this image leaves the planner unchanged.
+
+Enter a missing start as YYYY-MM-DD and HH:MM or HH:MM:SS. Use UTC or
+select Site time and check the profile's UTC offset on that date. Check
+the UTC start and solve time before solving. The solver uses the exposure
+midpoint when possible. Leave both fields blank for an unknown time.
+The J2000.0 fallback for star positions adds no acquisition date.
+
+Choose Plate solve to run the
 installed ImageSolver engine with local Gaia data. The review refreshes
-automatically. The new astrometry is undoable. Save the image separately
-to keep it. The engine can leave stars-r-NNN.csv and stars-t-NNN.csv
+automatically. The solution and supplied metadata share one undo step.
+Hover over the summary to check the location and UTC start. Save the
+image separately to keep the solution. A shared file can reveal the
+observing coordinates. The engine can leave stars-r-NNN.csv and stars-t-NNN.csv
 in the system temporary directory, where NNN is the PixInsight instance.
 
 Double-click a catalog match to add it through the usual object editor.
@@ -626,8 +751,8 @@ in a compatible PDF editor, open Configuration > General > PDF export and
 enable Embed complete fonts in PDF. This can increase file size.
 If the export status shows only some fonts embedded in full, also select
 Use Liberation fonts for editing and export again. This renders the PDF
-with Liberation Sans or Liberation Serif. The preview, SVG and CSV stay
-unchanged. Both choices are saved in AstroBucketList/previewPreferences.
+with Liberation Sans or Liberation Serif. The preview, SVG, CSV and Markdown
+stay unchanged. Both choices are saved in AstroBucketList/previewPreferences.
 PixInsight checks its bundled fonts and local system and user fonts. It
 embeds a full font only if the glyphs match and the license permits editable
 embedding. Other fonts keep their subsets. The export status shows the
@@ -643,12 +768,44 @@ Preview recordings and the bounded vector tile cache remain in memory. Finder
 rendering, vector zoom and SVG/PDF export make no network connections.
 
 CATALOGS AND CHARTS
-Look up and Update catalogs search PixInsight's local indexes first and use
-SIMBAD for missing names or unavailable local indexes. Lookup source also
-offers explicit SIMBAD choices for richer descriptions, types and apparent
-sizes, even for locally known targets. Local indexes do not provide sizes.
-The source choice is retained for this manager session. Multiple exact local
-matches require a choice in the editor; bulk updates skip and report them.
+By default, Look up and Update catalogs search PixInsight's local indexes
+first and use SIMBAD for missing names or unavailable local indexes.
+For Objects with no position angle, automatic lookup also tries SIMBAD
+when no plausible local match has an angle.
+Choose Local catalogs only to skip unmatched names without going online.
+Select SIMBAD explicitly for richer descriptions, types and apparent sizes,
+even for locally known targets. For a local match, the script reads
+dimensions from installed catalog files and local ExtendedSources databases.
+An unavailable size alone does not trigger a network request.
+The source choice is retained for this manager session.
+
+Look up and Update catalogs use SIMBAD's Table Access Protocol (TAP).
+Choose Harvard, IDIA (South Africa) or Strasbourg to try that server first.
+Automatic lookup tries Harvard first. If a server fails, the script tries
+the other mirrors. Update catalogs skips a failed server for two minutes
+within that batch. Starting a new lookup resets the wait.
+
+Update catalogs groups up to 32 online identifiers per request. Progress
+shows the first name in the group, the number of additional objects, the
+current server and the number of completed objects. Stop keeps completed
+updates in memory. Choose Save in the main window to keep the changes.
+When available, the size reference appears below the dimensions in Edit
+object. An identifier like PNG G075.5+01.7 is sent as PN G075.5+01.7.
+The saved label stays unchanged.
+
+When several local entries match, Look up lets you choose one immediately.
+Update catalogs collects unresolved choices under Multiple matches.
+For missing position angles (PA), the script checks the object type and
+distance from the saved coordinates. It allows a separation of one arcminute
+or half the saved major diameter, whichever is larger. Review is needed only
+when several plausible entries remain and at least one has a PA. No catalog
+angle lists identified names with no usable PA. Other updates retain all
+matching entries for review.
+Use selected applies the highlighted entry and advances to the next object.
+Skip leaves that object unchanged. Close leaves all unresolved objects
+unchanged. No local match and No SIMBAD match list unidentified objects.
+Lookup errors lists failed requests and unusable results separately.
+
 Local refreshes preserve richer existing classifications and descriptions.
 Manual metadata, including unsaved edits and deliberately cleared fields, is
 retained. Edited coordinates are preserved; the reset symbol beside Enter
@@ -664,7 +821,16 @@ Styled sky charts use configured local Gaia catalogs or bundled
 bright stars and work offline. Finder coverage defaults to 45 degrees, with
 Fit object size off. DSS defaults to fitting, with a 30-arcminute fallback for
 unknown sizes. Preferences apply to all targets and are remembered between
-launches. Chart details displays Annotations and Catalogs horizontally. The catalog checklist
+launches.
+
+Configuration > Finder chart > Show apparent size is on by default. It shades
+each target at its angular scale without changing the field of view. A single
+diameter gives a circle. Two axes give an ellipse using the saved position
+angle when available. A dashed ellipse means that the orientation is unknown.
+Targets without a size retain their usual markers. For small objects, zoom
+in or enable the close-up inset. The shading is included in chart exports.
+
+Chart details displays Annotations and Catalogs horizontally. The catalog checklist
 shows each catalog's purpose: Messier, NGC/IC, Caldwell, Collinder clusters,
 Green supernova remnants, WISE H II regions and Mandel-Wilson IFN. All use local
 bundled data. Messier and NGC/IC start enabled; unavailable choices cannot be checked.
@@ -757,8 +923,10 @@ or DSS with a loaded image and is disabled on Table.
 
 Network and temporary storage
 Downloads explicitly require TLS with server certificate and hostname checks,
-HTTP 200, the expected response type and a bounded nonempty body. SIMBAD object
-records and coordinates are validated before use. DSS GIF framing, dimensions
+HTTP 200, the expected response type and a bounded nonempty body. SIMBAD
+JSON responses are limited to 2 MiB. The script checks columns, units,
+identifiers, row numbers and completeness before using the response.
+It validates coordinates and dimensions for each object. DSS GIF framing, dimensions
 and native decoding are checked before caching; a SHA-256 digest in memory
 detects changes to temporary DSS files before cache reuse. These services have
 no publisher-supplied cryptographic digest or signature available to the script.
@@ -767,7 +935,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. An explicit SIMBAD choice, a missing local match or unavailable local indexes triggers SIMBAD; ambiguous local matches require a choice and do not trigger fallback. SIMBAD lookups use HTTPS connections to simbad.cfa.harvard.edu and simbad.cds.unistra.fr and send object identifiers. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.57.2.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.0.4.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
