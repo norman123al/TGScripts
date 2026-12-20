@@ -1,4 +1,4 @@
-Astro Bucket List 0.64.0
+Astro Bucket List 0.65.1
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -44,10 +44,11 @@ to its row. If Usable targets only hides it, the planner explains why.
 Clear that option in Configuration > Observing to see the target.
 Both graph legends name the target beside the blue curve, even when
 several rows are selected. Once planning finishes, select Show current
-target only beside Observing controls for a larger plot or imaging
-sequence. Clear the switch to restore the ranked rows and their selections.
-While focused, Export plan and Add to list use only the visible row if it
-matches the chosen result scope. The summary still covers the full plan.
+target only below View in Actions for a larger plot or imaging sequence.
+Export plan then saves just this target in any format, regardless of Results.
+Add to list still requires the visible row to match Results. Clear the switch
+to restore the ranked rows, selections and normal export scope. The summary
+still covers the full plan.
 Changing the night, site or input targets clears focus. The main Table
 and its checkboxes stay unchanged.
 The altitude plot spans -30 to +90 degrees and labels local hours as space
@@ -150,10 +151,12 @@ the target center; allow room for large targets near obstructions. Obstructions
 do not change twilight or Moon-up calculations.
 
 EXPORT OBSERVING PLANS
-Export plan offers CSV and A4 landscape PDF. Choose All displayed rows, Usable
-rows or Selected rows. Ctrl/Shift-click planning rows for multiple selection;
-Table checkboxes are independent. Export follows the current ranking and stays
-disabled until the plan is complete and its chosen scope is nonempty.
+Export plan defaults to Markdown (.md). CSV and A4 landscape PDF are also
+available. With Show current target only off, choose All displayed rows,
+Usable rows or Selected rows under Results. Ctrl/Shift-click planning rows
+for multiple selection. Table checkboxes are independent. Export follows
+the current ranking and requires a completed plan with at least one result
+in the chosen scope.
 Reports include site coordinates, evening date, fixed UTC offset, limits,
 horizon state, target names and bands, applied Moon limits, peak altitude,
 durations and every usable window.
@@ -164,9 +167,24 @@ explicitly local, with calendar dates on peaks and windows to show midnight cros
 or use CSV for larger plans. Review location details before sharing.
 For editable PDF text, see Configuration > General > PDF export. The same
 font settings apply to Finder charts and observing plans.
+
+For an editable night report, keep the suggested .md extension and save.
+The ranked overview is followed by each target's
+catalog information, imaging status, comments and usable windows. Each
+sequence is a separate option for the same night. Review the coordinates
+and personal comments before sharing.
+
+Set filters and local start/end times in Imaging sequence before exporting.
+You can export from any view. The report uses the current time limits for
+all targets, the shared broadband settings and each target's filter set and
+narrowband settings. Targets without a chosen set use HSO for narrowband
+or RGBL otherwise. Tables show frame counts, integration by filter, local
+round times, waits, meridian flips and operation time. Export runs offline.
+
 The chooser asks before replacing a file. Cancel writes nothing. Export does
-not change the collection. CSV is generated in memory; PDF uses a temporary
-AstroBucketList-plan- file in the system temporary directory, removed afterwards.
+not change the collection. CSV and Markdown are generated in memory.
+PDF uses an AstroBucketList-plan- file in the system temporary directory
+and removes it afterwards.
 Shared verified replacement creates .tgscripts-write-/.tgscripts-recovery- files
 beside the destination when needed; failures report retained recovery paths.
 Exports make no .bak file. Windows file protection uses the read-only mountvol
@@ -699,8 +717,8 @@ in a compatible PDF editor, open Configuration > General > PDF export and
 enable Embed complete fonts in PDF. This can increase file size.
 If the export status shows only some fonts embedded in full, also select
 Use Liberation fonts for editing and export again. This renders the PDF
-with Liberation Sans or Liberation Serif. The preview, SVG and CSV stay
-unchanged. Both choices are saved in AstroBucketList/previewPreferences.
+with Liberation Sans or Liberation Serif. The preview, SVG, CSV and Markdown
+stay unchanged. Both choices are saved in AstroBucketList/previewPreferences.
 PixInsight checks its bundled fonts and local system and user fonts. It
 embeds a full font only if the glyphs match and the license permits editable
 embedding. Other fonts keep their subsets. The export status shows the
@@ -883,7 +901,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.64.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.65.1.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

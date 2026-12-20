@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 0.64.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 0.65.1 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.64.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.65.1. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.64.0 — portable data model and astronomy functions.
+/* Astro Bucket List 0.65.1 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.64.0', EXT = '_astroBucketList';
+   const VERSION = '0.65.1', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2105,7 +2105,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.64.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.65.1 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2113,7 +2113,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.64.0"
+#define VERSION "0.65.1"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3042,7 +3042,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.64.0';
+const ABL_VERSION='0.65.1';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -4638,6 +4638,119 @@ function ablPlanningCSV(night,rows){
    for(let r of rows){let c=ABL.position(r.record.object);lines.push([r.record.designation,r.record.name,c.ra,c.dec,period.date,p.siteName,p.latitude,p.longitude,p.height,p.utcOffset,p.minAltitude,p.sunAltitude,r.moonLimit,p.horizonEnabled?'yes':'no',p.horizonSource,r.peak?.value??'',r.peak?ablPlanningTimestamp(r.peak.time,period):'',r.missing?'':r.above/3600000,r.missing?'':r.clear/3600000,r.missing?'':r.dark/3600000,r.missing?'':r.usable/3600000,r.best?ablPlanningTimestamp(r.best[0],period):'',r.best?ablPlanningTimestamp(r.best[1],period):'',r.windows.map(w=>w.map(t=>ablPlanningTimestamp(t,period)).join(' / ')).join('; '),r.windows.map(w=>w.map(t=>new Date(Math.round(t/60000)*60000).toISOString()).join(' / ')).join('; '),r.moonMinimum??'',r.status,ABL.BAND_LABELS[r.band],night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES].map(cell).join(','));}
    return '\uFEFF'+lines.join('\r\n')+'\r\n';
 }
+// Treat imported names and notes as text, even when they contain table
+// delimiters, links, images, HTML or Markdown block markers.
+function ablMarkdownText(value){
+   return String(value??'').replace(/[\x00-\x1f\u2028\u2029]+/g,' ').trim()
+      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/[\\\x60*_[\]|~$]/g,'\\$&').replace(/^(#|=|[-+](?=[\s-]|$))/,'\\$1').replace(/^(\d+)([.)])(?=\s|$)/,'$1\\$2');
+}
+function ablMarkdownRow(cells){return '| '+cells.map(ablMarkdownText).join(' | ')+' |';}
+function ablMarkdownTable(lines,columns){
+   lines.push('',ablMarkdownRow(columns),'| '+columns.map(()=>'---').join(' | ')+' |');
+}
+function ablMarkdownNotes(lines,heading,value){
+   if(!value?.trim())return;
+   lines.push('','**'+heading+'**','');
+   const text=value.trim().split(/\r\n?|\n/);
+   text.forEach((s,i)=>lines.push(s.trim()?'> '+ablMarkdownText(s)+(text[i+1]?.trim()?'  ':''):'>'));
+}
+function ablMarkdownSequence(lines,night,result,options){
+   const {period}=night;
+   const {imaging,site,roundFor,from,to}=options;
+   // A valid shared range may miss this target. Invalid clock entries
+   // still stop the export before an existing report can be replaced.
+   const session=ablSessionWindows(result,period,from,to,true);
+   if(!session){lines.push('','**Imaging sequence** · No usable time in this range.');return;}
+   const {mode,filters}=roundFor(result);
+   const {ordered,plan,cut,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=
+      ablScheduleRoundSet(session,night,result,site,imaging,mode,filters);
+   const duration=ablSequenceDuration,stamp=t=>ablSequenceLocal(t,period).join(' ');
+   const narrow=mode.startsWith('H')?' (H = Hα, '+(mode.includes('S')?'S = S II, ':'')+'O = O III)':'';
+   lines.push('','### Imaging sequence · '+mode+narrow,'',
+      '- **Integration** '+duration(plan.seconds)+' · Exposure budget '+duration(budget/1000)+
+         ' · '+(session.custom?'Usable in range ':'Usable ')+duration(session.usable/1000),
+      '- **Operation time** '+ablOverheadMinutes(reserved)+(flipTime?' including '+ablOverheadMinutes(flipTime)+' for the flip':''));
+   if(session.custom)lines.push('- **Imaging windows** '+session.windows.map(([a,b])=>stamp(a)+' – '+stamp(b)).join(' · ')+
+      (session.clipped?' (trimmed to usable time)':''));
+   if(!cut&&plan.overrun)lines.push('- **Overrun** '+duration(plan.overrun/efficiency)+' past the usable window');
+   if(plan.adjusted)lines.push('- Filter ratios adjusted for available darkness.');
+   if(plan.reordered)lines.push('- Twilight priority applied. Rounds are grouped by integration time.');
+   if(!plan.seconds)lines.push('','No balanced group of whole exposures fits in the available time.');
+   else{
+      ablMarkdownTable(lines,['Filter','Exposure (s)','Frames/round','Total frames','Integration','Rounds']);
+      ordered.forEach((f,i)=>{
+         const count=plan.totals[i];
+         lines.push(ablMarkdownRow([f.name,f.seconds,f.frames,count,duration(count*f.seconds),ablFilterRounds(count,f.frames)]));
+      });
+   }
+   if(plan.seconds||pauses.length){
+      ablMarkdownTable(lines,['Round','Start (local)','End (local)','Filter sequence and notes']);
+      ablVisitRoundRows(plan,ordered,period,finish,localClock,pauses,waits,(number,start,end,notes)=>{
+         lines.push(ablMarkdownRow([number,stamp(start),stamp(end),notes]));
+      });
+   }
+}
+
+// Each target is an alternative for this night. Use the already ranked
+// windows and read current metadata separately, since changing a comment
+// or imaging date does not invalidate the visibility calculation.
+function ablPlanningMarkdown(night,rows,scope='All results',options={}){
+   const {period,preferences:p}=night,{site=p,from='',to='',imaging=ablImagingPreferences()}=options;
+   const roundFor=options.roundFor??(r=>{
+      const mode=ablTargetMode(r);
+      return {mode,filters:ablPrepareRound(ablFilterInputs(mode,{}),imaging[mode],true,false)};
+   });
+   const md=ablMarkdownText,duration=ms=>ablSequenceDuration(ms/1000);
+   const range=pair=>ablPlanningRange(pair,period,true);
+   const heading=r=>ABL.objectHeading(r.record.designation,r.record.name);
+   const moonLimit=band=>{const limit=ablPlanningMoonLimit(p,band);return limit?'≥ '+limit+'°':'off';};
+   const moon=p.broadbandMoonSeparation==null&&p.narrowbandMoonSeparation==null?moonLimit('unclassified'):
+      'broadband '+moonLimit('broadband')+' · narrowband '+moonLimit('narrowband')+' · unclassified '+moonLimit('unclassified');
+   const lines=['# Observing report · '+period.date,'',
+      '**'+md(p.siteName)+'** · '+Math.abs(p.latitude).toFixed(5)+'° '+(p.latitude<0?'S':'N')+', '+
+         Math.abs(p.longitude).toFixed(5)+'° '+(p.longitude<0?'W':'E')+' · '+p.height+' m  ',
+      ablPlanningTimeContext(period)+' · '+period.date+' – '+ablPlanningDateTime(period.end,period).slice(0,10),'',
+      '- **Darkness** '+(night.darkIntervals.map(range).join(' · ')||'None')+' (Sun ≤ '+p.sunAltitude+'°)',
+      '- **Altitude** ≥ '+p.minAltitude+'° · Custom horizon '+(p.horizonEnabled?md(p.horizonSource||'enabled'):'off'),
+      '- **Moon separation when up** '+moon,
+      '- **Minimum usable time** '+ablMinimumTimeText(night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES),
+      '- **Meridian flip** '+(site.flipEnabled?site.flipDurationMinutes+' min at upper transit':'off')+
+         ' · Imaging operations '+imaging.overhead+'%'];
+   if(from||to)lines.push('- **Requested imaging time** '+md(from||'Auto')+' – '+md(to||'Auto')+' (local)');
+   lines.push('','## Ranked targets · '+md(scope)+' ('+rows.length+')','',
+      (rows.length>1?'Each sequence is an independent plan for the same night. ':'')+
+      'Durations use h:mm:ss. Times are approximate and use the fixed site offset. A vertical bar in a sequence marks a gap.');
+   ablMarkdownTable(lines,['Object','Band','Usable','Best window (local)','Status']);
+   for(const r of rows)lines.push(ablMarkdownRow([heading(r),ABL.BAND_LABELS[r.band],r.missing?'—':duration(r.usable),
+      r.best?range(r.best):'—',r.status]));
+
+   let simbad=false;
+   for(const [index,r] of rows.entries()){
+      const rec=r.record,m=rec.object[ABL.EXT]||{},pos=ABL.position(rec.object);
+      lines.push('','## '+(index+1)+'. '+md(heading(r)),'',
+         [rec.objectType,rec.constellation,rec.imaged?'Imaged '+(rec.imagedOn||''):'Not imaged'].filter(Boolean).map(md).join(' · '),'');
+      if(!r.missing)lines.push('- **J2000** RA '+ABL.formatRA(pos.ra)+' · Dec '+ABL.formatDec(pos.dec));
+      if(rec.size||Number.isFinite(rec.positionAngleDeg))lines.push('- **Apparent size** '+md(rec.sizeText)+
+         (Number.isFinite(rec.positionAngleDeg)?' · PA '+rec.positionAngleDeg+'°':''));
+      if(rec.filters)lines.push('- **Suggested filters** '+md(rec.filters));
+      if(m.catalogSource||m.catalogMainId)lines.push('- **Catalog** '+[m.catalogMainId,m.catalogSource].filter(Boolean).map(md).join(' · '));
+      if(m.catalogProvider==='simbad'||/SIMBAD/i.test(m.catalogSource||''))simbad=true;
+      lines.push('- **'+md(r.status)+'** · '+ablTargetMoonLimitText(r)+
+         (Number.isFinite(r.moonMinimum)?' · Closest Moon separation '+r.moonMinimum.toFixed(1)+'°':''));
+      if(!r.missing){
+         if(r.peak)lines.push('- **Peak in darkness** '+r.peak.value.toFixed(1)+'° at '+ablPlanningDateTime(r.peak.time,period));
+         lines.push('- **Above minimum** '+duration(r.above)+' · Clear horizon '+duration(r.clear)+' · Dark time '+duration(r.dark),
+            '- **Usable windows** '+(r.windows.map(range).join(' · ')||'None'));
+      }
+      if(rec.catalogSummary!==rec.objectType)ablMarkdownNotes(lines,'Catalog information',rec.catalogSummary);
+      ablMarkdownNotes(lines,'Comments',rec.comments);
+      if(r.windows.length)ablMarkdownSequence(lines,night,r,{imaging,site,roundFor,from,to});
+   }
+   lines.push('','---','','Generated by Astro Bucket List '+ABL_VERSION+' for PixInsight.');
+   if(simbad)lines.push('','This report uses data from SIMBAD, operated at CDS, Strasbourg, France.');
+   return lines.join('\n')+'\n';
+}
 function ablWritePlanPDF(night,rows,path,scope,options={}){
    // Native PDF rendering keeps the report inside PixInsight. A verified
    // temporary PDF is handed to the same replacement writer as chart exports.
@@ -4685,7 +4798,8 @@ function ablExportPlan(night,rows,path,scope='All results',options={}){
    let ext=File.extractExtension(path).toLowerCase();
    if(ext==='.csv')TGFileProtection.writeTextFile(path,ablPlanningCSV(night,rows),'Observing plan export');
    else if(ext==='.pdf')ablWritePlanPDF(night,rows,path,scope,options);
-   else throw Error('Choose a filename ending in .csv or .pdf.');
+   else if(ext==='.md')TGFileProtection.writeTextFile(path,ablPlanningMarkdown(night,rows,scope,options),'Observing plan export');
+   else throw Error('Choose a filename ending in .csv, .pdf or .md.');
    return path;
 }
 
@@ -5068,7 +5182,11 @@ function ablPlanningTarget(night,record){
    result.status=!night.darkIntervals.length?'No darkness':!result.above?'Below altitude limit':!result.clear?'Blocked by horizon':!result.dark?(p.horizonEnabled?'No dark horizon window':'No dark altitude window'):!result.usable?'Moon separation limit':ablPositiveTimeStatus(result,night.minimumUsableMinutes);
    // Curves are transient. The page retains only the selected row's curve,
    // not hundreds of samples for every collection object.
-   result.curve={altitudes,separations,azimuths,horizonTimes:profile.times,horizonLimits:profile.limits};return result;
+   result.curve={altitudes,separations,azimuths,horizonTimes:profile.times,horizonLimits:profile.limits};
+   // Keep the few transit times when discarding the curve. A report can
+   // then schedule any ranked target without recomputing its ephemeris.
+   result.transits=ablUpperTransits(night,result.curve);
+   return result;
 }
 
 const ABL_SEQUENCE_MODES=['RGBL','RGB','HSO','HO','HSOL','HOL'];
@@ -5117,6 +5235,32 @@ function ablBalancedFrames(filters,weights,balance){
    }
    return filters.map((f,i)=>Math.max(1,Math.ceil(count*filters[0].seconds*weights[i]/(weights[0]*f.seconds)-0.5)));
 }
+// Build the same round for an unvisited target as for a freshly opened
+// sequence panel. Work on new objects so exporting never changes the controls.
+function ablTargetMode(result,target){
+   return target?.mode??(result.band==='narrowband'?'HSO':'RGBL');
+}
+function ablFilterInputs(mode,settings){
+   return Array.from(mode,name=>({name,seconds:settings[name]?.seconds??('RGB'.includes(name)?'180':'300'),
+      frames:settings[name]?.frames??(name==='L'?9:5)}));
+}
+function ablPrepareRound(inputs,prefs,linked,manualL,balance=false){
+   const filters=inputs.map(f=>({...f,seconds:Number(linked&&f.name!=='L'?inputs[0].seconds:f.seconds)}));
+   const invalid=filters.find(f=>!Number.isInteger(f.seconds)||f.seconds<1||f.seconds>86400);
+   if(invalid)throw Error('Enter a whole exposure from 1 to 86400 seconds for '+invalid.name+'.');
+   if(balance||linked){
+      const counts=ablBalancedFrames(filters,prefs.weights,balance);
+      filters.forEach((f,i)=>{if(f.name!=='L'||!manualL||balance)f.frames=counts[i];});
+      if(filters.some(f=>f.frames>86400))throw Error('Balancing exceeds 86400 frames per filter. Reduce the reference count or change the exposures.');
+   }
+   return filters;
+}
+function ablScheduleRoundSet(session,night,result,site,imaging,mode,filters){
+   const offset=mode.indexOf(imaging[mode].start),ordered=filters.slice(offset).concat(filters.slice(0,offset));
+   const optimize=mode.startsWith('H')?imaging.narrowTwilight:imaging.twilight;
+   const cut=imaging.cut||!!session.custom;
+   return {ordered,optimize,cut,...ablSessionSchedule(session,night,ordered,imaging.overhead,optimize,cut,ablMeridianFlips(result,site))};
+}
 function ablSequenceDuration(seconds){
    const t=Math.round(seconds),two=n=>String(n).padStart(2,'0');
    return Math.floor(t/3600)+':'+two(Math.floor(t/60)%60)+':'+two(t%60);
@@ -5149,7 +5293,7 @@ function ablSessionTimeValue(combo){
 
 // The evening's local noon is the origin, independent of the computer's
 // time zone. Intersect each interval separately to preserve visibility gaps.
-function ablSessionWindows(result,period,from,to){
+function ablSessionWindows(result,period,from,to,allowEmpty=false){
    from=from.trim();to=to.trim();
    if(!from&&!to)return result;
    function clock(text,end){
@@ -5162,7 +5306,10 @@ function ablSessionWindows(result,period,from,to){
    const start=clock(from,false),end=clock(to,true);
    if(end<=start)throw Error('End must follow start within the observing night (noon to noon).');
    const windows=result.windows.map(([a,b])=>[Math.max(a,start),Math.min(b,end)]).filter(([a,b])=>a<b);
-   if(!windows.length)throw Error('No usable time in this range. Adjust the times or choose Reset times.');
+   if(!windows.length){
+      if(allowEmpty)return null;
+      throw Error('No usable time in this range. Adjust the times or choose Reset times.');
+   }
    const clipped=!!(from&&windows[0][0]>start||to&&windows[windows.length-1][1]<end);
    return {windows,usable:ablPlanningDuration(windows),custom:true,clipped};
 }
@@ -5691,39 +5838,43 @@ function ablRoundSequence(row,filters){
    return text;
 }
 
-function ablRoundTableHTML(plan,filters,period,finish,localClock,pauses=[],waits=[]){
-   const rows=ablRoundTimeline(plan,filters);
-   let html='<table aria-label="Round times"><thead><tr><th>Round</th><th>Date</th><th>Start</th><th>End</th><th>Notes</th></tr></thead>';
-   let day='';
+// The sequence panel and the exported observing report use the same local
+// times, group boundaries, partial rounds and pre-flip waits.
+function ablVisitRoundRows(plan,filters,period,finish,localClock,pauses,waits,line){
    // Flip times are already on the local clock. Insert them chronologically
    // without splitting, renumbering or adding integration to a round.
-   const line=(number,from,to,notes,highlight)=>{
-      const [date,start]=ablSequenceLocal(from,period),[endDate,end]=ablSequenceLocal(to,period);
-      html+='<tbody class="'+(highlight?'warn ':'')+(day&&day!==date?'day':'')+'"><tr><td>'+
-         number+'</td><td>'+(day===date?'':date)+
-         '</td><td>'+start+'</td><td>'+end+(endDate!==date?'<small>'+endDate+'</small>':'')+'</td>';
-      html+='<td class="note">'+notes+'</td></tr></tbody>';day=date;
-   };
    let next=0;
    const flipsThrough=time=>{
       while(next<pauses.length&&pauses[next][0]<=time){
          const [from,to]=pauses[next++];
          const wait=waits.find(([,end])=>end===from);
          const note=wait?' · Waiting since '+ablSequenceLocal(wait[0],period)[1]:'';
-         line('—',from,to,'<b>Meridian flip</b> · '+ablSequenceDuration((to-from)/1000)+note,true);
+         line('—',from,to,'Meridian flip · '+ablSequenceDuration((to-from)/1000)+note,true);
       }
    };
-   for(const r of rows){
+   for(const r of ablRoundTimeline(plan,filters)){
       const start=localClock(r.start),end=localClock(r.end);
       flipsThrough(start);
       const late=r.end>finish,notes=[];
       if(r.partial)notes.push('Partial round');
       if(r.gap&&!pauses.some(([a,b])=>a<end&&b>start))notes.push('Includes gap');
       if(late)notes.push(r.start<finish?'Crosses window end':'After window');
-      notes.push(ablRoundSequence(r,filters).replace(/ × /g,'\u00a0×\u00a0'));
+      notes.push(ablRoundSequence(r,filters));
       line(r.first+(r.first!==r.last?'–'+r.last:''),start,end,notes.join(' · '),late);
    }
    flipsThrough(Infinity);
+}
+function ablRoundTableHTML(plan,filters,period,finish,localClock,pauses=[],waits=[]){
+   let html='<table aria-label="Round times"><thead><tr><th>Round</th><th>Date</th><th>Start</th><th>End</th><th>Notes</th></tr></thead>';
+   let day='';
+   ablVisitRoundRows(plan,filters,period,finish,localClock,pauses,waits,(number,from,to,notes,highlight)=>{
+      const [date,start]=ablSequenceLocal(from,period),[endDate,end]=ablSequenceLocal(to,period);
+      notes=notes.replace(/^Meridian flip/,'<b>Meridian flip</b>').replace(/ × /g,'\u00a0×\u00a0');
+      html+='<tbody class="'+(highlight?'warn ':'')+(day&&day!==date?'day':'')+'"><tr><td>'+
+         number+'</td><td>'+(day===date?'':date)+
+         '</td><td>'+start+'</td><td>'+end+(endDate!==date?'<small>'+endDate+'</small>':'')+'</td>';
+      html+='<td class="note">'+notes+'</td></tr></tbody>';day=date;
+   });
    return html+'</table>';
 }
 
@@ -5800,6 +5951,22 @@ class ABLSequencePanel extends Control { constructor(page){
    // leak into another target or its H–S–O round.
    const targets=new Map,broadband={};
    let changing=false,target={},active=[],settings,choices,timeWindows;
+   const inputs=()=>active.map(f=>({name:f.name,seconds:f.exposure.editText.trim(),frames:f.count.value}));
+   // Like switching rows, use the session's time limits and broadband
+   // settings, but keep narrowband overrides and mode choices per object.
+   this.reportOptions=()=>{
+      const imaging=page.manager.previewPreferences.imaging;
+      return {imaging,site:page.manager.planningPreferences,
+         from:ablSessionTimeValue(this.startTime),to:ablSessionTimeValue(this.endTime),
+         roundFor:result=>{
+            const id=result.record.id,saved=targets.get(id),mode=ablTargetMode(result,saved);
+            const values=mode.startsWith('R')?broadband:saved?.[mode]??{};
+            const live=this.focusedResult?.record.id===id&&modes[this.mode.currentItem]===mode;
+            const filters=ablPrepareRound(live?inputs():ablFilterInputs(mode,values),imaging[mode],
+               live?this.linked.checked:values.linked!==false,values.manualL);
+            return {mode,filters};
+         }};
+   };
    const loadMode=mode=>{
       changing=true;
       try{
@@ -5807,14 +5974,15 @@ class ABLSequencePanel extends Control { constructor(page){
          settings=mode.startsWith('R')?broadband:(target[mode]??={});
          this.linked.checked=settings.linked!==false;
          active=this.inputs.slice(0,mode.length);
+         const defaults=ablFilterInputs(mode,settings);
          this.inputs.forEach((f,i)=>{
             const name=mode[i];
             for(const c of [f.tag,f.exposure,f.count,f.frames,f.time,f.rounds])c.visible=!!name;
             if(!name)return;
             f.name=f.tag.text=name;
             f.count.toolTip=name==='L'?'Edit to override the L ratio. Balance round restores automatic counts.':'';
-            f.exposure.editText=settings[name]?.seconds??('RGB'.includes(name)?'180':'300');
-            f.count.value=settings[name]?.frames??(name==='L'?9:5);
+            f.exposure.editText=defaults[i].seconds;
+            f.count.value=defaults[i].frames;
          });
       }finally{changing=false;}
       this.refresh();
@@ -5827,7 +5995,7 @@ class ABLSequencePanel extends Control { constructor(page){
       const id=result.record.id;
       if(!targets.has(id))targets.set(id,{});
       target=targets.get(id);
-      loadMode(target.mode??(result.band==='narrowband'?'HSO':'RGBL'));
+      loadMode(ablTargetMode(result,target));
    };
    this.refresh=(balance=false)=>{
       if(changing)return;
@@ -5883,18 +6051,15 @@ class ABLSequencePanel extends Control { constructor(page){
             }
          }finally{changing=false;}
       }
-      const filters=active.map(f=>({name:f.name,seconds:Number(f.exposure.editText.trim()),frames:f.count.value}));
       const lum=mode.indexOf('L');
-      const invalid=filters.find(f=>!Number.isInteger(f.seconds)||f.seconds<1||f.seconds>86400);
-      if(invalid){show(['Enter a whole exposure from 1 to 86400 seconds for '+invalid.name+'.']);return;}
+      let filters;
+      try{filters=ablPrepareRound(inputs(),prefs,linked,settings.manualL,balance);}
+      catch(e){show([e.message]);return;}
       if(balance||linked){
-         const counts=ablBalancedFrames(filters,prefs.weights,balance);
-         if(lum>=0&&settings.manualL&&!balance)counts[lum]=filters[lum].frames;
-         if(counts.some(n=>n>86400)){show(['Balancing exceeds 86400 frames per filter. Reduce the reference count or change the exposures.']);return;}
          if(balance&&lum>=0)settings.manualL=false;
          changing=true;
-         try{counts.forEach((n,i)=>{
-            if(n!==filters[i].frames)active[i].count.value=filters[i].frames=n;
+         try{filters.forEach((f,i)=>{
+            if(f.frames!==active[i].count.value)active[i].count.value=f.frames;
          });}finally{changing=false;}
       }
       for(const f of active)settings[f.name]={seconds:f.exposure.editText,frames:f.count.value};
@@ -5904,13 +6069,10 @@ class ABLSequencePanel extends Control { constructor(page){
       let session;
       try{session=ablSessionWindows(result,page.night.period,from,to);}
       catch(e){updateChart(e.message);display(header+'<main>'+ABL.html(e.message)+'</main>');return;}
-      const offset=mode.indexOf(prefs.start),ordered=filters.slice(offset).concat(filters.slice(0,offset));
       const duration=ablSequenceDuration;
-      const narrow=mode.startsWith('H'),optimize=narrow?imaging.narrowTwilight:imaging.twilight;
-      const cut=imaging.cut||!!session.custom;
-      const flips=ablMeridianFlips(result,page.manager.planningPreferences);
-      const {plan,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=
-         ablSessionSchedule(session,page.night,ordered,imaging.overhead,optimize,cut,flips);
+      const narrow=mode.startsWith('H');
+      const {ordered,optimize,cut,plan,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=
+         ablScheduleRoundSet(session,page.night,result,page.manager.planningPreferences,imaging,mode,filters);
       const clock=t=>ablSequenceLocal(t,page.night.period)[1];
       const pauseText=pauses.length?'Meridian flip · '+pauses.map(([a,b])=>clock(a)+'–'+clock(b)).join(', '):'';
       // Both views share these exact blocks. Avoid building a hidden HTML
@@ -6010,12 +6172,11 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.controlsSection=new Control(this);
    this.controlsBar=new SectionBar(this,'Observing controls');
    ablStableSection(manager,this.controlsBar,this.controlsSection);
-   this.focusOnly=new CheckBox(this);this.focusOnly.text='Show current target only';this.focusOnly.enabled=false;
-   this.focusOnly.toolTip='Show just the highlighted row in Observing night. Clear to restore the ranked rows and their export selections.';
-   const controlsHeader=new HorizontalSizer;controlsHeader.spacing=12;controlsHeader.add(this.controlsBar,100);controlsHeader.add(this.focusOnly);
    this.timeGroup=ablGroup(this.controlsSection,'Time and location');
    this.rankGroup=ablGroup(this.controlsSection,'Ranking and results');
    this.actionsGroup=ablGroup(this.controlsSection,'Actions');
+   this.focusOnly=new CheckBox(this.actionsGroup);this.focusOnly.text='Show current target only';this.focusOnly.enabled=false;
+   this.focusOnly.toolTip='Show and export only the current target, regardless of Results. Clear to restore the ranked rows and export selections.';
    this.dateEdit=new Edit(this.timeGroup);this.dateEdit.text=this.date;this.dateEdit.setFixedWidth(this.logicalPixelsToPhysical(110));
    this.dateEdit.toolTip='Evening date, YYYY-MM-DD. The plan covers local noon on this date through noon the following day. Times use the fixed UTC offset in Observing configuration, including any daylight saving adjustment.';
    this.changeDate=date=>{this.date=date;this.dateEdit.text=date;this.refreshInput();};
@@ -6053,30 +6214,59 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    updateRanks();
    this.sort.onItemSelected=()=>{updateRanks();this.rebuild();};
    this.thenBy.onItemSelected=()=>{secondary=remaining[this.thenBy.currentItem];this.rebuild();};
-   this.stopButton=ablButton(this.actionsGroup,'Stop',()=>{this.redrawTimer.stop();this.job=null;this.pendingRedraw=false;this.clearResults();showPlanStatus('Planning stopped. Recalculate to try again.');this.stopButton.visible=false;this.retryButton.visible=true;});this.stopButton.visible=false;
+   // Share the third Actions row so planning never adds a fourth row.
+   const showPlanningAction=button=>{
+      this.focusOnly.visible=!button;
+      this.stopButton.visible=button===this.stopButton;
+      this.retryButton.visible=button===this.retryButton;
+   };
+   this.stopButton=ablButton(this.actionsGroup,'Stop',()=>{this.redrawTimer.stop();this.job=null;this.pendingRedraw=false;this.clearResults();showPlanStatus('Planning stopped. Recalculate to try again.');showPlanningAction(this.retryButton);});this.stopButton.visible=false;
    this.retryButton=ablButton(this.actionsGroup,'Recalculate',()=>{this.key='';this.refreshInput();});this.retryButton.visible=false;
    this.siteSelect=new ComboBox(this.timeGroup);this.siteSelect.setFixedWidth(this.logicalPixelsToPhysical(220));
    this.refreshSites=()=>{this.siteSelect.clear();for(let p of manager.observingSites.sites)this.siteSelect.addItem(p.siteName);this.siteSelect.currentItem=manager.observingSites.active;};
    this.siteSelect.onItemSelected=index=>manager.safe(()=>{try{let value=manager.currentConfiguration();value.observingSites.active=index;value.planning=ABL.copy(value.observingSites.sites[index]);manager.applyConfiguration(value);}finally{this.refreshSites();}});
    this.exportScope=new ComboBox(this.rankGroup);for(let text of ['All displayed rows','Usable rows','Selected rows'])this.exportScope.addItem(text);this.exportScope.adjustToContents();this.exportScope.setFixedWidth();
    this.exportScope.onItemSelected=()=>this.updateExport();
-   this.exportRows=()=>!this.night||this.completedKey!==this.key?[]:(this.nodes||[]).filter(n=>this.exportScope.currentItem===0||this.exportScope.currentItem===1&&ablHasUsableTime(n.result,this.night.minimumUsableMinutes)||this.exportScope.currentItem===2&&n.selected).map(n=>n.result);
-   this.updateExport=()=>{
-      const scope=this.exportScope.currentItem,ready=this.night&&this.completedKey===this.key&&this.nodes.length>0;
-      const enabled=!!ready&&(scope===0||scope===1&&this.displayedUsableCount>0||scope===2&&this.tree.selectedNodes.length>0);
-      if(this.exportButton)this.exportButton.enabled=enabled;if(this.planListButton)this.planListButton.enabled=enabled;
+   const resultsReady=()=>this.night&&this.completedKey===this.key&&this.nodes.length>0;
+   const scopedRows=()=>!resultsReady()?[]:this.nodes.filter(n=>this.exportScope.currentItem===0||this.exportScope.currentItem===1&&ablHasUsableTime(n.result,this.night.minimumUsableMinutes)||this.exportScope.currentItem===2&&n.selected).map(n=>n.result);
+   // Focus overrides Results for file exports only. Leave the user's scope
+   // and the hidden multi-selection intact for when the full table returns.
+   this.exportRows=()=>{
+      if(!this.focusOnly.checked)return scopedRows();
+      if(!resultsReady()||this.nodes.length!==1)return [];
+      const row=this.nodes[0].result;
+      return row.record.id===displayedId?[row]:[];
    };
-   this.chooseExportPath=()=>{let d=new SaveFileDialog;d.caption='Export observing plan';d.filters=[['CSV table','*.csv'],['PDF document','*.pdf']];d.defaultExtension='csv';d.overwritePrompt=true;d.initialPath='Observing-plan-'+this.date+'.csv';return manager.executeDialog(d)?d.filePath:'';};
+   this.updateExport=()=>{
+      const scope=this.exportScope.currentItem;
+      const enabled=!!resultsReady()&&(scope===0||scope===1&&this.displayedUsableCount>0||scope===2&&this.tree.selectedNodes.length>0);
+      if(this.exportButton)this.exportButton.enabled=this.focusOnly.checked?this.exportRows().length===1:enabled;
+      if(this.planListButton)this.planListButton.enabled=enabled;
+   };
+   this.chooseExportPath=()=>{
+      const d=new SaveFileDialog;d.caption='Export observing plan';
+      d.filters=[['Markdown observing report','*.md'],['CSV table','*.csv'],['PDF document','*.pdf']];
+      d.defaultExtension='md';d.overwritePrompt=true;d.initialPath='Observing-plan-'+this.date+'.md';
+      return manager.executeDialog(d)?d.filePath:'';
+   };
    this.exportPlan=()=>{
-      this.refreshInput();let rows=this.exportRows();if(!rows.length)return false;let night=this.night,key=this.completedKey,minimum=night.minimumUsableMinutes,path=this.chooseExportPath();if(!path)return false;
-      this.refreshInput();if(this.completedKey!==key||this.night!==night||night.minimumUsableMinutes!==minimum)throw Error('The plan changed. Review the current results before exporting.');
-      const options=ablPDFOptions(manager.previewPreferences);
-      ablBusy(manager,'Exporting observing plan…',()=>ablExportPlan(night,rows,path,this.exportScope.itemText(this.exportScope.currentItem),options),false);
+      const focusId=()=>this.focusOnly.checked?displayedId:null,focus=focusId();
+      this.refreshInput();let rows=this.exportRows();if(!rows.length||focus!==focusId())return false;
+      const scope=focus?'Current target only':this.exportScope.itemText(this.exportScope.currentItem);
+      const night=this.night,key=this.completedKey,minimum=night.minimumUsableMinutes,path=this.chooseExportPath();if(!path)return false;
+      this.refreshInput();if(this.completedKey!==key||this.night!==night||night.minimumUsableMinutes!==minimum||focus!==focusId())throw Error('The plan changed. Review the current results before exporting.');
+      const markdown=File.extractExtension(path).toLowerCase()==='.md';
+      const options=markdown?this.sequence.reportOptions():ablPDFOptions(manager.previewPreferences);
+      if(markdown){
+         const current=new Map(this.records.map(r=>[r.id,r]));
+         rows=rows.map(r=>({...r,record:current.get(r.record.id)??r.record}));
+      }
+      ablBusy(manager,'Exporting observing plan…',()=>ablExportPlan(night,rows,path,scope,options),false);
       showMessage('Plan exported: '+path+(options.report?' · '+options.report:''));return true;
    };
-   this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),'Export ranked results as CSV or PDF, including the site coordinates, night, limits and usable windows. Ctrl/Shift-click to select rows. For editable PDF text, see Configuration → General → PDF export.');this.exportButton.enabled=false;
+   this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),'Export the current target when focused, otherwise the chosen Results. Markdown (.md) includes comments and imaging sequences. CSV and PDF are also available. All formats include site coordinates.');this.exportButton.enabled=false;
    this.addPlanToList=()=>{
-      this.refreshInput();let ids=this.exportRows().map(r=>r.record.id);if(!ids.length)return false;
+      this.refreshInput();let ids=scopedRows().map(r=>r.record.id);if(!ids.length)return false;
       let d=new ABLListTransferDialog(manager,'add',ids);d.destination.currentItem=1;d.destination.onItemSelected();d.nameEdit.text='Observing night '+this.date;
       if(!manager.executeDialog(d))return false;let result=d.transferResult;
       if(result.changed){manager.doc=result.doc;manager.changed();manager.refreshLists();}
@@ -6102,7 +6292,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    addRow(this.actionsGroup,'',0,this.exportButton,this.planListButton);
    this.view=ablPlanningViewCombo(this.actionsGroup);
    addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view);
-   addRow(this.actionsGroup,'',0,this.stopButton,this.retryButton);
+   addRow(this.actionsGroup,'',0,this.focusOnly,this.stopButton,this.retryButton);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
    this.controlsSection.sizer=new HorizontalSizer;this.controlsSection.sizer.spacing=8;
    for(const group of [this.timeGroup,this.rankGroup,this.actionsGroup])this.controlsSection.sizer.add(group);
@@ -6192,7 +6382,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const {plotRange,beforeDuskHours,afterDawnHours,showAirmass,flipEnabled,flipDurationMinutes,...observingLimits}=manager.planningPreferences;
       let key=JSON.stringify([this.date,observingLimits,records.map(r=>[r.id,r.designation,r.name,r.band,ABL.position(r.object)])]);
       if(key!==this.key){this.key=key;this.redrawTimer.stop();this.job=null;this.clearResults();
-         this.retryButton.visible=false;this.stopButton.visible=false;
+         showPlanningAction();
          if(manager.planningPreferences.latitude===null||manager.planningPreferences.longitude===null){this.pendingRedraw=false;showPlanStatus(manager.observingSites.warning||'Set your observing site in Configuration → Observing to plan the objects shown in Table.');return;}
          if(!ABL.validDate(this.date)){this.pendingRedraw=false;showPlanStatus('Enter the evening date as YYYY-MM-DD.');return;}
          if(!records.length){this.pendingRedraw=false;showPlanStatus('No objects shown in Table. Adjust its list or filters to plan targets.');return;}
@@ -6210,7 +6400,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       if(!this.pendingRedraw||this.disposed)return;
       try{
          if(!this.job)this.job={key:this.key,night:ablPlanningNight(this.date,manager.planningPreferences),total:this.records.length,index:0,results:[],selection:new Set};
-         let job=this.job,deadline=Date.now()+budget;this.stopButton.visible=true;
+         let job=this.job,deadline=Date.now()+budget;showPlanningAction(this.stopButton);
          while(job.night.times.length<job.night.count&&Date.now()<deadline)ablPlanningSample(job.night);
          if(job.night.times.length<job.night.count){showPlanStatus('Calculating local Sun and Moon positions…');return;}
          if(!this.night){
@@ -6225,7 +6415,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
             delete result.curve;job.results.push(result);
             if(!this.nodes.length&&(!this.displayedUsableOnly||ablHasUsableTime(result,this.night.minimumUsableMinutes)))job.nextUpdate=0;
          }
-      }catch(e){this.job=null;this.pendingRedraw=false;this.clearResults();this.stopButton.visible=false;this.retryButton.visible=true;showPlanStatus('Planning unavailable: '+String(e.message||e));}
+      }catch(e){this.job=null;this.pendingRedraw=false;this.clearResults();showPlanningAction(this.retryButton);showPlanStatus('Planning unavailable: '+String(e.message||e));}
    };
    this.redrawTimer=new Timer(.001,false,this);this.redrawTimer.onTimeout=()=>{
       if(!this.pendingRedraw||this.disposed||!manager.visible||manager.tabs.currentPageIndex!==3)return;
@@ -6337,7 +6527,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       }finally{this.building=false;}
       const caughtUp=!job.removingRows&&job.published===job.index;
       if(caughtUp&&job.index===job.total){
-         this.completedKey=job.key;this.job=null;this.pendingRedraw=false;this.stopButton.visible=false;
+         this.completedKey=job.key;this.job=null;this.pendingRedraw=false;showPlanningAction();
          // IDs left over from the replay belong to rows hidden by focus.
          // Restore them on the next replay without selecting the plotted row.
          hiddenSelections=job.focusId?job.selection:new Set;
@@ -6378,7 +6568,6 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       else if(this.plotResult?.record!==row.record){
          this.plotResult=ablPlanningTarget(this.night,row.record);
          // Derive overlays once for the selected row, never for the full list.
-         this.plotResult.transits=ablUpperTransits(this.night,this.plotResult.curve);
          this.plotResult.airmass=this.plotResult.curve.altitudes.map(ablRelativeAirmass);
       }
       if(this.plotResult!==previous)this.resetCursor();
@@ -6538,7 +6727,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          ablDrawGraphLegend(g,plot.legend,scale);
       }finally{g.end();}
    };
-   this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(controlsHeader);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
+   this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.controlsBar);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
    this.dispose=()=>{this.disposed=true;this.pendingRedraw=false;this.redrawTimer.stop();this.clockTimer.stop();this.job=null;this.night=null;this.results=[];this.plotResult=null;};
 }}
 
