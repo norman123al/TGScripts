@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 #endif
 
-/* Astro Bucket List 0.59.0 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.60.0 — PixInsight 1.9.6 build 1723+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.59.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.60.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.59.0 — portable data model and astronomy functions.
+/* Astro Bucket List 0.60.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.59.0', EXT = '_astroBucketList';
+   const VERSION = '0.60.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -645,6 +645,9 @@ var ABL = (function () {
       let m=meta(o),ids=[catalogIdentifier(o),m.catalogMainId].concat(Array.isArray(m.aliases)?m.aliases:[]);
       return ids.filter(x=>typeof x==='string'&&x.trim()).map(norm);
    }
+   // Accept this commonly doubled G in a planetary nebula designation for
+   // lookup and review only. Never rewrite a label or broaden same() on load.
+   function simbadName(q) {return q.replace(/^PNG\s+G(?=\d{3}\.\d[+-]\d{2}\.\d$)/i,'PN G');}
    function same(a,b) {
       let am=meta(a),bm=meta(b);
       if(am.objectId&&bm.objectId&&am.objectId===bm.objectId)return true;
@@ -667,6 +670,110 @@ var ABL = (function () {
       if(p.ra===null||p.dec===null||q.ra===null||q.dec===null)return false;
       let dr=Math.abs((p.ra-q.ra+540)%360-180)*Math.cos(p.dec*Math.PI/180);
       return Math.hypot(dr,p.dec-q.dec)<1/3600;
+   }
+   // A check only reads the normalized inventory. Each logical object appears
+   // once, irrespective of how many lists refer to it. Keep weak evidence
+   // separate from the identifiers used by Add, Edit and import.
+   function checkConsistency(doc,blocked=new Map) {
+      const groups=['Identifiers','Data issues','Shared aliases','Nearby positions','Shared names'];
+      const findings=groups.map(()=>[]),seen=new Set,entries=new Map,limit=500;
+      const key=s=>norm(simbadName(text(s).trim()));
+      // Use readable catalog spellings in the explanation, never the compact
+      // normalized lookup key (which can omit significant-looking zeroes).
+      const spelling=(a,k)=>{
+         const m=meta(a.o);
+         const value=[catalogIdentifier(a.o),m.catalogMainId].concat(m.aliases||[]).find(s=>key(s)===k);
+         return simbadName(text(value||k).trim());
+      };
+      const radians=Math.PI/180,unit=p=>{
+         if(!Number.isFinite(p.ra)||!Number.isFinite(p.dec)||Math.abs(p.dec)>90)return null;
+         const a=p.ra*radians,d=p.dec*radians;
+         return [Math.cos(d)*Math.cos(a),Math.cos(d)*Math.sin(a),Math.sin(d)];
+      };
+      const distance=(p,q)=>p&&q?2*Math.asin(Math.min(1,Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])/2))*3600/radians:null;
+      let limited=false;
+      function add(group,a,b,title,reason,listId='',sep=b?distance(a.xyz,b.xyz):null) {
+         const pair=b?JSON.stringify([a.id,b.id].sort()):JSON.stringify([a.id,title,listId]);
+         if(seen.has(pair))return;
+         if(findings[group].length>=limit){limited=true;return;}
+         seen.add(pair);
+         findings[group].push({group:groups[group],first:a.id,second:b?.id||'',title,reason,sep,listId,key:pair});
+      }
+      for(const o of config(doc).objects){
+         const m=meta(o),id=m.objectId,primary=key(catalogIdentifier(o)),main=key(m.catalogMainId);
+         const xyz=unit(position(o)),a={id,o,primary,main,xyz,lists:[],name:norm(m.displayName||o.name||o.nameI18n)};
+         entries.set(id,a);
+         if(!primary)add(1,a,null,'Missing identifier','Enter an identifier or a name for this position.');
+         if(!xyz)add(1,a,null,'Missing position','Enter valid J2000 coordinates or use Look up.');
+         else if(m.catalogPosition){
+            const sep=distance(xyz,unit(m.catalogPosition));
+            if(sep>=60)add(1,a,null,'Position differs','Saved and catalog positions differ by at least 1′. A manually chosen center may be intentional.','',sep);
+         }
+         if(!validDate(text(m.imagedOn)))add(1,a,null,'Invalid imaging date','Correct the date in Edit object.');
+         if(m.angularSize!=null&&!validSize(m.angularSize))add(1,a,null,'Invalid size','Correct the apparent size in Edit object.');
+      }
+      for(const [listId,list] of Object.entries(doc.observingLists)){
+         const members=new Set;
+         for(const o of list.objects){
+            const a=entries.get(meta(o).objectId);
+            if(members.has(a.id))add(1,a,null,'Repeated membership','Listed more than once in '+list.name+'.',listId);
+            else{members.add(a.id);a.lists.push(list.name);}
+         }
+      }
+      // Rejected catalog updates cannot be recovered from the saved metadata.
+      // Recheck the proposed identifiers against the current collection.
+      for(const [id,proposal] of blocked){
+         const a=entries.get(id);if(!a)continue;
+         for(const match of proposal.matches){
+            const b=entries.get(match.id);
+            if(b&&same(proposal.object,b.o))add(0,a,b,'Blocked update','Update catalogs matched '+spelling(b,match.identifier)+' on the second entry. The update was not applied.');
+         }
+      }
+      // Bound the number of results per category so a generic name or a dense
+      // field cannot use up the entire review or create a quadratic table.
+      function compare(keys,group,visit) {
+         const index=new Map;
+         for(const a of entries.values())for(const k of new Set(keys(a))){
+            if(!k)continue;
+            if(!index.has(k))index.set(k,[]);
+            const bucket=index.get(k);
+            for(const b of bucket){
+               if(findings[group].length>=limit){limited=true;return;}
+               visit(b,a,k);
+            }
+            bucket.push(a);
+         }
+      }
+      compare(a=>[a.primary,a.main],0,(a,b,k)=>{
+         const sep=distance(a.xyz,b.xyz),conflict=sep!==null&&sep>=60;
+         add(0,a,b,conflict?'Identifier conflict':'Matching identifier','Shared catalog identifier '+spelling(a,k)+(conflict?' with positions at least 1′ apart. Check the identification.':'.'));
+      });
+      // A primary identifier appearing in another entry's aliases is stronger
+      // evidence than an alias common to two members of a galaxy group.
+      const aliases=a=>Array.isArray(meta(a.o).aliases)?meta(a.o).aliases.map(key):[];
+      const primary=new Map;
+      for(const a of entries.values())if(a.primary)primary.set(a.primary,a);
+      for(const a of entries.values())for(const k of aliases(a)){
+         const b=primary.get(k);
+         if(b&&b!==a)add(0,a,b,'Identifier in aliases','The first entry lists '+spelling(b,k)+' as an alias. Check the positions.');
+      }
+      compare(a=>aliases(a).concat(a.main),2,(a,b,k)=>add(2,a,b,'Shared alias','Both entries refer to '+spelling(a,k)+'. Group members can share an alias.'));
+      // Index the unit sphere in cells one arcminute wide. Nearby objects are
+      // in adjacent cells even at the poles or across the 0 h RA boundary.
+      const cells=new Map,step=radians/60;
+      positions: for(const a of entries.values())if(a.xyz){
+         const [x,y,z]=a.xyz.map(v=>Math.floor(v/step));
+         for(let i=x-1;i<=x+1;++i)for(let j=y-1;j<=y+1;++j)for(let k=z-1;k<=z+1;++k)
+            for(const b of cells.get(i+','+j+','+k)||[]){
+               if(findings[3].length>=limit){limited=true;break positions;}
+               if(distance(a.xyz,b.xyz)<60)add(3,b,a,'Nearby positions','Centers are less than 1′ apart. Distinct objects can share the same center.');
+            }
+         const cell=[x,y,z].join(',');
+         if(!cells.has(cell))cells.set(cell,[]);
+         cells.get(cell).push(a);
+      }
+      compare(a=>[a.name],4,(a,b)=>add(4,a,b,'Shared name','The same display name can describe more than one object.'));
+      return {groups,entries,issues:findings.flat(),limited,limit};
    }
    // Narrow identity comparisons to plausible matches. same() still decides
    // whether a shared catalog name denotes one object or different group members.
@@ -880,6 +987,45 @@ var ABL = (function () {
       else if(own(am,'targetBand')||own(bm,'targetBand')){m.targetBand={mode:'auto'};m.targetBand.value=targetBand(result).value;}
       return result;
    }
+   // A reviewed merge affects precisely the two chosen IDs. Prepare the new
+   // object and all memberships before replacing any references. In particular,
+   // do not let an alias bridge silently absorb a third entry on the next save.
+   function mergeReviewed(doc,keepId,otherId) {
+      const inventory=config(doc),objects=inventory.objects,id=o=>meta(o).objectId;
+      const keep=objects.find(o=>id(o)===keepId),other=objects.find(o=>id(o)===otherId);
+      if(!keep||!other||keep===other)throw Error('Select two different objects in the current collection.');
+      const merged=mergeObjectData(keep,other);
+      // Never create a center by mixing RA and Dec from different entries.
+      const p=position(keep);
+      if(p.ra===null||p.dec===null){merged.ra=other.ra;merged.dec=other.dec;}
+      validateObject(copy(merged)); // Validate without rounding stored coordinates.
+      const center=position(merged);merged.constellation=constellation(center.ra,center.dec);
+      const third=objects.find(o=>o!==keep&&o!==other&&same(o,merged));
+      if(third)throw Error('The merged identifiers also match '+catalogIdentifier(third)+'. Review that entry first.');
+      const updates=[];
+      for(const list of Object.values(doc.observingLists)){
+         let found=false,rows=[];
+         for(const o of list.objects){
+            if(id(o)!==keepId&&id(o)!==otherId)rows.push(o);
+            else if(!found){rows.push(merged);found=true;}
+         }
+         if(found)updates.push({list,rows});
+      }
+      inventory.objects=objects.filter(o=>o!==other).map(o=>o===keep?merged:o);
+      for(const {list,rows} of updates){list.objects=rows;list['last edit']=stamp();}
+      return merged;
+   }
+   function removeRepeatedMembership(doc,listId,id) {
+      const list=doc.observingLists[listId];
+      let found=false;
+      const rows=list.objects.filter(o=>{
+         if(meta(o).objectId!==id)return true;
+         if(found)return false;
+         found=true;return true;
+      });
+      if(rows.length===list.objects.length)return false;
+      list.objects=rows;list['last edit']=stamp();return true;
+   }
    // Build a copy only after every file validates. A registry indexed by
    // catalog identifiers avoids scanning every object for every membership.
    // Redirects reconcile alias bridges without leaving two canonical objects.
@@ -1081,7 +1227,10 @@ var ABL = (function () {
    }
    function replaceObject(doc,id,replacement,listIds) {
       let others=refs(doc).filter(r=>meta(r.object).objectId!==id);
-      if(others.some(r=>same(r.object,replacement)))throw Error('That identifier belongs to another object. Edit the existing object instead.');
+      if(others.some(r=>same(r.object,replacement))){
+         const e=Error('That identifier belongs to another object. Edit the existing object instead.');
+         e.code='ABL_DUPLICATE_OBJECT';throw e;
+      }
       // Validate the complete membership change before replacing metadata.
       // Omitted listIds retains memberships for callers that edit data only.
       let memberships=listIds===undefined?null:new Set(listIds),target;
@@ -1864,13 +2013,14 @@ var ABL = (function () {
       return 'https://archive.stsci.edu/cgi-bin/dss_search?v=poss2ukstu_red&r='+p.ra.toFixed(8)+'&d='+p.dec.toFixed(8)+'&e=J2000&h='+arcmin+'&w='+arcmin+'&f=gif&c=none';
    }
    return {VERSION,EXT,MONTHS,STAR_CATALOGS,own,plain,copy,text,uuid,today,stamp,norm,html,coordinate,formatRA,formatDec,position,constellation,normalizeConstellation,
+      simbadName,checkConsistency,mergeReviewed,removeRepeatedMembership,
       monthKey,meta,config,refs,catalogIdentifier,setStellariumLabel,objectMatchIndex,same,newDocument,normalizeDocument,parseDocument,parseListImport,addList,deleteList,removeFromList,deleteObject,transferObjects,importDocuments,importListChoices,importListDestination,importObjectsAsList,exportDocument,exportObjects,setState,duplicateMatches,validateNewObject,addObject,replaceObject,
       objectType,objectTypeChoices,reevaluateObjectType,cleanNotes,cleanDocumentNotes,commentText,informationText,fetchedCatalogInformation,catalogInformation,consolidateObjectInformation,consolidateDocumentInformation,setCatalogInformation,filterInfo,BAND_LABELS,bandFilters,targetBand,setTargetBand,objectHeading,validSize,parseAngularSize,catalogSize,angularSize,sizeText,manualSize,chartFraming,defaultSkyCoverage,defaultInsetCoverage,parseOutlines,chartAppearance,chartDetails,chartObjectDetails,refreshCatalog,record,records,adjacentMonths,filter,sortedRecords,validDate,validateObject,simbadObject,lookupLocal,dssField,finderURL};
 })();
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.59.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.60.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -1878,7 +2028,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.59.0"
+#define VERSION "0.60.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2735,7 +2885,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.59.0';
+const ABL_VERSION='0.60.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -2958,7 +3108,7 @@ function ablTapResponse(bytes,names){
 function ablTapLookup(queries,preferred,paused,progress){
    // Some Stellarium entries repeat the G in a Galactic PN designation.
    // Standardize only the spelling sent to SIMBAD, never the saved label.
-   const names=queries.map(q=>q.replace(/^PNG\s+G(?=\d{3}\.\d[+-]\d{2}\.\d$)/i,'PN G'));
+   const names=queries.map(ABL.simbadName);
    const post=ablTapRequest(names),failures=[];
    for(const index of new Set([preferred,0,2,1])){
       if(Date.now()<(paused.get(index)||0))continue;
@@ -3248,7 +3398,19 @@ class ABLLocalMatchDialog extends Dialog { constructor(parent,matches,query){
 // linked-list replacement as an unambiguous result. Count only committed rows.
 function ablApplyCatalogResult(doc,batch,record,found){
    const replacement=ABL.refreshCatalog(record.object,found);
-   ABL.validateObject(replacement);ABL.replaceObject(doc,record.id,replacement);++batch.updated;
+   ABL.validateObject(replacement);
+   try{ABL.replaceObject(doc,record.id,replacement);}
+   catch(e){
+      // An ambiguous search result belongs to Multiple matches. Only an
+      // actual collision with another saved entry belongs in the check.
+      if(e.code==='ABL_DUPLICATE_OBJECT'&&batch.blocked){
+         const matches=ABL.duplicateMatches(doc,replacement).filter(m=>m.id!==record.id);
+         batch.blocked.set(record.id,{object:replacement,matches:matches.map(({id,identifier})=>({id,identifier}))});
+         e.message='Catalog identifiers match another entry. Open Check consistency to compare them.';
+      }
+      throw e;
+   }
+   batch.blocked?.delete(record.id);++batch.updated;
    if(!record.size&&ABL.angularSize(replacement))++batch.sizesAdded;
    if(!ABL.catalogSize(replacement))++batch.withoutSize;
 }
@@ -3433,6 +3595,108 @@ class ABLDuplicateDialog extends Dialog { constructor(parent,object,matches){
    this.backButton=ablButton(this,'Back to new object',()=>this.cancel());this.backButton.defaultButton=true;
    let buttons=new HorizontalSizer;buttons.spacing=6;buttons.addStretch();buttons.add(this.openButton);buttons.add(this.backButton);
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=8;this.sizer.add(this.info);this.sizer.add(this.entries);this.sizer.add(this.details);this.sizer.add(this.hint);this.sizer.add(buttons);this.adjustToContents();
+}}
+
+// This dialog works on the collection, independently of the active list,
+// Table filters and checkboxes. Skipping is local to this review. A merge
+// needs both a deliberate choice of keeper and a separate confirmation.
+class ABLConsistencyDialog extends Dialog { constructor(manager){
+   super(manager);this.windowTitle='Check consistency';this.autoDefaultButton=false;
+   const px=n=>this.logicalPixelsToPhysical(n),skipped=new Set;
+   const label=s=>{const l=new Label(this);l.text=s;return l;};
+   const table=(headers,widths,height)=>{
+      const t=new TreeBox(this);t.rootDecoration=false;t.headerVisible=true;t.alternateRowColor=true;
+      t.numberOfColumns=headers.length;t.setMinSize(px(800),px(height));
+      for(const [i,s] of headers.entries()){t.setHeaderText(i,s);t.setColumnWidth(i,px(widths[i]));}
+      return t;
+   };
+   const row=(t,values)=>{
+      const n=new TreeBoxNode(t);
+      for(const [i,v] of values.entries()){
+         const s=ABL.text(v);n.setText(i,s.replace(/\s+/g,' ').trim()||'—');
+         if(s)n.setToolTip(i,ABL.html(s));
+      }
+      return n;
+   };
+   this.summary=label('');this.filter=new ComboBox(this);this.filter.setMinWidth(px(180));
+   const top=new HorizontalSizer;top.spacing=8;top.add(this.summary,100);top.add(this.filter);
+   this.tree=table(['Finding','First object','Second object','Separation'],[194,225,225,110],150);
+   this.reason=label('');this.reason.wordWrapping=true;this.reason.setFixedHeight(px(36));
+   this.details=table(['Field','First object','Second object'],[145,314,314],246);
+   const edit=id=>manager.safe(()=>{if(id&&manager.editObject(id))this.scan();});
+   this.firstButton=ablButton(this,'Edit first…',()=>edit(this.issue?.first));
+   this.secondButton=ablButton(this,'Edit second…',()=>edit(this.issue?.second));
+   this.keep=new ComboBox(this);this.keep.setFixedWidth(px(184));
+   this.mergeButton=ablButton(this,'Merge…',()=>manager.safe(()=>this.merge()));
+   this.repairButton=ablButton(this,'Remove repetition…',()=>manager.safe(()=>this.repair()));
+   this.skipButton=ablButton(this,'Skip',()=>{if(this.issue){skipped.add(this.issue.key);this.populate();}},'Hide this finding until you close the check. The collection stays unchanged.');
+   this.closeButton=ablButton(this,'Close',()=>this.ok());
+   const actions=new HorizontalSizer;actions.spacing=6;
+   actions.add(this.firstButton);actions.add(this.secondButton);actions.addSpacing(px(10));
+   actions.add(this.keep);actions.add(this.mergeButton);actions.add(this.repairButton);actions.addStretch();
+   actions.add(this.skipButton);actions.add(this.closeButton);
+   this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=6;
+   this.sizer.add(top);this.sizer.add(this.tree,4);this.sizer.add(this.reason);this.sizer.add(this.details,6);this.sizer.add(actions);
+   const name=a=>a?(ABL.catalogIdentifier(a.o)||a.o.name||'Unnamed position'):'';
+   const coords=p=>Number.isFinite(p?.ra)&&Number.isFinite(p?.dec)?ABL.formatRA(p.ra)+'  '+ABL.formatDec(p.dec):'';
+   const fields=a=>{
+      if(!a)return [];
+      const m=ABL.meta(a.o),r=ABL.record(a.o,manager.doc);
+      return [name(a),r.name,r.objectType,coords(r),m.catalogMainId,coords(m.catalogPosition),
+         Array.isArray(m.aliases)?m.aliases.join(', '):'',r.sizeText,r.bandLabel,r.imaged?(r.imagedOn||'Yes'):'No',
+         a.lists.join(', ')||'No list',r.filters,r.comments,r.catalogSummary];
+   };
+   this.showIssue=issue=>{
+      this.issue=issue;this.details.clear();
+      const a=this.scanResult.entries.get(issue?.first),b=this.scanResult.entries.get(issue?.second);
+      this.firstButton.enabled=this.skipButton.enabled=!!a;this.secondButton.enabled=!!b;
+      this.keep.clear();this.keep.addItem('Choose which to keep');
+      if(b){this.keep.addItem('First · '+name(a));this.keep.addItem('Second · '+name(b));}
+      this.keep.currentItem=0;this.keep.enabled=!!b;this.mergeButton.enabled=false;
+      this.keep.visible=this.mergeButton.visible=!issue?.listId;this.repairButton.visible=!!issue?.listId;
+      this.reason.text=ABL.html(issue?issue.reason:!this.scanResult.issues.length?'No potential duplicates or data issues found.':'No more findings in this view.');
+      if(!a)return;
+      const left=fields(a),right=fields(b);
+      for(const [i,title] of ['Identifier','Display name','Object type','J2000 position','Catalog main ID','Catalog position',
+         'Aliases','Apparent size','Target band','Imaged','Lists','Filters','Comments','Catalog information'].entries())
+         if(left[i]||right[i])row(this.details,[title,left[i],right[i]]);
+   };
+   this.populate=()=>{
+      this.tree.clear();this.nodes=[];
+      const {groups,issues,entries,limited,limit}=this.scanResult,group=groups[this.filter.currentItem-1];
+      for(const issue of issues){
+         if(group&&issue.group!==group||skipped.has(issue.key))continue;
+         const d=issue.sep,n=row(this.tree,[issue.title,name(entries.get(issue.first)),name(entries.get(issue.second)),
+            d===null?'':d<60?d.toFixed(1)+'″':d<3600?(d/60).toFixed(2)+'′':(d/3600).toFixed(2)+'°']);
+         n.issue=issue;this.nodes.push(n);
+      }
+      this.summary.text='Entire collection  ·  '+entries.size+' objects  ·  '+this.nodes.length+' findings shown'+(limited?'  ·  Limited to '+limit+' per category':'');
+      const n=this.nodes[0];if(n){this.tree.currentNode=n;n.selected=true;}this.showIssue(n?.issue);
+   };
+   this.scan=()=>{
+      this.scanResult=ABL.checkConsistency(manager.doc,manager.catalogConflicts);
+      if(!this.filter.numberOfItems)for(const s of ['All findings',...this.scanResult.groups])this.filter.addItem(s);
+      this.populate();
+   };
+   this.merge=()=>{
+      const issue=this.issue,i=this.keep.currentItem;if(!issue?.second||i<1)return;
+      const a=this.scanResult.entries.get(i===1?issue.first:issue.second),b=this.scanResult.entries.get(i===1?issue.second:issue.first);
+      if(!manager.confirmObjectDeletion('Merge '+name(b)+' into '+name(a)+'?\n\nThis removes the separate entry for '+name(b)+'. Keep '+name(a)+' when values conflict, combine lists, aliases, comments and filters, and retain imaging status from either entry. Save the collection to write the change.'))return;
+      ABL.mergeReviewed(manager.doc,a.id,b.id);
+      if(manager.exportIds.delete(b.id))manager.exportIds.add(a.id);
+      manager.catalogConflicts.delete(a.id);manager.catalogConflicts.delete(b.id);
+      manager.changed();manager.refreshLists(a.id);this.scan();
+   };
+   this.repair=()=>{
+      const issue=this.issue;if(!issue?.listId)return;
+      if(!manager.confirmObjectDeletion('Keep one occurrence of '+name(this.scanResult.entries.get(issue.first))+' in '+manager.doc.observingLists[issue.listId].name+'? Other lists stay unchanged.'))return;
+      if(ABL.removeRepeatedMembership(manager.doc,issue.listId,issue.first)){manager.changed();manager.refreshLists(issue.first);}
+      this.scan();
+   };
+   this.tree.onCurrentNodeUpdated=n=>this.showIssue(n?.issue);
+   this.filter.onItemSelected=()=>this.populate();
+   this.keep.onItemSelected=()=>{this.mergeButton.enabled=!!this.issue?.second&&this.keep.currentItem>0;};
+   this.scan();this.adjustToContents();
 }}
 
 // Date-only selection uses civil year/month/day values. Avoid UTC conversions
@@ -7836,6 +8100,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    // promotes the first button (New list) when an edit control has focus.
    this.autoDefaultButton=false;
    this.doc=ABL.normalizeDocument(doc);this.path=path;ABL.cleanDocumentNotes(this.doc);ABL.consolidateDocumentInformation(this.doc);this.savedSignature=ablCollectionSignature(this.doc);this.dirty=false;this.building=false;this.lookupSource=0;this.exportIds=new Set;
+   this.catalogConflicts=new Map; // Rejected lookups are session-only evidence.
    this.persistPreferences=options.persistPreferences!==false;
    this.collectionPreferenceStore=options.collectionPreferenceStore||ablCollectionPreferenceStore();
    this.rememberCollection=this.persistPreferences&&this.collectionPreferenceStore.readRemember()===true;
@@ -8118,13 +8383,14 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       if(ABL.removeFromList(this.doc,this.listId,r.id)){this.changed();this.refreshTree();}
    }),'Remove only the current list membership. The object and its information remain in the collection.');
    this.catalogButton=ablButton(this.tablePage,'Update catalogs…',()=>this.safe(()=>this.chooseCatalogUpdate()),'Fill missing sizes or update catalog information from local catalogs or SIMBAD. Personal notes, imaging status, filters and manual sizes are retained.');
+   this.consistencyButton=ablButton(this.tablePage,'Check consistency…',()=>this.safe(()=>this.executeDialog(new ABLConsistencyDialog(this))),'Review potential duplicates and data issues across all lists, including hidden and unlisted objects. No catalog queries or automatic changes.');
    this.addToListButton=ablButton(this.tablePage,'Add selected to list…',()=>this.safe(()=>this.transferSelected('add')),'Add checked objects to an existing or new list. With no checks, use highlighted rows. Hidden checked objects are included; existing memberships are kept.');
    this.moveToListButton=ablButton(this.tablePage,'Move selected to list…',()=>this.safe(()=>this.transferSelected('move')),'Move checked objects, or highlighted rows when none are checked. Choose the source and destination in the dialog; other list memberships are kept.');
    this.checkSelectedButton=ablButton(this.tablePage,'Check selected',()=>this.checkForExport(true,true),'Check all highlighted rows for list actions or export. Use Ctrl-click for individual rows or Shift-click for a range. Existing checks are retained.');
    this.checkShownButton=ablButton(this.tablePage,'Check shown',()=>this.checkForExport(true),'Check all currently displayed objects for list actions or export, retaining any already checked objects hidden by filters.');
    this.uncheckButton=ablButton(this.tablePage,'Uncheck all',()=>this.checkForExport(false),'Clear all object checkboxes, including objects hidden by filters. Highlighted rows remain selected.');
    this.exportSelectedButton=ablButton(this.tablePage,'Export selected…',()=>this.safe(()=>this.exportSelected()),'Export checked objects directly to a Stellarium file. With no checks, export highlighted rows. Includes hidden checked objects, once each.');
-   let objects=new HorizontalSizer;objects.spacing=6;for(let b of [this.addButton,this.editButton,this.deleteObjectButton,this.removeButton,this.catalogButton,this.exportSelectedButton])objects.add(b);objects.addStretch();
+   let objects=new HorizontalSizer;objects.spacing=6;for(let b of [this.addButton,this.editButton,this.deleteObjectButton,this.removeButton,this.catalogButton,this.consistencyButton,this.exportSelectedButton])objects.add(b);objects.addStretch();
    let selectedObjects=new HorizontalSizer;selectedObjects.spacing=6;for(let b of [this.addToListButton,this.moveToListButton,this.checkSelectedButton,this.checkShownButton,this.uncheckButton])selectedObjects.add(b);selectedObjects.addStretch();
    this.summary=new Label(this);this.summary.wordWrapping=true;
    this.instanceButton=ablTool(this,':/process-interface/new-instance.png','Drag to save this collection path as a process icon. Save the collection first; unsaved edits are not stored in the icon.',()=>{});
@@ -8361,6 +8627,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    };
    this.updateSummary=(all=ABL.records(this.doc,this.listId))=>{let highlighted=this.tree.selectedNodes.length;this.summary.text=this.nodes.length+' shown / '+all.length+' objects · '+all.filter(r=>r.imaged).length+' imaged · '+highlighted+' selected · '+this.exportIds.size+' checked';this.uncheckButton.enabled=this.exportIds.size>0;this.checkSelectedButton.enabled=highlighted>0;this.addToListButton.enabled=this.moveToListButton.enabled=this.exportSelectedButton.enabled=this.actionSelectionIds().length>0;this.checkShownButton.enabled=this.nodes.length>0;this.resetFiltersButton.enabled=!!this.searchEdit.text||this.monthFilter.currentItem!==0||this.statusFilter.currentItem!==0||this.constellationFilter.currentItem!==0||this.typeFilter.currentItem!==0||this.bandFilter.currentItem!==0||this.selectedOnlyFilter.checked;};
    this.updateSelection=()=>{let r=this.selected();this.editButton.enabled=this.deleteObjectButton.enabled=!!r;this.catalogButton.enabled=(this.listId?this.doc.observingLists[this.listId].objects:ABL.refs(this.doc)).length>0;this.removeButton.enabled=!!r&&!!this.listId;
+      this.consistencyButton.enabled=ABL.config(this.doc).objects.length>0;
       this.rowSelectionState={id:r?r.id:'',highlights:this.tree.selectedNodes.filter(n=>n.record).map(n=>n.record.id)};if(r)this.clearedSelectionId='';
       let p=this.finderPage,code=this.constellationFilter.values[this.constellationFilter.currentItem];p.scopeSelect.enabled=!!code;
       if(!code)p.scopeSelect.currentItem=0;
@@ -8392,15 +8659,16 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.editSelected=()=>{let r=this.selected();if(r)this.editObject(r.id);};
    this.editObject=id=>{let r=ABL.records(this.doc).find(r=>r.id===id);if(!r)return;let d=new ABLObjectDialog(this,r.object);if(this.executeDialog(d)){
       ABL.replaceObject(this.doc,r.id,d.editedObject,d.editedListIds);
+      this.catalogConflicts.delete(r.id);
       // Keep the edited target visible if it was removed from the active list.
       if(this.listId&&!d.editedListIds.includes(this.listId))this.listId='';
-      this.changed();this.refreshLists(r.id);
+      this.changed();this.refreshLists(r.id);return true;
    }};
    this.updateCatalogs=(targets,choice=this.lookupSource||0,progress=null)=>{
       // Each object is committed only after a successful lookup/validation.
       // Stop and console cancellation keep completed updates for an explicit Save.
       const result={total:targets.length,processed:0,updated:0,sizesAdded:0,withoutSize:0,unmatched:0,missing:[],simbadMissing:[],
-         pending:[],reviewed:0,skipped:0,errors:[],cancelled:false};
+         pending:[],reviewed:0,skipped:0,errors:[],cancelled:false,blocked:this.catalogConflicts};
       const source=ABL_LOOKUP_SOURCES[choice],paused=new Map,online=[];
       const tick=(query,phase)=>{
          CoreApplication.processEvents();
@@ -8515,7 +8783,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       if(answer===StdButton.Cancel)return false;if(answer===StdButton.No)return true;return this.safe(()=>this.save());};
    this.openFile=()=>{if(!this.canClose())return;let d=new OpenFileDialog;d.caption='Open observing lists';d.filters=[['Stellarium lists','*.sol','*.ol','*.json']];if(!this.executeDialog(d))return;
       this.openPath(d.filePath);};
-   this.openPath=path=>{let next=this.io.read(path);this.doc=ABL.normalizeDocument(next);this.path=path;this.listId='';this.exportIds.clear();this.selectedOnlyFilter.checked=false;ABL.cleanDocumentNotes(this.doc);ABL.consolidateDocumentInformation(this.doc);this.savedSignature=ablCollectionSignature(this.doc);this.dirty=false;this.refreshLists();this.rememberCurrentCollection();};
+   this.openPath=path=>{let next=this.io.read(path);this.doc=ABL.normalizeDocument(next);this.path=path;this.listId='';this.exportIds.clear();this.catalogConflicts.clear();this.selectedOnlyFilter.checked=false;ABL.cleanDocumentNotes(this.doc);ABL.consolidateDocumentInformation(this.doc);this.savedSignature=ablCollectionSignature(this.doc);this.dirty=false;this.refreshLists();this.rememberCurrentCollection();};
    this.importPaths=paths=>{let raws=paths.map(p=>this.io.read(p)),merged=ABL.importDocuments(this.doc,raws),selected=this.selected();this.doc=merged.doc;this.exportIds=new Set(Array.from(this.exportIds,id=>merged.idMap[id]||id));this.changed();this.refreshLists(selected?(merged.idMap[selected.id]||selected.id):undefined);return merged;};
    this.importListDocument=(source,options)=>{
       let merged=ABL.importObjectsAsList(this.doc,source,options);

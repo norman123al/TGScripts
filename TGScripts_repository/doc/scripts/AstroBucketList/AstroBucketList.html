@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | AstroBucketList</title>
    <meta name="keywords" content="astronomy, imaging, bucket list, Stellarium, observing lists, constellation, SIMBAD, finder chart, DSS" />
    <meta name="author" content="" />
-   <meta name="description" content="Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.59.0." />
+   <meta name="description" content="Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.60.0." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.59.0. <a href="#__contents__">[more]</a></p></div>
+<p>Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.60.0. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> astronomy, imaging, bucket list, Stellarium, observing lists, constellation, SIMBAD, finder chart, DSS</p>
@@ -47,35 +47,36 @@
 <li class="pidoc_tocItem"><a href="#__Load_a_saved_collection_in_Stellarium__">10&emsp;Load a saved collection in Stellarium</a></li>
 <li class="pidoc_tocItem"><a href="#__Remember_the_last_collection__">11&emsp;Remember the last collection</a></li>
 <li class="pidoc_tocItem"><a href="#__Add_an_object_and_obtain_catalog_information__">12&emsp;Add an object and obtain catalog information</a></li>
-<li class="pidoc_tocItem"><a href="#__Apparent_object_size_and_catalog_updates__">13&emsp;Apparent object size and catalog updates</a></li>
-<li class="pidoc_tocItem"><a href="#__Plan_an_observing_night__">14&emsp;Plan an observing night</a>
+<li class="pidoc_tocItem"><a href="#__Check_consistency_and_review_duplicates__">13&emsp;Check consistency and review duplicates</a></li>
+<li class="pidoc_tocItem"><a href="#__Apparent_object_size_and_catalog_updates__">14&emsp;Apparent object size and catalog updates</a></li>
+<li class="pidoc_tocItem"><a href="#__Plan_an_observing_night__">15&emsp;Plan an observing night</a>
 <ul>
-<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Set_the_site_and_limits__">14.1&emsp;Set the site and limits</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Configure_a_custom_horizon__">14.2&emsp;Configure a custom horizon</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Choose_the_night_and_read_the_results__">14.3&emsp;Choose the night and read the results</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Inspect_the_altitude_graphs__">14.4&emsp;Inspect the altitude graphs</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Export_the_plan__">14.5&emsp;Export the plan</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Imaging_sequence__">14.6&emsp;Imaging sequence</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Calculation_and_practical_limits__">14.7&emsp;Calculation and practical limits</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Set_the_site_and_limits__">15.1&emsp;Set the site and limits</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Configure_a_custom_horizon__">15.2&emsp;Configure a custom horizon</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Choose_the_night_and_read_the_results__">15.3&emsp;Choose the night and read the results</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Inspect_the_altitude_graphs__">15.4&emsp;Inspect the altitude graphs</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Export_the_plan__">15.5&emsp;Export the plan</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Imaging_sequence__">15.6&emsp;Imaging sequence</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Plan_an_observing_night_:_Calculation_and_practical_limits__">15.7&emsp;Calculation and practical limits</a></li>
 </ul>
 </li>
-<li class="pidoc_tocItem"><a href="#__Image_review__">15&emsp;Image review</a>
+<li class="pidoc_tocItem"><a href="#__Image_review__">16&emsp;Image review</a>
 <ul>
-<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Preview_a_linear_or_stretched_image__">15.1&emsp;Preview a linear or stretched image</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Plate_solve_an_image__">15.2&emsp;Plate solve an image</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Match_positions__">15.3&emsp;Match positions</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Record_an_observation__">15.4&emsp;Record an observation</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Show_the_footprint__">15.5&emsp;Show the footprint</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Preview_a_linear_or_stretched_image__">16.1&emsp;Preview a linear or stretched image</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Plate_solve_an_image__">16.2&emsp;Plate solve an image</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Match_positions__">16.3&emsp;Match positions</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Record_an_observation__">16.4&emsp;Record an observation</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Image_review_:_Show_the_footprint__">16.5&emsp;Show the footprint</a></li>
 </ul>
 </li>
-<li class="pidoc_tocItem"><a href="#__Finder_charts__">16&emsp;Finder charts</a>
+<li class="pidoc_tocItem"><a href="#__Finder_charts__">17&emsp;Finder charts</a>
 <ul>
-<li class="pidoc_tocSubitem"><a href="#__Finder_charts_:_Chart_navigation__">16.1&emsp;Chart navigation</a></li>
-<li class="pidoc_tocSubitem"><a href="#__Finder_charts_:_Chart_presets__">16.2&emsp;Chart presets</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Finder_charts_:_Chart_navigation__">17.1&emsp;Chart navigation</a></li>
+<li class="pidoc_tocSubitem"><a href="#__Finder_charts_:_Chart_presets__">17.2&emsp;Chart presets</a></li>
 </ul>
 </li>
-<li class="pidoc_tocItem"><a href="#__Data_sources__">17&emsp;Data sources</a></li>
-<li class="pidoc_tocItem"><a href="#__Network_connections_and_storage__">18&emsp;Network connections and storage</a></li>
+<li class="pidoc_tocItem"><a href="#__Data_sources__">18&emsp;Data sources</a></li>
+<li class="pidoc_tocItem"><a href="#__Network_connections_and_storage__">19&emsp;Network connections and storage</a></li>
 </ul>
 </div>
 
@@ -273,8 +274,21 @@
    </div>
 </div>
 
+<div class="pidoc_section" id="__Check_consistency_and_review_duplicates__">
+   <h3 class="pidoc_sectionTitle">13&emsp;Check consistency and review duplicates</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Check_consistency_and_review_duplicates', this );">[hide]</p>
+   <div id="Check_consistency_and_review_duplicates">
+<p>On the Table tab, choose <em>Check consistency</em> beside <em>Update catalogs</em>. The check reads the whole open collection, including objects hidden by filters and objects without a list. It works offline and makes no automatic changes. An object can belong to several lists. Only repeated membership within the same list is flagged.</p>
+<p><em>Multiple matches</em> in Update catalogs means that one search returned several possible catalog records. Choose the correct catalog record there or skip the search. If an update would give one target the identity of another saved entry, the script rejects the update. Check consistency shows this as <em>Blocked update</em> while the collection remains open. The proposed data is kept in memory and is excluded from a merge.</p>
+<p>The collection identifies a target by its internal object ID or its normalized primary catalog identifier. Matching ignores case, spacing and the trailing Stellarium marker suffix. If one primary identifier matches the other object's catalog main ID or alias, the two positions must be less than one arcminute apart when both are available. With a missing position, this identifier match suffices. For two entries without any identifiers, the fallback requires centers less than one arcsecond apart, the same star or non-star category and no custom markers.</p>
+<p>The review also looks for clues that do not establish identity. <em>Identifiers</em> includes common catalog main IDs, alternate spellings such as PNG G077.6+04.3 and PN G077.6+04.3, and conflicts between a shared identifier and different positions. <em>Shared aliases</em>, <em>Nearby positions</em> and <em>Shared names</em> can indicate separate objects. For example, two clouds can share a catalog center, and several galaxies can share a group name. The nearby threshold is one arcminute. Each pair appears once with its strongest evidence. A category shows up to 500 findings at a time.</p>
+<p><em>Data issues</em> covers missing identifiers or positions, invalid imaging dates or manual sizes, repeated list entries and saved centers at least one arcminute from the stored catalog position. A different center may be intentional. Select a row to compare both entries. Hover over a cell to read its full value. Use <em>Edit first</em> or <em>Edit second</em> to correct a record. <em>Remove repetition</em> keeps one membership in the named list and leaves other lists intact. <em>Skip</em> hides a finding until you reopen the check.</p>
+<p>For two entries representing the same object, choose which one to keep and select <em>Merge</em>. Check the confirmation carefully. The chosen entry retains its identifier and takes priority for conflicting values. The merge fills gaps, combines list memberships, aliases, comments and filters, and preserves imaging status from either entry. If both have imaging dates, the chosen entry's date takes priority. A merge that would also identify a third entry is blocked. After a correction the check runs again. Closing the check retains confirmed changes in memory. Choose <em>Save</em> to write them to the collection file.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Apparent_object_size_and_catalog_updates__">
-   <h3 class="pidoc_sectionTitle">13&emsp;Apparent object size and catalog updates</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;Apparent object size and catalog updates</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Apparent_object_size_and_catalog_updates', this );">[hide]</p>
    <div id="Apparent_object_size_and_catalog_updates">
 <p>The Apparent size column shows the major diameter and, when available, the minor diameter, in arcminutes (the prime symbol). Unknown means no measured size is available. A missing minor diameter is left unspecified. The script does not treat Stellarium's field-of-view setting as an object measurement.</p>
@@ -293,13 +307,13 @@
 </div>
 
 <div class="pidoc_section" id="__Plan_an_observing_night__">
-   <h3 class="pidoc_sectionTitle">14&emsp;Plan an observing night</h3>
+   <h3 class="pidoc_sectionTitle">15&emsp;Plan an observing night</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Plan_an_observing_night', this );">[hide]</p>
    <div id="Plan_an_observing_night">
 <p>Open the Observing night tab to calculate imaging opportunities for every object currently shown in Table. The selected list and all table filters apply, including Selected only when enabled. Export checks alone do not limit the plan. The planner ranks the displayed targets independently of the table's sorting. It uses the collection's saved J2000 coordinates and PixInsight's installed fundamental Sun and Moon ephemerides, without a network request.</p>
 <p>In Configuration &gt; Observing &gt; Default view, choose what appears when you first open Observing night. Altitude plot is the initial choice. Imaging sequence shows the schedule for the selected target. Altitude + filters overlays the schedule on the altitude plot. Apply saves your choice across sites and collections and switches the view immediately if Observing night is open. Use Actions &gt; View to switch views for the rest of the session without changing the saved default.</p>
 <div class="pidoc_subsection" id="__Plan_an_observing_night_:_Set_the_site_and_limits__">
-   <h4 class="pidoc_subsectionTitle">14.1&emsp;Set the site and limits</h4>
+   <h4 class="pidoc_subsectionTitle">15.1&emsp;Set the site and limits</h4>
 <p>Open the bottom Configuration gear and select Observing. No location is assumed: enter both Latitude and Longitude in decimal degrees. North latitude and east longitude are positive; south and west are negative. Give each site a distinct name. Profile selects a saved location; New creates an unconfigured site, Duplicate copies the current profile and Delete removes it after confirmation. Up to 30 profiles retain independent coordinates, fixed UTC offsets, observing limits and custom horizons. Changing Profile retains edits within the Configuration draft. Apply saves all profile changes and selects the displayed site; Cancel discards all proposals, including creation and deletion. The Site selector in Observing night switches immediately between applied profiles, remembers the choice and recalculates the plan. Existing site settings are retained when profiles are first loaded. Height is in meters above the reference ellipsoid; zero is adequate for ordinary planning when it is unknown. Leaving both coordinates empty disables calculation until a site is configured.</p>
 <p>UTC offset is a fixed number of hours for the chosen observing night, including any daylight saving adjustment. Examples are +1 or +2 in Central Europe and +5.5 for India. The initial offset comes from the computer's current offset, but is not automatically updated when the date changes. Check it for your site and night. All times and the noon-to-noon period use this one offset; the script does not resolve geographic time zones or change offsets during a daylight-saving transition night. Such a transition is represented in fixed-offset time rather than changing civil-clock time.</p>
 <p>Minimum altitude is the lowest height of the target’s center above the geometric horizon that counts toward imaging time. The horizon is 0 degrees and directly overhead is 90 degrees. New sites start at 0 degrees. Each saved site uses its configured minimum altitude. Where the custom horizon is higher, the target must clear that obstruction. Darkness defaults to astronomical darkness, with the Sun center at or below −18 degrees; alternatives are −12 degrees, −6 degrees and the horizon. Default Moon limit sets the minimum target-to-Moon angle for the site, from 0 to 180 degrees. Unclassified targets always use it. Broadband and Narrowband each have a Use default checkbox, selected initially. Clear it to set a separate angle for that band. Zero turns the restriction off, including when the site default is greater than zero. The planner uses the same Target band shown in Table, including manual choices in Edit object.</p>
@@ -308,7 +322,7 @@
 </div>
 
 <div class="pidoc_subsection" id="__Plan_an_observing_night_:_Configure_a_custom_horizon__">
-   <h4 class="pidoc_subsectionTitle">14.2&emsp;Configure a custom horizon</h4>
+   <h4 class="pidoc_subsectionTitle">15.2&emsp;Configure a custom horizon</h4>
 <p>In Configuration, Observing, Custom horizon, enter azimuth and altitude pairs, one pair per line. Azimuth is clockwise from true north: north 0 degrees, east 90, south 180 and west 270. Altitude ranges from -90 to +90 degrees. A # starts a comment. Whitespace, commas and semicolons separate the numbers; use a decimal point. Enter at least two distinct azimuths, up to 720 points. The script sorts and interpolates the points, closing the profile across north. A matching 360-degree endpoint is accepted as a duplicate of 0; conflicting altitudes at one azimuth are rejected. Negative horizon altitudes are valid, but the preview clips below zero and Minimum altitude still applies.</p>
 <p>Import reads a local Stellarium polygonal horizon point file, such as .txt or .dat. Select the file referenced by polygonal_horizon_list, not landscape.ini, a photograph or a ZIP. Import format must match polygonal_horizon_list_mode: azDeg_altDeg, azDeg_zdDeg, azRad_altRad, azRad_zdRad, azGrad_altGrad or azGrad_zdGrad. Degrees, radians and gradians are supported, with altitude or zenith distance. Rotation adds polygonal_angle_rotatez in degrees. These controls apply only to import; the editor always contains converted north-based azimuth and altitude in degrees. Defaults are degrees/altitude and zero rotation. See the <a href="https://stellarium.org/guide/" title="https://stellarium.org/guide/">Stellarium User Guide</a> for the format.</p>
 <p>Files are limited to 128 KiB. Invalid imports leave the draft intact. Successful import enables the horizon and displays its filename and point count. Manual edits identify it as a Manual profile. Use this site's horizon enables or disables the constraint without deleting points. Clear removes the draft horizon and disables it. Apply persists the points with the site: planning does not depend on the original file or reread later changes to it. Cancel retains the saved profile. Imports are read-only; no horizon files are downloaded or modified.</p>
@@ -316,7 +330,7 @@
 </div>
 
 <div class="pidoc_subsection" id="__Plan_an_observing_night_:_Choose_the_night_and_read_the_results__">
-   <h4 class="pidoc_subsectionTitle">14.3&emsp;Choose the night and read the results</h4>
+   <h4 class="pidoc_subsectionTitle">15.3&emsp;Choose the night and read the results</h4>
 <p>Night of is the evening date, entered as YYYY-MM-DD or selected with Choose. Tonight uses today's date at the configured fixed UTC offset. Each plan spans local noon on that date to local noon the following day, so evening and after-midnight opportunities appear together. Times are shown in the selected site's local time using its configured fixed UTC offset. The time axis uses plain HH:mm ticks, labels the evening date at its start and the new date at midnight, and marks midnight with a vertical divider. The axis and plan information explicitly identify Local time and its UTC offset. The graph readout shows the local calendar date. The selected night is session state; a new manager starts with today's date. A fixed 24-hour period also makes polar day and night explicit.</p>
 <p>In Configuration &gt; Observing, Minimum usable time sets the total minutes a target needs across all its windows for the night. The default is 60 minutes. Enter a whole number from 0 to 1440. Zero accepts any positive duration. For example, two 45-minute windows meet a 90-minute minimum. The planner compares durations before rounding. Usable targets only is enabled by default. The minimum applies to the usable count, row status and Usable rows scope for export and Add to list, even with the filter cleared. Apply remembers both settings across sites, collections and restarts. Clear the checkbox to inspect shorter windows or read the Status of excluded targets. Each target row provides:</p>
 
@@ -342,7 +356,7 @@
 </div>
 
 <div class="pidoc_subsection" id="__Plan_an_observing_night_:_Inspect_the_altitude_graphs__">
-   <h4 class="pidoc_subsectionTitle">14.4&emsp;Inspect the altitude graphs</h4>
+   <h4 class="pidoc_subsectionTitle">15.4&emsp;Inspect the altitude graphs</h4>
 <p>Move the pointer across Altitude plot or Altitude + filters to follow the target at a particular time. The readout below the graph shows the site's local date and time, target, Sun and Moon altitudes, and the target's separation from the Moon. It includes altitudes below the plotted range. Click to hold the cursor while you move the pointer away. Click again to release it. Changing target or view clears the cursor.</p>
 <p>The legend lists events in local time, in the same colours as their vertical lines. Now updates every 20 seconds while the graph is visible. Transit marks the target's upper meridian crossing above the geometric horizon. Events outside the displayed time range are omitted. In Altitude plot, Best start and Best end match the longest usable window in the table. In Altitude + filters, Start and End mark the first and last scheduled exposures. These times reflect custom imaging limits, imaging operations and the final round policy.</p>
 <p>Configuration &gt; Observing &gt; Observing plot enables Airmass curve and Estimate meridian flip by default. Each site keeps its saved choices.</p>
@@ -351,7 +365,7 @@
 </div>
 
 <div class="pidoc_subsection" id="__Plan_an_observing_night_:_Export_the_plan__">
-   <h4 class="pidoc_subsectionTitle">14.5&emsp;Export the plan</h4>
+   <h4 class="pidoc_subsectionTitle">15.5&emsp;Export the plan</h4>
 <p>Export plan saves completed results as CSV or a printable vector-text PDF. Choose All displayed rows, Usable rows or Selected rows. Select multiple planning rows with Ctrl-click or Shift-click. These selections are separate from Table checkboxes and survive changing the planning ranking. Export and Add to list use the displayed rows in their current order. To include unavailable targets and their status, clear Usable targets only in Configuration &gt; Observing, apply the change, and choose All displayed rows. Empty selections or unfinished plans disable export. Changed inputs invalidate old results before export can be used again.</p>
 <p>Reports include site coordinates, height, evening date, fixed UTC offset, observing limits, minimum usable time, horizon state, target names, target bands, applied Moon limits, peak altitude, durations and all usable windows. CSV additionally includes J2000 coordinates, horizon source, explicit local dates with UTC offsets and UTC timestamps. CSV is UTF-8 with a byte-order mark and quoted text; formula-like labels are protected for spreadsheet use. PDF uses A4 landscape pages, repeated context, page numbers and wrapped names and windows. To edit text later in a compatible PDF editor, enable Embed complete fonts in PDF under Configuration &gt; General &gt; PDF export. If the export status reports any font subsets, try Use Liberation fonts for editing and export again. Reports are limited to 200 pages; narrow the table filters or use CSV for larger plans. PDF headers explicitly identify local time and its offset. Peak times and windows include calendar dates, so midnight crossings remain unambiguous without a day suffix.</p>
 <p>Choose a destination outside the PixInsight installation. The chooser asks before replacing a file; Cancel writes nothing. Export leaves collection objects, imaging status, memberships and the saved collection untouched. It is a report snapshot, not a scheduling command or collection backup. Reports intentionally contain site coordinates, so review them before sharing.</p>
@@ -359,7 +373,7 @@
 </div>
 
 <div class="pidoc_subsection" id="__Plan_an_observing_night_:_Imaging_sequence__">
-   <h4 class="pidoc_subsectionTitle">14.6&emsp;Imaging sequence</h4>
+   <h4 class="pidoc_subsectionTitle">15.6&emsp;Imaging sequence</h4>
 <p>Select a row in Observing night and choose Imaging sequence from View in the Actions group. The planner uses every usable window of the focused target for the selected site and night. Choose Altitude plot to return to the curve.</p>
 <p>Choose Altitude + filters to see the same imaging plan on the altitude plot. Vertical bands replace the green usable-time shading. Each band shows a scheduled filter block including its share of operation time. The Filter strip labels blocks where space permits. The legend identifies the colours. The Sky strip, altitude curves and time axis keep their usual meaning. Usable time without exposures is grey. Unusable dark intervals remain muted red. An amber underline marks exposures continuing beyond the last usable window.</p>
 <p>Move the pointer over a band to see its filter, frame count, exposure length and local start and end times in the message area. The displayed range follows the plot settings in Configuration &gt; Observing. Very short blocks may be narrower than one pixel. Choose Imaging sequence to inspect the full schedule or edit exposures and time limits. The gear opens Imaging plan from either imaging view.</p>
@@ -393,7 +407,7 @@
 </div>
 
 <div class="pidoc_subsection" id="__Plan_an_observing_night_:_Calculation_and_practical_limits__">
-   <h4 class="pidoc_subsectionTitle">14.7&emsp;Calculation and practical limits</h4>
+   <h4 class="pidoc_subsectionTitle">15.7&emsp;Calculation and practical limits</h4>
 <p>The plan starts automatically when the tab is active and the site and date are valid. The first matching rows appear as soon as they are calculated. The table updates its ranking as more targets arrive. Export plan and Add to list become available once all targets have been evaluated. Date, site, limit or filtered-target changes discard obsolete results. Computation uses short timer slices, pauses when another tab or a modal dialog is active, and stops on closing. Stop cancels an unfinished calculation; Recalculate retries it. Hidden tabs defer work. Missing coordinates are reported per object; absent or unsupported ephemeris data and out-of-range dates are reported in the planning information area without a repeated popup. No catalog or ephemeris data is downloaded automatically.</p>
 <p>The script uses the documented Position, ObserverPosition, StarPosition and EphemerisFile interfaces. All directions are apparent topocentric positions in the same equinox-based frame, including lunar parallax. Stored J2000 object coordinates are treated as fixed ICRS positions with no proper motion or radial velocity; this is intended for deep-sky planning, not moving Solar System targets or high-precision stellar astrometry. Polar-motion corrections and atmospheric refraction are omitted at this planning resolution.</p>
 <p>Positions are sampled every two minutes; threshold crossings are linearly interpolated and times are rounded to minutes. Every traversed horizon vertex is considered between samples, so a narrow obstruction is not skipped merely because both sampled endpoints are clear. Azimuth and altitude are interpolated within each segment; near-zenith paths, peaks and very short or nearly tangent windows remain approximate. Terrain and buildings are represented only by the supplied horizon. Telescope limits, weather, extinction, Moon brightness and filter-specific background are not modeled. Review local conditions before using a proposed window. The planner does not change the collection's constellation-month assignments or claim that those planning months are calculated visibility.</p>
@@ -404,19 +418,19 @@
 </div>
 
 <div class="pidoc_section" id="__Image_review__">
-   <h3 class="pidoc_sectionTitle">15&emsp;Image review</h3>
+   <h3 class="pidoc_sectionTitle">16&emsp;Image review</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Image_review', this );">[hide]</p>
    <div id="Image_review">
 <p>Open an image in PixInsight. Choose <em>Image review</em> and select its main view in <em>Open image</em>. Existing ICRS and FK5 J2000 solutions are used immediately. Choose <em>Refresh</em> after changing the image geometry, solution or metadata.</p>
 <div class="pidoc_subsection" id="__Image_review_:_Preview_a_linear_or_stretched_image__">
-   <h4 class="pidoc_subsectionTitle">15.1&emsp;Preview a linear or stretched image</h4>
+   <h4 class="pidoc_subsectionTitle">16.1&emsp;Preview a linear or stretched image</h4>
 <p>The preview fits the entire frame and preserves its orientation and aspect ratio. A wide window gives the preview the space beyond the object columns. You can inspect the frame before or after solving it.</p>
 <p>Leave <em>Preview</em> on <em>Automatic</em> to use the main view's screen transfer function (STF) when set. With a neutral STF, the script applies a linked automatic stretch to dark previews whose average channel median is below 0.1. A dark processed image can also meet this threshold. Choose <em>Original pixels</em> to view the image without a display stretch or <em>Auto stretch</em> to calculate a new stretch independently of the view STF. Choose <em>Positions only</em> to see the markers on an empty field.</p>
 <p>The script renders a reduced copy in memory. Preview settings leave source samples and the view STF unchanged. A linear image can be plate-solved directly. The solver always uses the original image, independently of the preview setting. Choose <em>Refresh</em> to read changes to the image or its display settings.</p>
 </div>
 
 <div class="pidoc_subsection" id="__Image_review_:_Plate_solve_an_image__">
-   <h4 class="pidoc_subsectionTitle">15.2&emsp;Plate solve an image</h4>
+   <h4 class="pidoc_subsectionTitle">16.2&emsp;Plate solve an image</h4>
 <p>When an image has no solution, <em>Plate solve</em> runs the ImageSolver engine included with PixInsight. Configure local Gaia database files in the Gaia process preferences. The solver prefers standard Gaia DR4 and can use other installed Gaia releases. The selected local catalog appears below the controls. The solver does not query online catalogs.</p>
 <p>Check the approximate J2000 center and image scale read from the image. If needed, enter RA in hours, minutes and seconds and Dec in signed degrees, minutes and seconds. Decimal degrees work for both fields. If the selected Table object is near the center, choose <em>Use table target</em> to copy its coordinates. Enter the scale in arcseconds per pixel for the current image, accounting for binning or resampling.</p>
 <p>If you have configured a local astrometric index file in Gaia preferences, <em>Blind solve</em> can find the center and scale from the stars. This option starts enabled when the index is available and the initial values are incomplete. Clear it to supply your own values.</p>
@@ -425,20 +439,20 @@
 </div>
 
 <div class="pidoc_subsection" id="__Image_review_:_Match_positions__">
-   <h4 class="pidoc_subsectionTitle">15.3&emsp;Match positions</h4>
+   <h4 class="pidoc_subsectionTitle">16.3&emsp;Match positions</h4>
 <p>The default search checks the whole collection, including objects without a list, plus the installed Messier and NGC/IC catalogs. Table filters and list selection do not restrict this search. Use <em>Sources</em> to limit the search to your collection or include all available local deep-sky catalogs. Finder chart magnitude limits do not apply. The summary identifies any unavailable sources.</p>
 <p>Each row represents an object whose center projects inside the image. Multiple list memberships appear once. Objects without usable coordinates cannot be placed. A large nebula can extend into the field while its center lies outside it. A match does not establish that the object is visible in the exposure. Inspect the image before changing imaging records.</p>
 <p>Use <em>Show</em> to review collection objects, imaged or unimaged targets, or catalog suggestions. X increases to the right and Y down from the top left, in original image pixels. Click a ring in the preview to select its row. A gold ring marks each selected position. Use Ctrl or Shift in the table to select multiple rows.</p>
 </div>
 
 <div class="pidoc_subsection" id="__Image_review_:_Record_an_observation__">
-   <h4 class="pidoc_subsectionTitle">15.4&emsp;Record an observation</h4>
+   <h4 class="pidoc_subsectionTitle">16.4&emsp;Record an observation</h4>
 <p>Double-click a catalog suggestion or choose <em>Add object</em> to review its details, choose a destination list and confirm the addition. The usual duplicate checks apply. Adding an object leaves its imaging status for you to set. Double-click an existing object to edit it, or use <em>Show in table</em> to locate it in the collection.</p>
 <p>Select one or more collection rows and choose <em>Apply image date</em>. Check the proposed date and any replacements before confirming. The action marks those objects as imaged across all their lists. The date comes from the UTC observation start time in the image properties or the FITS DATE-BEG or DATE-OBS keyword. For a combined image, check whether this date represents the session you want to record. If the date is missing or incorrect, use <em>Edit object</em> to enter it manually. Save the collection to retain changes.</p>
 </div>
 
 <div class="pidoc_subsection" id="__Image_review_:_Show_the_footprint__">
-   <h4 class="pidoc_subsectionTitle">15.5&emsp;Show the footprint</h4>
+   <h4 class="pidoc_subsectionTitle">16.5&emsp;Show the footprint</h4>
 <p>Choose <em>Show footprint</em> to open a north-up Finder chart fitted to the sampled image boundary. The red outline follows the plate solution, including rotation and distortion. The chart numbers selected rows, or the visible collection targets when no rows are selected. For a crowded field, select up to 100 positions. The outline can also be displayed with no matches. Use Back to return to the previous chart. Open as image, SVG and PDF include the outline.</p>
 <p>Image review uses the open image, its metadata and local catalogs without uploading image data. Only an explicit <em>Plate solve</em> changes the open image's astrometry. The match table and chart history last only for this session. The usual Finder chart preview files and export options apply. If you edit chart labels, the label settings use the sky coordinates of the four image corners to identify this field.</p>
 </div>
@@ -447,7 +461,7 @@
 </div>
 
 <div class="pidoc_section" id="__Finder_charts__">
-   <h3 class="pidoc_sectionTitle">16&emsp;Finder charts</h3>
+   <h3 class="pidoc_sectionTitle">17&emsp;Finder charts</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Finder_charts', this );">[hide]</p>
    <div id="Finder_charts">
 <p>Select an object with coordinates in the Table tab, then switch to Finder chart or DSS survey image. Both previews are embedded in the main window. Finder chart provides a styled sky map with stars, constellation lines and catalog objects; DSS survey image provides the survey photograph. Both use the saved J2000 position and apparent dimensions. The default Finder preferences use 45-degree coverage with Fit object size unchecked. Unknown sizes start at 45 degrees. Enable Fit object size for coverage equal to six times the major diameter, within the chart limits. DSS defaults to Fit object size enabled, using 1.5 times the major diameter when known and the configured 30-arcminute fallback otherwise. Configuration preferences apply to all targets and are remembered between launches. Changing targets never resets manual widths, fitting choices, style, label density or close-up preferences. Uncheck fitting to choose a manual DSS width, except for a target larger than its 120-arcminute limit. Catalog lookup is optional.</p>
@@ -516,7 +530,7 @@
 <p>The bottom Open as image symbol button beside the gear loads an independent native PixInsight image from the active preview; it does not open another preview dialog. Close the list manager to work with that image and save it using PixInsight's usual image commands. The exported image includes the target, coordinates, orientation and sky coverage. Preview charts are cached for the current manager session; temporary files are removed when the manager closes. An image already opened in PixInsight retains its loaded pixels.</p>
 <p>A preview error appears in the information block without changing the collection or existing image windows. DSS limits its width to 120 arcminutes; the DSS tab enforces this width for objects exceeding the limit, regardless of automatic fitting. Use Finder chart for a larger field. Automatic sky coverage is capped at 120 degrees; the Finder chart tab indicates when this limit is reached. Survey images describe the historical survey exposure; sky charts plot catalog positions and symbols. Neither mode calculates current visibility, guiding coordinates, altitude, or exposure conditions.</p>
 <div class="pidoc_subsection" id="__Finder_charts_:_Chart_navigation__">
-   <h4 class="pidoc_subsectionTitle">16.1&emsp;Chart navigation</h4>
+   <h4 class="pidoc_subsectionTitle">17.1&emsp;Chart navigation</h4>
 <p>Select a symbol in the Finder chart and choose Center on selection above the preview, beside Back, Forward and the home symbol. The chart is projected again around that object's J2000 position, using the current Finder preferences and details. It starts at Fit. Coverage follows the configured preferred width or Fit object size rule for the new target. This action does not add the object to the collection, alter its metadata, select its table row or change the DSS target. Table filters, sorting, list choice and export checks are retained. A numbered target in an All filtered objects chart can be explored in the same way.</p>
 <p>Back and Forward arrow buttons above the chart move through the session's visited targets. Back can return to the original single-target or filtered-group chart. Current chart settings are retained; history does not revert a later style, coverage, catalog or preset change. Zoom and pan are restored when the saved viewport's settings still match the current settings; otherwise the chart starts at Fit. Centering a new object after going back replaces the forward branch. History is limited to 32 target snapshots and does not retain separate native image windows.</p>
 <p>While browsing, Chart selection replaces the Chart source selector, and the information block states that the table and DSS target are unchanged. The home symbol returns to the current table target or filtered-object chart and clears browsing history. Changing the table target or the contents/order of a filtered-group chart starts a new browsing context. Double-clicking a table row explicitly returns Finder to that row, even if it was already the selected table target. Opening another collection clears history. Switching tabs, or refreshing the same table input, retains the browsed target.</p>
@@ -524,7 +538,7 @@
 </div>
 
 <div class="pidoc_subsection" id="__Finder_charts_:_Chart_presets__">
-   <h4 class="pidoc_subsectionTitle">16.2&emsp;Chart presets</h4>
+   <h4 class="pidoc_subsectionTitle">17.2&emsp;Chart presets</h4>
 <p>Open Configuration with the bottom gear and select its Finder chart tab. The settings below Chart preset are the current Finder configuration: appearance, coverage, annotations, catalogs and nebula outlines. A preset is a named copy of these same settings, useful for recalling different chart arrangements. It is independent of View preset in the table. Adjust the controls, choose Save preset, and enter a name. The proposed preset captures the values shown in Configuration, including edits that have not yet been applied. A preset stores preferred sky coverage and Fit object size, style, projection, label density, close-up settings, Milky Way shading and strength, star density, size and colors, constellation borders, annotations, enabled catalogs, each catalog's label and magnitude options, and the outline source and brightness level.</p>
 <p>Presets store preferred values, not the fitted width or temporary inset limits of the current target. They exclude targets, table filters, list selection, export checks, zoom, pan, navigation history, DSS settings, observing preferences, startup settings and constellation-month assignments. Choosing a preset fills the controls in Configuration without changing the displayed chart. Apply commits the proposed settings for every target, including the current browsed chart object. This preserves navigation history and redraws automatically when Finder is active. Applying the same combination does not require another drawing.</p>
 <p>Save preset with an existing name asks before replacement; names are compared without regard to capitalization. The delete symbol beside Save preset proposes removal of the selected preset after confirmation, retaining the settings shown below. Up to 50 chart presets are supported, with names of 1 to 80 characters. Manual changes to Finder settings switch the selector to Custom settings. Choosing Custom settings itself retains the values and only detaches the preset name. Save preset, replacement and deletion remain proposals until Apply in Configuration. Cancel in Configuration discards all proposed changes, including preset-library changes. Cancel in the naming window creates no preset. DSS, General and Observing settings are not part of a chart preset.</p>
@@ -536,7 +550,7 @@
 </div>
 
 <div class="pidoc_section" id="__Data_sources__">
-   <h3 class="pidoc_sectionTitle">17&emsp;Data sources</h3>
+   <h3 class="pidoc_sectionTitle">18&emsp;Data sources</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Data_sources', this );">[hide]</p>
    <div id="Data_sources">
 <p>The program code and original documentation are MIT-licensed. SIMBAD-derived object-type tables are separately licensed under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" title="https://opendatacommons.org/licenses/odbl/1-0/">Open Data Commons Open Database License (ODbL) v1.0</a>; the MIT license does not relicense them. The installation includes AstroBucketList-DataNotices.txt, the complete license in AstroBucketList-ODbL-1.0.txt, and the machine-readable AstroBucketList-SIMBAD-otypes.json beside the script in src/scripts/TGScripts. That JSON copy contains the 226 extracted definitions and the script's presentation labels for redistribution; it is not a runtime dependency. Preserve the attribution and ODbL license or URI when redistributing these data, and follow its share-alike and access conditions for publicly used derivative databases. Other data sources retain their respective terms.</p>
@@ -547,13 +561,13 @@
 </div>
 
 <div class="pidoc_section" id="__Network_connections_and_storage__">
-   <h3 class="pidoc_sectionTitle">18&emsp;Network connections and storage</h3>
+   <h3 class="pidoc_sectionTitle">19&emsp;Network connections and storage</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Network_connections_and_storage', this );">[hide]</p>
    <div id="Network_connections_and_storage">
 <p>Collection, preview and observing-plan writes reject locations inside the PixInsight installation. On Windows, choose direct local drive paths; network shares, substituted drive letters, symbolic links, junctions, and ambiguous device names are refused. Ordinary cloud placeholders are supported. On Linux and macOS, resolved links and directory identities are checked against the installation.</p>
 <p>On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.</p>
 <p>Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.</p>
-<p>Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. The script contacts SIMBAD when you select a SIMBAD source or when automatic lookup finds no local match or cannot access the name indexes. With Local catalogs only selected, all object lookups stay offline. Ambiguous local matches require a choice and do not trigger a fallback. SIMBAD lookups send a fixed query and an in-memory VOTable of requested identifiers and temporary row numbers over HTTPS to /simbad/sim-tap/sync at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. A retry sends the same data to another mirror. The script does not write the request or response to a temporary file. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.59.0.</p>
+<p>Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. The script contacts SIMBAD when you select a SIMBAD source or when automatic lookup finds no local match or cannot access the name indexes. With Local catalogs only selected, all object lookups stay offline. Ambiguous local matches require a choice and do not trigger a fallback. SIMBAD lookups send a fixed query and an in-memory VOTable of requested identifiers and temporary row numbers over HTTPS to /simbad/sim-tap/sync at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. A retry sends the same data to another mirror. The script does not write the request or response to a temporary file. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.60.0.</p>
 <p>Downloads require TLS with certificate-chain and hostname verification. Failed transfers, non-200 HTTP responses, unexpected content types and empty responses are rejected. SIMBAD JSON responses are limited to 2 MiB per request. The script checks the table columns, units, row structure, returned names and row numbers before applying any result. It rejects incomplete replies. Multiple results for one name, invalid coordinates or inconsistent dimensions leave that object unchanged. DSS GIF responses are limited to 128 MiB, checked for complete framing and bounded dimensions, then decoded with PixInsight before being accepted into the session cache. A SHA-256 digest held in memory checks the temporary DSS file after writing and before its subsequent cache reuse; missing or altered files are downloaded again. Rejected preview files are removed when possible, otherwise their paths are reported and retained for cleanup on closing.</p>
 <p>These live services do not provide a publisher-supplied cryptographic digest or signature for the requested responses. TLS protects the transfer; the response checks detect malformed or incomplete data, and the local digest detects changes after download. A locally computed digest does not independently authenticate the publisher's payload. Whether these mechanisms satisfy CPD rules 4.6 and 6.3 for live responses remains subject to PTeam clarification.</p>
 <p>Save validation and recovery files use uniquely named AstroBucketList-save directories under the operating system temporary directory. Preview GIF and PNG files use uniquely named AstroBucketList filenames there. Successful saves remove their temporary copies. A failed save can retain recovery files at the path reported in its error message. Closing the manager removes its preview files. Vector recordings and the bounded preview-tile cache remain in memory. PDF export temporarily creates an AstroBucketList-export file in the operating system temporary directory and removes it after export; a cleanup failure is reported with its path. SVG is generated in memory. SVG/PDF destinations use the selected file-dialog path. Verified .tgscripts-write temporary files and, when replacing a document, .tgscripts-recovery files are created beside that destination and removed after success. A failed replacement attempts to restore the prior document and reports any retained recovery path. These chart exports do not create collection .bak files. Collection files and their .bak backups use the destinations chosen in the file dialogs. The native Milky Way layer caches its local contour data in memory. Saved view presets use the AstroBucketList/viewPresets key in PixInsight's per-user settings database; they contain only preset names, search text, filter values and sort choices. Named chart presets use AstroBucketList/chartPresets in the same per-user settings database; they contain preset names, Finder preferences, catalog and annotation choices, and the configured custom outline path and brightness level. They store no object data or navigation history. The chart interaction index, selections and the history of up to 32 target snapshots remain in memory and are discarded with the chart context or session. Current preview preferences, including Finder appearance, annotations, catalog properties, DSS framing, Default view for Observing night, Usable targets only and Minimum usable time, use AstroBucketList/previewPreferences in PixInsight's per-user settings database. The custom outline path and bundled outline brightness level use AstroBucketList/contourPath and AstroBucketList/outlineLevel in the same store. Local catalogs are read through PixInsight's libraries and processes from installed or user-configured locations; their configuration is not changed.</p>
@@ -563,7 +577,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-20 14:17:15 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-20 14:42:15 UTC</p>
 </div>
 <br/>
 <br/>
