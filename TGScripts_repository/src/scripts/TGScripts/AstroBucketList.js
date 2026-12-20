@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 0.66.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 0.67.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.66.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.67.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.66.0 — portable data model and astronomy functions.
+/* Astro Bucket List 0.67.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.66.0', EXT = '_astroBucketList';
+   const VERSION = '0.67.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2105,7 +2105,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.66.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.67.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2113,7 +2113,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.66.0"
+#define VERSION "0.67.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2657,8 +2657,11 @@ class ABLChartHitIndex {
          if(!this.cells.has(key))this.cells.set(key,[]);this.cells.get(key).push(h);
       }
    }
-   hit(x,y,scale,tolerance=9){
+   hit(x,y,scale,tolerance=9,tie=2){
       if(!Number.isFinite(scale)||scale<=0||!Number.isFinite(x)||!Number.isFinite(y))return null;
+      // Round trips through chart coordinates at fractional zoom can put
+      // an exact boundary a few floating-point units beyond the hit radius.
+      tolerance+=1e-7;tie+=1e-7;
       let radius=tolerance/scale,best=null,distance=Infinity;
       // A long printed object key can make Fit very small. Bound the search
       // to occupied map cells, not the enormous inverse screen-pixel radius.
@@ -2667,8 +2670,8 @@ class ABLChartHitIndex {
             for(let h of this.cells.get(ix+','+iy)||[]){let d=Math.hypot(h.x-x,h.y-y)*scale;
                if(d>tolerance)continue;
                // Prefer the closest symbol; prefer an explicit target when
-               // its center is effectively coincident (within two pixels).
-               if(!best||d<distance-2||Math.abs(d-distance)<=2&&h.priority>best.priority){best=h;distance=d;}
+               // its center is within two logical pixels of the other hit.
+               if(!best||d<distance-tie||Math.abs(d-distance)<=tie&&h.priority>best.priority){best=h;distance=d;}
             }
       return best;
    }
@@ -3042,7 +3045,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.66.0';
+const ABL_VERSION='0.67.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -3070,7 +3073,54 @@ function ablShowDocumentation(){
 function ablButton(parent,label,handler,tip){let b=new PushButton(parent);b.text=label;b.onClick=handler;if(tip)b.toolTip=tip;return b;}
 // Match the compact native controls and section spacing used by recent
 // TGScripts dialogs. No global stylesheet or other script's settings change.
-function ablTool(parent,resource,tip,handler){let b=new ToolButton(parent);b.icon=parent.scaledResource(resource);b.setScaledFixedSize(24,24);b.toolTip=tip;b.onClick=handler;return b;}
+// PixInsight can scale the control and the artwork independently. In
+// particular, the native icon box on Windows can stay at 16 desktop pixels
+// even when the script interface is twice that size.
+function ablSizeTool(button,resource){
+   let icon=new Bitmap(button.scaledResource(resource));
+   const span=Math.max(icon.width,icon.height),limit=button.logicalPixelsToResource(16);
+   // Keep compact process-interface glyphs at their native size. Resolve
+   // every change from the original resource, never from a resized icon.
+   const logical=button.resourcePixelsToLogical(Math.min(span,limit));
+   const size=button.logicalPixelsToPhysical(logical);
+   // At intermediate scales (e.g. 125%) the closest resource can be
+   // smaller than the control's icon box. Native ToolButtons only shrink
+   // artwork. Prefer downsampling a larger core resource to enlarging it.
+   if(span<size&&button.resourcePixelRatio<button.displayPixelRatio){
+      const ratio=(Math.ceil(2*button.displayPixelRatio)/2).toFixed(1);
+      const split=resource.lastIndexOf('/')+1;
+      try{
+         const larger=new Bitmap(resource.slice(0,split)+ratio+'/'+resource.slice(split));
+         if(!larger.isNull&&Math.max(larger.width,larger.height)>=size)icon=larger.scaledTo(size);
+      }catch(e){/* This resource has no larger variant. Keep the native icon. */}
+   }
+   button.iconWidth=button.iconHeight=size;
+   button.icon=span>limit?icon.scaledTo(limit):icon;
+   button.setScaledFixedSize(24,24);
+}
+function ablBindTool(button,resource){
+   const dialog=button.window;
+   (dialog.ablTools??=[]).push({button,resource});
+   ablSizeTool(button,resource);
+}
+function ablTool(parent,resource,tip,handler){
+   const b=new ToolButton(parent);
+   ablBindTool(b,resource);b.toolTip=tip;b.onClick=handler;return b;
+}
+// Moving a dialog can change its resource density without changing its
+// dimensions. Ignore ordinary moves and resizes, including layout callbacks
+// from resizing a tool button.
+function ablWatchDisplay(dialog,changed){
+   let display=dialog.displayPixelRatio,resource=dialog.resourcePixelRatio;
+   dialog.refreshDisplay=()=>{
+      if(display===dialog.displayPixelRatio&&resource===dialog.resourcePixelRatio)return false;
+      display=dialog.displayPixelRatio;resource=dialog.resourcePixelRatio;
+      for(const {button,resource:path} of dialog.ablTools)ablSizeTool(button,path);
+      if(changed)changed();
+      return true;
+   };
+   dialog.onMove=()=>{dialog.refreshDisplay();};
+}
 function ablGroup(parent,title){let g=new GroupBox(parent);g.title=title;g.sizer=new VerticalSizer;g.sizer.margin=10;g.sizer.spacing=8;return g;}
 // Compare normalized collection content with the open/last-saved baseline.
 // JSON copying expands shared objects, so strip bookkeeping fields from both
@@ -3792,8 +3842,8 @@ class ABLCatalogUpdateDialog extends Dialog { constructor(manager){
 }}
 function ablDialogValue(parent,title,name,description){
    let d=new Dialog(parent);d.windowTitle=title;
-   d.nameEdit=new Edit(d);d.nameEdit.text=name||'';d.nameEdit.setMinWidth(360);
-   d.descriptionEdit=new TextBox(d);d.descriptionEdit.text=ABL.html(description||'');d.descriptionEdit.setMinHeight(110);
+   d.nameEdit=new Edit(d);d.nameEdit.text=name||'';d.nameEdit.setScaledMinWidth(360);
+   d.descriptionEdit=new TextBox(d);d.descriptionEdit.text=ABL.html(description||'');d.descriptionEdit.setScaledMinHeight(110);
    let ok=ablButton(d,'OK',()=>d.ok()),cancel=ablButton(d,'Cancel',()=>d.cancel());ok.defaultButton=true;
    let buttons=new HorizontalSizer;buttons.addStretch();buttons.add(ok);buttons.add(cancel);
    d.sizer=new VerticalSizer;d.sizer.margin=12;d.sizer.spacing=8;d.sizer.add(ablRow(d,'List name:',d.nameEdit));d.sizer.add(ablRow(d,'Description:',d.descriptionEdit));d.sizer.add(buttons);
@@ -3931,11 +3981,14 @@ class ABLConsistencyDialog extends Dialog { constructor(manager){
 // that could shift an imaging date, and clamp days when changing month/year.
 class ABLImagingDateDialog extends Dialog { constructor(parent,value){
    super(parent);this.windowTitle='Imaging date';this.selectedDate=null;
-   this.year=new SpinBox(this);this.year.setRange(0,9999);this.year.setFixedWidth(85);
+   this.year=new SpinBox(this);this.year.setRange(0,9999);this.year.setScaledFixedWidth(85);
    this.month=new ComboBox(this);for(let name of ABL.MONTHS.slice(1))this.month.addItem(name);
-   this.day=new SpinBox(this);this.day.setRange(1,31);this.day.setFixedWidth(65);
+   this.day=new SpinBox(this);this.day.setRange(1,31);
    this.updateDays=()=>{let y=this.year.value,m=this.month.currentItem+1,leap=y%4===0&&(y%100!==0||y%400===0);
-      this.day.maxValue=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][m-1];};
+      this.day.maxValue=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31][m-1];
+      // Updating a SpinBox range resets its native width.
+      this.day.setScaledFixedWidth(65);
+   };
    this.setDate=s=>{let values=s.split('-').map(Number);this.year.value=values[0];this.month.currentItem=values[1]-1;this.updateDays();this.day.value=values[2];};
    this.value=()=>String(this.year.value).padStart(4,'0')+'-'+String(this.month.currentItem+1).padStart(2,'0')+'-'+String(this.day.value).padStart(2,'0');
    this.year.onValueUpdated=this.month.onItemSelected=()=>this.updateDays();this.setDate(value&&ABL.validDate(value)?value:ABL.today());
@@ -4011,7 +4064,7 @@ function ablLoadViewPresets(text){
 }
 class ABLViewNameDialog extends Dialog { constructor(parent,name,chart=false){
    super(parent);this.windowTitle=chart?'Save chart preset':'Save view preset';this.autoDefaultButton=false;
-   this.nameEdit=new Edit(this);this.nameEdit.text=name;this.nameEdit.setMinWidth(320);
+   this.nameEdit=new Edit(this);this.nameEdit.text=name;this.nameEdit.setScaledMinWidth(320);
    let info=new Label(this);info.wordWrapping=true;info.text=chart?'Name a copy of the Finder settings shown in Configuration, including catalogs and annotations. Apply Configuration to save it. Targets, navigation history, table filters and DSS settings are excluded.':'Save Find, all filters and the three sort choices. The preset applies within the current list. Checked object identities and chart settings are not saved.';
    let save=ablButton(this,'Save',()=>{let value=this.nameEdit.text.trim();if(!value||value.length>80){parent.error(Error('Enter a preset name of 1 to 80 characters.'));return;}this.presetName=value;this.ok();});
    let cancel=ablButton(this,'Cancel',()=>this.cancel()),buttons=new HorizontalSizer;buttons.spacing=8;buttons.addStretch();buttons.add(save);buttons.add(cancel);
@@ -4024,7 +4077,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
    this.windowTitle=(object?'Edit object':'Add object')+' — '+ABL_TITLE;
    this.source=object?ABL.copy(object):seed?ABL.copy(seed):{designation:'',name:'',type:'Nebula',isVisibleMarker:false,ra:'',dec:''};
    ABL.consolidateObjectInformation(this.source);
-   this.editedObject=null;this.lookupPerformed=false;this.setMinWidth(660);
+   this.editedObject=null;this.lookupPerformed=false;this.setScaledMinWidth(660);
    let m=ABL.meta(this.source);
    this.idEdit=new Edit(this);this.idEdit.text=object?(ABL.catalogIdentifier(object)||String(object.name||'')):String(initialIdentifier).trim();
    this.stellariumLabelEdit=new Edit(this);this.labelAutomatic=true;
@@ -4118,7 +4171,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       this.typeHint.toolTip=ABL.html(suggestion.reason+'\n'+suggestion.evidence.map(c=>c.source+': '+c.evidence).join('\n'));
    },'Re-evaluate the object type from saved catalog data and the current Catalog information and Comments fields. Descriptions imported into Catalog information are included. No network lookup is performed; use Look up first for fresh SIMBAD data. Review the suggestion and its evidence, then Apply. Conflicting or unrecognized information leaves the current choice unchanged.');
    let typeRow=new HorizontalSizer;typeRow.spacing=6;typeRow.add(this.typeSelect,100);typeRow.add(this.reevaluateTypeButton);typeRow.add(this.catalogTypeButton);
-   this.majorEdit=new Edit(this);this.minorEdit=new Edit(this);this.majorEdit.setFixedWidth(100);this.minorEdit.setFixedWidth(100);
+   this.majorEdit=new Edit(this);this.minorEdit=new Edit(this);this.majorEdit.setScaledFixedWidth(100);this.minorEdit.setScaledFixedWidth(100);
    this.majorEdit.toolTip='Major diameter in arcminutes. Leave both dimensions blank when unknown.';
    this.minorEdit.toolTip='Optional minor diameter in arcminutes; no larger than the major diameter.';
    this.useCatalogSize=new CheckBox(this);this.useCatalogSize.text='Use catalog size';
@@ -4138,7 +4191,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
    };
    this.useCatalogSize.onCheck=()=>this.fillSize();
    let sizeRow=new HorizontalSizer;sizeRow.spacing=6;sizeRow.add(this.majorEdit);let times=new Label(this);times.text='×';sizeRow.add(times);sizeRow.add(this.minorEdit);sizeRow.addSpacing(8);sizeRow.add(this.useCatalogSize);sizeRow.addStretch();
-   this.angleEdit=new Edit(this);this.angleEdit.setFixedWidth(100);
+   this.angleEdit=new Edit(this);this.angleEdit.setScaledFixedWidth(100);
    this.useCatalogAngle=new CheckBox(this);this.useCatalogAngle.text='Use catalog angle';
    this.angleEdit.toolTip=this.useCatalogAngle.toolTip='Position angle of the major axis, measured east from north. Clear Use catalog angle to enter 0° to less than 180° or leave it blank for unknown. Manual angles survive catalog updates.';
    this.angleSource=new Label(this);this.angleSource.wordWrapping=true;
@@ -4174,7 +4227,7 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
    },'Replace your edited text with the latest retrieved catalog information. Apply to keep this change.');
    let catalogActions=new HorizontalSizer;catalogActions.addStretch();catalogActions.add(this.catalogResetButton);
    this.imaged=new CheckBox(this);this.imaged.text='I have imaged this object';
-   this.imagedDate=new Edit(this);this.imagedDate.setFixedWidth(120);this.imagedDate.toolTip='Editable imaging date, YYYY-MM-DD. Entering a date marks this object as imaged. Clear the date to keep an imaged object without a known date.';
+   this.imagedDate=new Edit(this);this.imagedDate.setScaledFixedWidth(120);this.imagedDate.toolTip='Editable imaging date, YYYY-MM-DD. Entering a date marks this object as imaged. Clear the date to keep an imaged object without a known date.';
    this.imaged.onCheck=checked=>{if(!checked)this.imagedDate.text='';else if(!this.imagedDate.text)this.imagedDate.text=ABL.today();};
    this.imagedDate.onTextUpdated=value=>{if(value.trim()&&ABL.validDate(value.trim()))this.imaged.checked=true;};
    this.imagedDateButton=ablButton(this,'Choose…',()=>{let picker=new ABLImagingDateDialog(this,this.imagedDate.text.trim());
@@ -4291,13 +4344,15 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
    // Wrapped hints and fixed-height editors need the fully calculated height;
    // a smaller vertical layout can otherwise overlap the catalog text action.
    this.setMinHeight(this.height);
+   ablWatchDisplay(this);
+   this.onShow=()=>{this.refreshDisplay();};
 }}
 
 class ABLMonthsDialog extends Dialog { constructor(parent){
-   super(parent);this.windowTitle='Constellation imaging months';this.setMinWidth(540);
+   super(parent);this.windowTitle='Constellation imaging months';this.setScaledMinWidth(540);
    this.mapping=ABL.copy(ABL.config(parent.doc).constellationMonths);
    this.info=new Label(this);this.info.text='Assign a planning month to each constellation. Select a constellation to change its month.';this.info.wordWrapping=true;
-   this.tree=new TreeBox(this);this.tree.numberOfColumns=2;this.tree.headerVisible=true;this.tree.setHeaderText(0,'Constellation');this.tree.setHeaderText(1,'Imaging month');this.tree.rootDecoration=false;this.tree.setMinHeight(390);
+   this.tree=new TreeBox(this);this.tree.numberOfColumns=2;this.tree.headerVisible=true;this.tree.setHeaderText(0,'Constellation');this.tree.setHeaderText(1,'Imaging month');this.tree.rootDecoration=false;this.tree.setScaledMinHeight(390);
    this.month=new ComboBox(this);for(let m of ABL.MONTHS)this.month.addItem(m);
    this.nodes=[];
    this.rebuild=()=>{this.tree.clear();this.nodes=[];let keys=Object.keys(ABL_CONSTELLATIONS).filter(k=>k!=='Ser').concat(['SerCap','SerCau']);
@@ -5037,8 +5092,8 @@ function ablDrawPlanningTimeAxis(g,period,plot,scale,range=period){
    const duration=range.end-range.start,x=time=>left+(time-range.start)/duration*plot.width;
    let midnight=period.day+86400000-period.offset*3600000,mid=x(midnight);
    const crosses=range.start<midnight&&midnight<=range.end;
-   if(crosses){g.pen=new Pen(0xff71829b,1,PenStyle.Dash);g.drawLine(mid,plot.top,mid,bottom+scale(5));}
-   g.pen=new Pen(0xffaebaca);
+   if(crosses){g.pen=new Pen(0xff71829b,scale(1),PenStyle.Dash);g.drawLine(mid,plot.top,mid,bottom+scale(5));}
+   g.pen=new Pen(0xffaebaca,scale(1));
    // Align ticks to the site's clock. Pick the label interval from the actual
    // font and available width, keeping hour marks even when labels need more room.
    const gap=scale(6),labelSpace=g.font.width('00:00')+gap;
@@ -5887,7 +5942,7 @@ class ABLSequencePanel extends Control { constructor(page){
    const row=()=>{const s=new HorizontalSizer;s.spacing=6;controls.add(s);return s;};
    const headings=['Filter','Exposure (s)','Frames/round','Total frames','Integration','Number of rounds'];
    const widths=headings.map((title,i)=>this.font.width(i===4?'00:00:00':title)+this.logicalPixelsToPhysical(14));
-   widths[4]=Math.max(widths[4],this.font.width(headings[4])+8);
+   widths[4]=Math.max(widths[4],this.font.width(headings[4])+this.logicalPixelsToPhysical(8));
    const cell=(s,widget,i)=>{widget.setFixedWidth(widths[i]);s.add(widget);return widget;};
    const label=(s,title,i)=>{const l=new Label(this);l.text=title;l.textAlignment=TextAlignment.Center;return cell(s,l,i);};
    // Share one button column so the native style can size both labels
@@ -6665,9 +6720,14 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          const {left,top,width,height,range,x,y}=plot,scale=v=>this.logicalPixelsToPhysical(v);
          ablDrawPlanningBands(g,plot,night.darkIntervals,r.windows,scale);
          if(plot.filters)ablDrawFilterBands(g,plot,this.sequence.plotSchedule,scale);
-         for(let altitude=minAltitudeShown;altitude<=maxAltitudeShown;altitude+=30){g.pen=new Pen(0xff405063);g.drawLine(left,y(altitude),left+width,y(altitude));g.pen=new Pen(0xffaebaca);g.drawText(this.logicalPixelsToPhysical(4),y(altitude)+4,altitude+'°');}
+         for(let altitude=minAltitudeShown;altitude<=maxAltitudeShown;altitude+=30){
+            g.pen=new Pen(0xff405063,scale(1));g.drawLine(left,y(altitude),left+width,y(altitude));
+            g.pen=new Pen(0xffaebaca);g.drawText(scale(4),y(altitude)+scale(4),altitude+'°');
+         }
          ablDrawPlanningTimeAxis(g,night.period,plot,scale,range);
-         g.pen=new Pen(0xff83b58d);for(let px=left;px<left+width;px+=12)g.drawLine(px,y(night.preferences.minAltitude),Math.min(left+width,px+6),y(night.preferences.minAltitude));
+         const limitY=y(night.preferences.minAltitude),dash=scale(6),step=scale(12);
+         g.pen=new Pen(0xff83b58d,scale(1));
+         for(let px=left;px<left+width;px+=step)g.drawLine(px,limitY,Math.min(left+width,px+dash),limitY);
          g.pushState();
          g.clipRect=new Rect(left,top,left+width+1,top+height+1);
          g.clipping=true;g.antialiasing=true;
@@ -6678,7 +6738,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
             g.fillRect(px-scale(3),top,px+scale(3),top+scale(4),new Brush(event.color));
          }
          const drawCurve=(times,values,color)=>{
-            g.pen=new Pen(color,2);
+            g.pen=new Pen(color,scale(2));
             for(let i=1;i<times.length;++i){
                const t0=times[i-1],t1=times[i];
                if(t1<=range.start)continue;
@@ -6720,7 +6780,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          }
          g.popState();
          if(plot.airmass){
-            g.pen=new Pen(0xffeda2e3);
+            g.pen=new Pen(0xffeda2e3,scale(1));
             for(let mass=1;mass<=5;++mass){
                const py=plot.airY(mass),right=left+width;
                g.drawLine(right,py,right+scale(4),py);g.drawText(right+scale(7),py+scale(4),String(mass));
@@ -6760,7 +6820,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
       const group=ablGroup(this.imagingTab,title+' · integration ratios');
       for(const mode of modes){
          const pref=manager.previewPreferences.imaging[mode],row=new HorizontalSizer;row.spacing=6;
-         const label=(text,width)=>{const l=new Label(group);l.text=text;l.setFixedWidth(this.font.width(width)+8);row.add(l);};
+         const label=(text,width)=>{const l=new Label(group);l.text=text;l.setFixedWidth(this.font.width(width)+this.logicalPixelsToPhysical(8));row.add(l);};
          label(Array.from(mode).join('–'),'H–S–O–L');
          label('Start with','Start with');
          const first=new ComboBox(group);
@@ -7111,11 +7171,20 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    };
    this.horizonText.onTextUpdated=()=>{if(this.loadingSite)return;this.horizonSource='Manual profile';this.updateHorizon();};this.horizonEnabled.onCheck=()=>this.updateHorizon();
    this.horizonGraph.onPaint=()=>{let g=new Graphics(this.horizonGraph);try{
-      let w=this.horizonGraph.width,h=this.horizonGraph.height,left=32,top=12,right=w-10,bottom=h-25;const x=a=>left+a/360*(right-left),y=a=>bottom-a/90*(bottom-top);
+      const px=n=>this.horizonGraph.logicalPixelsToPhysical(n);
+      const left=px(32),top=px(12),right=this.horizonGraph.width-px(10),bottom=this.horizonGraph.height-px(25);
+      const x=a=>left+a/360*(right-left),y=a=>bottom-a/90*(bottom-top);
       g.fillRect(this.horizonGraph.boundsRect,new Brush(0xff171d25));g.font=this.font;
-      for(let a of [0,30,60,90]){g.pen=new Pen(0xff405063);g.drawLine(left,y(a),right,y(a));g.pen=new Pen(0xffaebaca);g.drawText(2,y(a)+4,String(a));}
-      for(let [a,label]of [[0,'N'],[90,'E'],[180,'S'],[270,'W'],[360,'N']]){g.pen=new Pen(0xffaebaca);g.drawText(x(a)-4,h-5,label);}
-      if(this.horizonPreview.length){g.pen=new Pen(0xffe6a861,2);for(let a=1;a<=360;++a)g.drawLine(x(a-1),y(Math.max(0,ablHorizonAltitude(this.horizonPreview,a-1))),x(a),y(Math.max(0,ablHorizonAltitude(this.horizonPreview,a))));}
+      for(const a of [0,30,60,90]){
+         g.pen=new Pen(0xff405063,px(1));g.drawLine(left,y(a),right,y(a));
+         g.pen=new Pen(0xffaebaca);g.drawText(px(2),y(a)+px(4),String(a));
+      }
+      for(const [a,label] of [[0,'N'],[90,'E'],[180,'S'],[270,'W'],[360,'N']])
+         g.drawText(x(a)-g.font.width(label)/2,this.horizonGraph.height-px(5),label);
+      if(this.horizonPreview.length){
+         g.antialiasing=true;g.pen=new Pen(0xffe6a861,px(2));
+         for(let a=1;a<=360;++a)g.drawLine(x(a-1),y(Math.max(0,ablHorizonAltitude(this.horizonPreview,a-1))),x(a),y(Math.max(0,ablHorizonAltitude(this.horizonPreview,a))));
+      }
    }finally{g.end();}};
    this.importHorizon=path=>{
       let info=new FileInfo(path);if(!info.isFile||info.size>131072)throw Error('Choose a horizon point file of at most 128 KiB.');
@@ -7180,6 +7249,8 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    let months=new HorizontalSizer;months.add(this.monthsButton);months.addStretch();this.monthsGroup.sizer.add(months);this.generalTab.sizer.add(this.startupGroup);this.generalTab.sizer.add(this.monthsGroup);this.generalTab.sizer.add(this.pdfGroup);this.generalTab.sizer.addStretch();
    this.observingTab.sizer.add(usableSettings);this.observingTab.sizer.add(sites);this.observingTab.sizer.add(siteSettings);this.observingTab.sizer.add(this.plotRangeGroup);this.observingTab.sizer.add(this.horizonGroup);this.observingTab.sizer.add(this.observingHint);this.observingTab.sizer.addStretch();
    this.tabs.currentPageIndex=manager.tabs.currentPageIndex===3?(manager.planningPage.view.currentItem!==0?4:3):manager.tabs.currentPageIndex===2?1:0;
+   ablWatchDisplay(this,()=>this.horizonGraph.update());
+   this.onShow=()=>{this.refreshDisplay();};
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=10;this.sizer.add(this.tabs);this.sizer.add(buttons);this.adjustToContents();
 }}
 
@@ -7208,7 +7279,7 @@ class ABLChartDetailsControl extends Control { constructor(parent,manager){
    for(let name of ['Automatic','Custom','No limit'])this.catalogLimit.addItem(name);
    this.catalogLimit.toolTip='Faintest catalog magnitude: Automatic adjusts to chart coverage; Custom uses the entered value; No limit includes all objects. Objects without magnitudes are always retained. Catalog passbands can differ.';
    this.catalogMagnitude=new NumericEdit(this.catalogPage);this.catalogMagnitude.fixed=true;this.catalogMagnitude.autoEditWidth=false;
-   this.catalogMagnitude.setRange(-5,25);this.catalogMagnitude.setPrecision(1);this.catalogMagnitude.edit.setFixedWidth(55);this.catalogMagnitude.setValue(12);
+   this.catalogMagnitude.setRange(-5,25);this.catalogMagnitude.setPrecision(1);this.catalogMagnitude.edit.setScaledFixedWidth(55);this.catalogMagnitude.setValue(12);
    this.catalogHint=new Label(this.catalogPage);this.catalogHint.wordWrapping=true;this.catalogHint.setFixedWidth(this.logicalPixelsToPhysical(210));
    this.updatingCatalog=false;
    this.updateCatalogEditor=()=>{
@@ -7501,12 +7572,13 @@ class ABLChartLabelEditor {
    }
    hit(r,x,y){
       const tolerance=this.page.logicalPixelsToPhysical(3)/r.scale;
+      const handleTolerance=this.page.logicalPixelsToPhysical(6)/r.scale;
       if(this.selected?.line.custom?.leader){
          const {frame,line}=this.selected,p=this.point(r,frame,x,y);
-         if(Math.hypot(p.x-line.center.x,p.y-line.center.y)<=2*tolerance)return {frame,line,anchor:true};
+         if(Math.hypot(p.x-line.center.x,p.y-line.center.y)<=handleTolerance)return {frame,line,anchor:true};
       }else if(this.selected?.line.leader){
          const {frame,line}=this.selected,p=this.point(r,frame,x,y),end=line.leader;
-         if(Math.hypot(p.x-end.x1,p.y-end.y1)<=2*tolerance)return {frame,line,handle:true};
+         if(Math.hypot(p.x-end.x1,p.y-end.y1)<=handleTolerance)return {frame,line,handle:true};
       }
       for(let frame of this.frames){
          const p=this.point(r,frame,x,y);
@@ -7568,15 +7640,19 @@ class ABLChartLabelEditor {
    paint(g,r){
       // Only the guide box and leader preview follow the pointer. Neither
       // belongs to the chart recording, exported document or raster image.
+      // Label fonts already follow chart zoom. Scale only the editing aids.
+      const px=n=>this.page.logicalPixelsToPhysical(n),pad=px(3);
       if(this.draft){
          const {frame,item}=this.draft,p=ablLabelMapPoint(frame,item);
          if(!p)return;
+         g.antialiasing=true;
          const x=Math.round(r.x)+(frame.x+p.x)*r.scale,y=Math.round(r.y)+(frame.y+p.y)*r.scale;
-         g.pen=new Pen(0xff172332,4);g.strokeEllipse(x-6,y-6,x+6,y+6);
-         g.pen=new Pen(0xffffc457,2);g.strokeEllipse(x-6,y-6,x+6,y+6);
+         const radius=px(6);
+         g.pen=new Pen(0xff172332,px(4));g.strokeEllipse(x-radius,y-radius,x+radius,y+radius);
+         g.pen=new Pen(0xffffc457,px(2));g.strokeEllipse(x-radius,y-radius,x+radius,y+radius);
          if(!this.selected&&this.form.applyButton.enabled){
             const style=ablChartStyle(this.page.settings.style),line=ablCustomLabelLine(frame,this.form.value(item),style);
-            g.pen=new Pen(line.color,1.5);
+            g.pen=new Pen(line.color,1.5*this.page.displayPixelRatio);
             if(line.leader)g.drawLine(x,y,x+(line.leader.x1-p.x)*r.scale,y+(line.leader.y1-p.y)*r.scale);
             g.font=new Font(style.face,Math.max(1,line.font.pixelSize*r.scale),'px');
             g.drawText(x+(line.rect.x0-p.x)*r.scale,y+(line.rect.y1-p.y)*r.scale,line.text);
@@ -7588,9 +7664,9 @@ class ABLChartLabelEditor {
          const {line,frame}=hit,selected=hit===this.selected,d=selected?this.drag?.value:null;
          const box=d&&!hit.handle&&!hit.anchor?d:line.rect,s=r.scale;
          const X=t=>Math.round(r.x)+(frame.x+t)*s,Y=t=>Math.round(r.y)+(frame.y+t)*s;
-         const a=X(box.x0)-3,b=Y(box.y0)-3,c=X(box.x1)+3,e=Y(box.y1)+3;
+         const a=X(box.x0)-pad,b=Y(box.y0)-pad,c=X(box.x1)+pad,e=Y(box.y1)+pad;
          const color=selected?0xffffc457:0xff55dbff;
-         g.pen=new Pen(0xff152131,3);g.strokeRect(a,b,c,e);g.pen=new Pen(color,1);g.strokeRect(a,b,c,e);
+         g.pen=new Pen(0xff152131,px(3));g.strokeRect(a,b,c,e);g.pen=new Pen(color,px(1));g.strokeRect(a,b,c,e);
          if(!selected)continue;
          if(d&&hit.anchor)g.drawLine(X(d.x),Y(d.y),(a+c)/2,(b+e)/2);
          else if(d){
@@ -7599,12 +7675,12 @@ class ABLChartLabelEditor {
             if(!hit.handle){
                g.fillRect(a,b,c,e,new Brush(0xe4182232));
                g.font=line.custom?new Font(ablChartStyle(this.page.settings.style).face,Math.max(1,line.font.pixelSize*s),'px'):line.editUnit.group.style.font((line.fontScale??1)*s);
-               g.drawText(a+3,e-3,line.text);
+               g.drawText(a+pad,e-pad,line.text);
             }
          }
          if(line.leader||line.custom?.leader){
             const end=line.custom?(d&&hit.anchor?d:line.center):d&&hit.handle?ChartLabels.LeaderEnd({rect:box,leaderAnchor:d}):{x:line.leader.x1,y:line.leader.y1};
-            const x=X(end.x),y=Y(end.y),radius=this.page.logicalPixelsToPhysical(4);
+            const x=X(end.x),y=Y(end.y),radius=px(4);
             g.fillEllipse(x-radius,y-radius,x+radius,y+radius,new Brush(color));
          }
       }
@@ -7825,7 +7901,7 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
       this.updateNavigationControls();
    }
    if(!sky){controls.addStretch();controls.add(this.retryButton);}
-   this.chart=new Control(this);this.chart.setMinSize(620,360);this.chart.mouseTracking=sky;
+   this.chart=new Control(this);this.chart.setScaledMinSize(620,360);this.chart.mouseTracking=sky;
    // Zoom changes only the viewport transform. Finder paints cached vectors
    // at display resolution; DSS magnifies its bitmap. Neither queries a catalog.
    // Store a normalized center so resizing keeps the viewed region centered.
@@ -7861,7 +7937,9 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
    this.chart.toolTip=sky?'':'Wheel up to zoom in at the pointer; wheel down to zoom out. Drag with the left mouse button to pan. Double-click to fit the whole image. This changes only the preview, not sky coverage or the saved image.';
    this.chart.onMouseWheel=(x,y,delta)=>this.zoomAt(x,y,delta);
    this.pickAt=(x,y)=>{
-      let r=this.previewRect();return r&&this.hitIndex?this.hitIndex.hit((x-r.x)/r.scale,(y-r.y)/r.scale,r.scale,this.logicalPixelsToPhysical(9)):null;
+      const r=this.previewRect();
+      return r&&this.hitIndex?this.hitIndex.hit((x-r.x)/r.scale,(y-r.y)/r.scale,r.scale,
+         this.logicalPixelsToPhysical(9),this.logicalPixelsToPhysical(2)):null;
    };
    this.chart.onMousePress=(x,y,button)=>{
       if(button!==MouseButton.Left||!this.bitmap||this.disposed||this.rendering)return false;
@@ -7915,10 +7993,24 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
             if(this.vectorChart)this.vectorTiles.paint(g,Math.round(x),Math.round(y),r.scale,x0,y0,x1,y1,this.chart.resourcePixelRatio/this.chart.displayPixelRatio);
             else g.drawScaledBitmapRect(new Rect(x0,y0,x1,y1),this.bitmap,new Rect((x0-x)/r.scale,(y0-y)/r.scale,(x1-x)/r.scale,(y1-y)/r.scale));
          }
+         const px=n=>this.chart.logicalPixelsToPhysical(n);
          if(this.labelEditor?.active)this.labelEditor.paint(g,r);
-         else if(sky)for(let hit of [this.pickedHit,this.hoverHit])if(hit){let px=x+hit.x*r.scale,py=y+hit.y*r.scale;
-            if(px>=0&&py>=0&&px<this.chart.width&&py<this.chart.height){let radius=this.logicalPixelsToPhysical(hit===this.pickedHit?12:9);g.antialiasing=true;g.pen=new Pen(0xff10141a,4);g.strokeEllipse(px-radius,py-radius,px+radius,py+radius);g.pen=new Pen(hit===this.pickedHit?0xffffca60:0xff72ddff,2);g.strokeEllipse(px-radius,py-radius,px+radius,py+radius);}}
-         if(!sky){let cx=x+w/2,cy=y+h/2;g.pen=new Pen(0xff65ff99,1);g.drawLine(cx-18,cy,cx-6,cy);g.drawLine(cx+6,cy,cx+18,cy);g.drawLine(cx,cy-18,cx,cy-6);g.drawLine(cx,cy+6,cx,cy+18);}
+         else if(sky){
+            for(const hit of [this.pickedHit,this.hoverHit]){
+               if(!hit)continue;
+               const cx=x+hit.x*r.scale,cy=y+hit.y*r.scale;
+               if(cx<0||cy<0||cx>=this.chart.width||cy>=this.chart.height)continue;
+               const selected=hit===this.pickedHit,radius=px(selected?12:9);
+               g.antialiasing=true;
+               g.pen=new Pen(0xff10141a,px(4));g.strokeEllipse(cx-radius,cy-radius,cx+radius,cy+radius);
+               g.pen=new Pen(selected?0xffffca60:0xff72ddff,px(2));g.strokeEllipse(cx-radius,cy-radius,cx+radius,cy+radius);
+            }
+         }else{
+            const cx=x+w/2,cy=y+h/2,arm=px(18),gap=px(6);
+            g.pen=new Pen(0xff65ff99,px(1));
+            g.drawLine(cx-arm,cy,cx-gap,cy);g.drawLine(cx+gap,cy,cx+arm,cy);
+            g.drawLine(cx,cy-arm,cx,cy-gap);g.drawLine(cx,cy+gap,cx,cy+arm);
+         }
       }
    }finally{g.end();}};
    this.updateInspection=()=>{
@@ -7950,7 +8042,7 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
    this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(controls);this.sizer.add(this.info);this.sizer.add(this.chart,100);
    if(sky){
       this.hoverInfo=new Label(this);this.hoverInfo.wordWrapping=true;this.hoverInfo.setFixedHeight(this.logicalPixelsToPhysical(34));
-      this.pickInfo=new Label(this);this.pickInfo.wordWrapping=true;this.pickInfo.setMinWidth(100);this.pickInfo.setFixedHeight(this.logicalPixelsToPhysical(38));
+      this.pickInfo=new Label(this);this.pickInfo.wordWrapping=true;this.pickInfo.setScaledMinWidth(100);this.pickInfo.setFixedHeight(this.logicalPixelsToPhysical(38));
       this.pickAction=ablButton(this,'Add object…',()=>manager.safe(()=>{let pick=this.resolvePick();if(!pick)return;if(pick.id)manager.editObject(pick.id);else manager.addObject(pick.hit.designation,ablChartPickObject(pick.hit));this.updateInspection();}),
          'Edit the matching collection entry, even if hidden by filters, or review a new object with local chart facts. Only Apply changes the collection. Look up in the editor can enrich its information.');
       this.showPickButton=ablButton(this,'Show in table',()=>manager.safe(()=>{let pick=this.resolvePick();if(pick&&pick.id)manager.openExistingObject(pick.id,false);}),
@@ -7967,7 +8059,7 @@ class ABLChartPage extends Control { constructor(parent,manager,sky){
 // including any new destination, without modifying the live collection.
 class ABLListTransferDialog extends Dialog { constructor(parent,mode,ids){
    super(parent);this.windowTitle=mode==='move'?'Move selected to list':'Add selected to list';this.transferResult=null;this.autoDefaultButton=false;
-   this.setMinWidth(560);this.ids=ids.slice();this.sourceId='';
+   this.setScaledMinWidth(560);this.ids=ids.slice();this.sourceId='';
    let lists=parent.doc.observingLists,sorted=Object.keys(lists).sort((a,b)=>lists[a].name.localeCompare(lists[b].name));
    const sourceIds=id=>ids.filter(wanted=>lists[id].objects.some(o=>ABL.meta(o).objectId===wanted));
    this.info=new Label(this);this.info.wordWrapping=true;this.info.setFixedWidth(this.logicalPixelsToPhysical(530));
@@ -7975,7 +8067,7 @@ class ABLListTransferDialog extends Dialog { constructor(parent,mode,ids){
    for(let id of sorted){let count=sourceIds(id).length;if(count){this.sourceIds.push(id);this.source.addItem(lists[id].name+' ('+count+')');}}
    this.source.currentItem=Math.max(0,this.sourceIds.indexOf(parent.listId));if(!this.source.currentItem&&this.sourceIds.length===2)this.source.currentItem=1;
    this.destination=new ComboBox(this);this.destinationIds=[];
-   this.nameEdit=new Edit(this);this.nameEdit.setMinWidth(300);this.nameEdit.enabled=false;
+   this.nameEdit=new Edit(this);this.nameEdit.setScaledMinWidth(300);this.nameEdit.enabled=false;
    this.destination.onItemSelected=()=>{this.nameEdit.enabled=this.destinationIds[this.destination.currentItem]==='new';};
    this.updateSource=()=>{
       this.sourceId=mode==='move'?(this.sourceIds[this.source.currentItem]||''):'';
@@ -8011,7 +8103,7 @@ class ABLListImportDialog extends Dialog { constructor(parent,source,path){
    this.sourceSelect.enabled=this.sourceChoices.length>1;this.sourceSelect.toolTip='Only objects belonging to this source list are imported. Other lists in the file remain excluded.';
    this.destination=new ComboBox(this);this.destinationIds=[''];this.destination.addItem('Create new list…');
    for(let id of Object.keys(parent.doc.observingLists).sort((a,b)=>parent.doc.observingLists[a].name.localeCompare(parent.doc.observingLists[b].name))){this.destinationIds.push(id);this.destination.addItem(parent.doc.observingLists[id].name);}
-   this.nameEdit=new Edit(this);this.nameEdit.setMinWidth(320);this.nameEdit.toolTip='Defaults to the selected source list name. Enter a different name here or choose an existing destination list.';
+   this.nameEdit=new Edit(this);this.nameEdit.setScaledMinWidth(320);this.nameEdit.toolTip='Defaults to the selected source list name. Enter a different name here or choose an existing destination list.';
    this.hint=new Label(this);this.hint.wordWrapping=true;this.hint.setFixedWidth(this.logicalPixelsToPhysical(560));
    this.hint.text='Objects are matched against the whole collection. Duplicates share one entry; current values take priority, missing information is filled, and distinct notes, filters and aliases are combined.';
    this.sourceChoice=()=>this.sourceChoices[this.sourceIndexes[this.sourceSelect.currentItem]];
@@ -8739,7 +8831,14 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.tree.toolTip='Double-click to edit a collection object or add a catalog match.';
    this.map=new ABLReviewView(this);this.map.setMinSize(px(390),px(225));
    this.map.viewportCanvasColor=0xff171d25;
-   this.map.customMode_Button.icon=this.scaledResource(':/toolbar/image-mode-readout.png');
+   // Keep ImageView's native actions, shortcuts and checked states.
+   for(const [button,resource] of [
+      [this.map.zoomIn_Button,':/icons/zoom-in.png'],[this.map.zoomOut_Button,':/icons/zoom-out.png'],
+      [this.map.zoom11_Button,':/icons/zoom-1-1.png'],[this.map.zoomFit_Button,':/toolbar/view-zoom-fit.png'],
+      [this.map.zoomInMode_Button,':/toolbar/image-mode-zoom-in.png'],
+      [this.map.zoomOutMode_Button,':/toolbar/image-mode-zoom-out.png'],
+      [this.map.customMode_Button,':/toolbar/image-mode-readout.png']
+   ])ablBindTool(button,resource);
    this.selectHint='Click a marker or label to select it. Shift-click to toggle individual selections. Drag to pan.';
    this.map.customMode_Button.toolTip=this.selectHint;
    this.map.customMode_Button.show();this.map.mode=ImageView.CustomMode;
@@ -8857,6 +8956,8 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.chartButton=ablButton(this,'Show footprint',()=>manager.safe(()=>this.showFootprint()),
       'Open the Finder chart with the image boundary and selected positions. With no selection, number the visible collection objects.');
    this.message=label('');this.message.wordWrapping=true;this.message.useRichText=true;
+   // The rich-text size hint can round two lines down by a pixel.
+   this.message.setMinHeight(2*this.message.font.height);
    const top=new HorizontalSizer;top.spacing=8;top.add(label('Open image'));top.add(this.image,100);top.add(this.refreshButton);top.addSpacing(8);
    top.add(label('Sources'));top.add(this.sources);top.addSpacing(8);top.add(label('Show'));top.add(this.showRows);
    // Share narrow windows equally. Once the seven columns fit, give all
@@ -9301,9 +9402,9 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.monthFilter.addItem('Unassigned month');this.monthFilter.values.push(0);
    this.monthFilter.addItem('Previous / current / next');this.monthFilter.values.push('near-current');
    this.statusFilter=new ComboBox(this.filterGroup);for(let s of ['All imaging states','Not yet imaged','Imaged'])this.statusFilter.addItem(s);
-   this.constellationFilter=new ComboBox(this.filterGroup);this.constellationFilter.values=[null];this.constellationFilter.addItem('All constellations');this.constellationFilter.setMinWidth(190);
+   this.constellationFilter=new ComboBox(this.filterGroup);this.constellationFilter.values=[null];this.constellationFilter.addItem('All constellations');this.constellationFilter.setScaledMinWidth(190);
    this.constellationFilter.toolTip='Constellations present in the selected list and planning month, including separate Serpens Caput and Cauda regions. Previous / current / next includes all three months. An unavailable selection resets to All constellations.';
-   this.typeFilter=new ComboBox(this.filterGroup);this.typeFilter.values=[null];this.typeFilter.addItem('All object types');this.typeFilter.setMinWidth(190);
+   this.typeFilter=new ComboBox(this.filterGroup);this.typeFilter.values=[null];this.typeFilter.addItem('All object types');this.typeFilter.setScaledMinWidth(190);
    this.typeFilter.toolTip='Object types available after the selected list, Find, Month, Constellation, Target band, Imaging status and Selected only filters. The current Object type choice does not hide alternative types. An unavailable selection resets to All object types.';
    this.bandFilter=new ComboBox(this.filterGroup);this.bandFilter.values=[null,'broadband','narrowband','unclassified'];
    for(let label of ['All target bands','Broadband','Narrowband','Unclassified'])this.bandFilter.addItem(label);
@@ -9965,8 +10066,18 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
          }
       }finally{this.updatingMinimumSize=false;}
    };
-   this.onResize=()=>this.updateMinimumSize();
+   ablWatchDisplay(this,()=>{
+      // Only screen-space caches depend on the display. Keep the chart
+      // recording, sky coordinates, measurement and zoom intact.
+      this.finderPage.vectorTiles.clear();
+      this.finderPage.chart.update();this.dssPage.chart.update();
+      this.imagePage.labelHits=[];
+      this.imagePage.map.scrollbox.viewport.update();
+      this.planningPage.graph.update();
+   });
+   this.onResize=()=>{this.refreshDisplay();this.updateMinimumSize();};
    this.tabs.onPageSelected=()=>{
+      this.refreshDisplay();
       this.updateMinimumSize();
       this.planningPage.clockTimer.stop();
       for(let page of [this.finderPage,this.dssPage,this.planningPage])page.redrawTimer.stop();
