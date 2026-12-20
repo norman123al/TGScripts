@@ -1,14 +1,14 @@
 \documentclass{PIScriptDoc}
 \script{AstroBucketList}
 \keywords{astronomy, imaging, bucket list, Stellarium, observing lists, constellation, SIMBAD, finder chart, DSS}
-\brief{Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.61.2.}
+\brief{Maintain astronomical imaging lists by constellation and month, with persistent imaging status, local-catalog sky charts, observing-site profiles, custom horizons and observing-plan export. User guide for version 0.62.1.}
 
 \description{
-Astro Bucket List maintains Stellarium observing lists inside PixInsight 1.9.6 build 1723 or later using the V8 JavaScript runtime. It displays objects in a flat table with their IAU constellation, uses configurable planning months, and records which objects you have imaged. You create your own lists or open and import Stellarium collections.
+Astro Bucket List maintains Stellarium observing lists inside PixInsight 1.9.6 build 1725 or later using the V8 JavaScript runtime. It displays objects in a flat table with their IAU constellation, uses configurable planning months, and records which objects you have imaged. You create your own lists or open and import Stellarium collections.
 }
 
 \section{Start and use the script}{
-Choose Script > TG Scripts > Astro Bucket List. The script requires PixInsight 1.9.6 build 1723 or later with the V8 runtime and its standard PJSR astrometry, SkyChartGenerator and AnnotateImage components. The documentation button in the lower-right corner opens this guide.
+Choose Script > TG Scripts > Astro Bucket List. The script requires PixInsight 1.9.6 build 1725 or later with the V8 runtime and its standard PJSR astrometry, SkyChartGenerator and AnnotateImage components. The documentation button in the lower-right corner opens this guide.
 
 In PixInsight's contained window mode, click the + in the title bar to maximize the dialog. Click the same control again to restore the previous size.
 
@@ -428,11 +428,23 @@ Site profiles, active selection and embedded horizon points are stored together 
 Open an image in PixInsight. Choose \e{Image review} and select its main view in \e{Open image}. Existing ICRS and FK5 J2000 solutions are used immediately. Choose \e{Refresh} after changing the image geometry, solution or metadata.
 
 \subsection{Preview a linear or stretched image}{
-The preview fits the entire frame and preserves its orientation and aspect ratio. A wide window gives the preview the space beyond the object columns. You can inspect the frame before or after solving it.
+The preview initially fits the entire frame and preserves its orientation and aspect ratio. A wide window gives the preview the space beyond the object columns. You can inspect the frame before or after solving it.
 
 Leave \e{Preview} on \e{Automatic} to use the main view's screen transfer function (STF) when set. With a neutral STF, the script applies a linked automatic stretch to dark previews whose average channel median is below 0.1. A dark processed image can also meet this threshold. Choose \e{Original pixels} to view the image without a display stretch or \e{Auto stretch} to calculate a new stretch independently of the view STF. Choose \e{Positions only} to see the markers on an empty field.
 
-The script renders a reduced copy in memory. Preview settings leave source samples and the view STF unchanged. A linear image can be plate-solved directly. The solver always uses the original image, independently of the preview setting. Choose \e{Refresh} to read changes to the image or its display settings.
+The script renders a copy in memory with a maximum of 2400 pixels along the longer side. Zoom magnifies this preview. For large images, 1:1 refers to preview pixels. Preview settings leave source samples and the view STF unchanged. A linear image can be plate-solved directly. The solver always uses the original image, independently of the preview setting. Choose \e{Refresh} to read changes to the image or its display settings.
+}
+
+\subsection{Inspect a target}{
+Use the mouse wheel to zoom at the pointer. Drag to pan in selection mode, or hold the space bar and drag while using another tool. The toolbar also offers zoom tools and \e{Zoom to Fit}. If a zoom tool is active, choose the selection button beside it to select objects again. The readout below the image shows original pixel coordinates and, for solved images, right ascension and declination in J2000 coordinates.
+
+Click a marker or label to select the corresponding row. Shift-click to add or remove a target. Click empty sky to clear the selection. With one row selected, choose \e{Zoom to object} to frame the target. The script uses the projected apparent size when available and shows the surrounding field when the size is unknown.
+
+The markers distinguish imaged targets in green, targets awaiting imaging in blue and catalog suggestions in violet. Selected markers turn gold. Use \e{Labels} to show or hide object names. Selected objects and collection entries have priority when labels compete for space.
+
+Choose \e{Apparent sizes} to project the measured dimensions onto the image using its plate solution. A single diameter gives a circle. An ellipse follows the saved position angle when available. A dashed ellipse indicates an unknown orientation. \e{Nebula contours} uses the bundled PixInsight outlines or the local Stellarium outline file selected in Finder chart configuration. The configured brightness level applies to bundled outlines.
+
+Image review starts with the Finder chart settings for apparent sizes and contours. The switches on this tab affect the current review session only. Changing an overlay leaves the image, collection and Finder chart unchanged.
 }
 
 \subsection{Plate solve an image}{
@@ -452,7 +464,7 @@ The default search checks the whole collection, including objects without a list
 
 Each row represents an object whose center projects inside the image. Multiple list memberships appear once. Objects without usable coordinates cannot be placed. A large nebula can extend into the field while its center lies outside it. A match does not establish that the object is visible in the exposure. Inspect the image before changing imaging records.
 
-Use \e{Show} to review collection objects, imaged or unimaged targets, or catalog suggestions. X increases to the right and Y down from the top left, in original image pixels. Click a ring in the preview to select its row. A gold ring marks each selected position. Use Ctrl or Shift in the table to select multiple rows.
+Use \e{Show} to review collection objects, imaged or unimaged targets, or catalog suggestions. The markers follow the visible rows. X increases to the right and Y down from the top left, in original image pixels. Use Ctrl or Shift in the table to select multiple rows.
 }
 \subsection{Record an observation}{
 Double-click a catalog suggestion or choose \e{Add object} to review its details, choose a destination list and confirm the addition. The usual duplicate checks apply. Adding an object leaves its imaging status for you to set. Double-click an existing object to edit it, or use \e{Show in table} to locate it in the collection.
@@ -633,7 +645,7 @@ On Windows, file protection runs the operating system utility mountvol.exe from 
 
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 
-Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. The script contacts SIMBAD when you select a SIMBAD source or when automatic lookup finds no local match or cannot access the name indexes. When filling only missing position angles, automatic lookup also sends the identifier if no plausible local match supplies an angle. With Local catalogs only selected, all object lookups stay offline. Objects awaiting manual review stay local. SIMBAD lookups send a fixed query and an in-memory VOTable of requested identifiers and temporary row numbers over HTTPS to /simbad/sim-tap/sync at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. A retry sends the same data to another mirror. The script does not write the request or response to a temporary file. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.61.2.
+Observing-window planning, horizon import, CSV/PDF plan export, local catalog lookup, Finder rendering and navigation, chart presets, vector zoom, SVG/PDF export and bundled outline or Milky Way searches make no network connections. The planner keeps observing-site coordinates local. The script contacts SIMBAD when you select a SIMBAD source or when automatic lookup finds no local match or cannot access the name indexes. When filling only missing position angles, automatic lookup also sends the identifier if no plausible local match supplies an angle. With Local catalogs only selected, all object lookups stay offline. Objects awaiting manual review stay local. SIMBAD lookups send a fixed query and an in-memory VOTable of requested identifiers and temporary row numbers over HTTPS to /simbad/sim-tap/sync at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. A retry sends the same data to another mirror. The script does not write the request or response to a temporary file. DSS previews use an HTTPS connection to archive.stsci.edu and send the target coordinates and requested field dimensions. These requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.62.1.
 
 Downloads require TLS with certificate-chain and hostname verification. Failed transfers, non-200 HTTP responses, unexpected content types and empty responses are rejected. SIMBAD JSON responses are limited to 2 MiB per request. The script checks the table columns, units, row structure, returned names and row numbers before applying any result. It rejects incomplete replies. Multiple results for one name, invalid coordinates or inconsistent dimensions leave that object unchanged. DSS GIF responses are limited to 128 MiB, checked for complete framing and bounded dimensions, then decoded with PixInsight before being accepted into the session cache. A SHA-256 digest held in memory checks the temporary DSS file after writing and before its subsequent cache reuse; missing or altered files are downloaded again. Rejected preview files are removed when possible, otherwise their paths are reported and retained for cleanup on closing.
 

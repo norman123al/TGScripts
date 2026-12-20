@@ -1,8 +1,8 @@
-Astro Bucket List 0.61.2
+Astro Bucket List 0.62.1
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
-PixInsight 1.9.6 build 1723 or later with V8 and its standard PJSR astrometry,
+PixInsight 1.9.6 build 1725 or later with V8 and its standard PJSR astrometry,
 SkyChartGenerator and AnnotateImage components. Use the documentation button for the full guide.
 In PixInsight's contained window mode, use the + in the title bar to
 maximize and restore the dialog.
@@ -583,14 +583,23 @@ Open an image in PixInsight. In Image review, choose its main view.
 Refresh reads the current solution and metadata. The default search
 checks the whole collection and the local Messier and NGC/IC catalogs.
 Sources also offers collection only or all installed deep-sky catalogs.
-The preview shows the image with rings at the matching object centers.
-Click a ring to select its row. Inspect the image to confirm visibility.
-On wide screens the preview takes the space beyond the table columns.
+Use the wheel to zoom and drag to pan. Zoom to Fit restores the whole
+preview. The cursor readout shows original image pixels and, on a solved
+image, J2000 coordinates. Click a ring or label to select its row and use
+Zoom to object to frame the target. Shift-click to extend the selection.
+Green marks imaged objects, blue marks targets awaiting imaging, violet
+marks catalog suggestions and gold marks the selection.
+
+Toggle Labels, Apparent sizes and Nebula contours independently. Circles
+and ellipses show the measured extent. A dashed ellipse means the position
+angle is unknown. Contours use the Finder chart outline source and brightness
+level. Inspect the image before recording a match as imaged.
 
 Automatic uses the view's screen transfer function (STF) when set and
 otherwise stretches dark previews. Choose Auto stretch to force a fresh
 stretch, Original pixels to omit it, or Positions only to hide the image.
-Only the reduced preview changes. Plate solving works on the original
+The preview uses at most 2400 pixels on the longer side. Zoom magnifies
+this preview. Plate solving works on the original
 pixels, including linear data. No permanent stretch is needed.
 
 If the image has no solution, check the approximate J2000 center and scale
@@ -847,7 +856,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.61.2.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/0.62.1.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

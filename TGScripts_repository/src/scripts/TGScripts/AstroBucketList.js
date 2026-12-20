@@ -2,11 +2,11 @@
 #include "lib/TGFileProtection.js"
 #ifndef ABL_LIBRARY
 #feature-id AstroBucketList : TG Scripts > Astro Bucket List
-#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, plan observing windows with local ephemerides, saved sites and custom horizons, export CSV/PDF plans, and retain imaging status.
-CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
+#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, inspect solved images with interactive overlays, plan observing windows with local ephemerides, saved sites and custom horizons, export CSV/PDF plans, and retain imaging status.
+CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 0.61.2 — PixInsight 1.9.6 build 1723+, PJSR V8.
+/* Astro Bucket List 0.62.1 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1723 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 0.61.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 0.62.1. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 0.61.2 — portable data model and astronomy functions.
+/* Astro Bucket List 0.62.1 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '0.61.2', EXT = '_astroBucketList';
+   const VERSION = '0.62.1', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2099,7 +2099,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 0.61.2 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 0.62.1 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2107,7 +2107,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "0.61.2"
+#define VERSION "0.62.1"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2115,6 +2115,7 @@ var ABL = (function () {
 #include <pjsr/astrometry/ImageSolverEngine.js>
 #include <pjsr/utility/ScriptErrors.js>
 #include <pjsr/controls/SimpleColorDialog.js>
+#include <pjsr/controls/ImageView.js>
 #include <pjsr/astrometry/Entity.js>
 // These src/scripts engines are internal components covered by this script's
 // signature. Revalidate compatibility after PixInsight updates and re-sign
@@ -3026,7 +3027,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='0.61.2';
+const ABL_VERSION='0.62.1';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -8011,9 +8012,10 @@ class ABLPlateSolvePanel extends Control { constructor(parent,manager){
 
 // Average small blocks in strips so a large master never needs a second
 // full-resolution RGB buffer. Keep fractional edge blocks in the preview.
+function ablReviewReduction(image){return Math.max(1,Math.ceil(Math.max(image.width,image.height)/2400));}
 function ablReviewImage(image){
    const w=image.width,h=image.height,n=image.numberOfNominalChannels;
-   const k=Math.max(1,Math.ceil(Math.max(w,h)/2400)),width=Math.ceil(w/k),height=Math.ceil(h/k);
+   const k=ablReviewReduction(image),width=Math.ceil(w/k),height=Math.ceil(h/k);
    const preview=new Image(width,height,n,image.colorSpace);
    try{
       const stripHeight=k*Math.max(1,Math.floor(1048576/(k*w)));
@@ -8069,6 +8071,119 @@ function ablReviewBitmap(view,mode){
    }finally{image.free();}
 }
 
+// Keep geometry in original image pixels. ImageView zooms the reduced bitmap,
+// so the preview reduction must be applied exactly once in both directions.
+function ablReviewGeometry(map){
+   const origin=map.imageToViewport(0,0),zoom=map.imageToViewport(1,0).x-origin.x;
+   return {x:origin.x,y:origin.y,zoom,scale:zoom*map.imageScale};
+}
+// Fit again when the viewport changes size, but leave a zoomed inspection
+// alone. Let the scroll bars settle before asking ImageView for a new fit.
+class ABLReviewView extends ImageView {
+   constructor(parent){
+      super(parent);
+      this.fitLevel=null;
+      this.fitTimer=new Timer(.05,false,this);
+      this.fitTimer.onTimeout=()=>{
+         if(this.isValid&&this.fitLevel!==null&&Math.abs(ablReviewGeometry(this).zoom-this.fitLevel)<1e-6)this.zoomToFit();
+      };
+      this.onResize=this.onShow=()=>{this.fitTimer.stop();if(this.isValid)this.fitTimer.start();};
+   }
+   zoomToFit(){
+      super.zoomToFit();
+      this.fitLevel=this.isValid?ablReviewGeometry(this).zoom:null;
+   }
+}
+function ablReviewBounds(points){
+   let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity;
+   for(const p of points){
+      x0=Math.min(x0,p.x);y0=Math.min(y0,p.y);x1=Math.max(x1,p.x);y1=Math.max(y1,p.y);
+   }
+   return {x0,y0,x1,y1};
+}
+function ablReviewExtent(field,match){
+   if(match.area===undefined){
+      const area=ablTargetExtent(field.metadata,match.record);
+      if(area){area.bounds=ablReviewBounds(area.points);area.points.push(area.points[0]);}
+      match.area=area;
+   }
+   return match.area;
+}
+function ablReviewContours(field,path,level){
+   const m=field.metadata,lines=[];
+   const data=path?ABL.parseOutlines(File.readTextFile(path)):ablBundledContours(m,level);
+   for(const outline of data)
+      for(const points of GridLayerBase.convertLines(m,outline.points)){
+         if(points.length<2)continue;
+         const bounds=ablReviewBounds(points);
+         if(bounds.x1>=0&&bounds.y1>=0&&bounds.x0<=field.width&&bounds.y0<=field.height)
+            lines.push({points,bounds});
+      }
+   return lines;
+}
+
+// Draw in the viewport only. The bitmap, its display stretch and the source
+// image are independent of selection, zoom, labels and projected geometry.
+function ablPaintReview(page,g){
+   const map=page.map,f=page.field,px=n=>page.logicalPixelsToPhysical(n);
+   page.labelHits=[];
+   if(!f||!map.isValid)return;
+   const {x,y,scale}=ablReviewGeometry(map),vp=map.scrollbox.viewport;
+   if(!(scale>0))return;
+   const left=Math.max(x,0),top=Math.max(y,0),right=Math.min(x+scale*f.width,vp.width),bottom=Math.min(y+scale*f.height,vp.height);
+   if(left>=right||top>=bottom)return;
+   const inView=b=>x+b.x1*scale>=left&&x+b.x0*scale<=right&&y+b.y1*scale>=top&&y+b.y0*scale<=bottom;
+   const colors=[0xff75dcaa,0xff75c6ff,0xffc7b5ff],gold=0xffffc457;
+   const markers=[];
+   g.pushState();
+   try{
+      g.resetTransformation();g.clipRect=new Rect(left,top,right,bottom);g.clipping=true;
+      g.antialiasing=true;
+      // Draw cached paths with screen-width pens, even at high magnification.
+      g.translateTransformation(x,y);g.scaleTransformation(scale,scale);
+      if(page.contours.checked&&page.contours.enabled){
+         g.pen=new Pen(0xc15ee5d5,px(1.3)/scale);
+         for(const line of page.contourLines)if(inView(line.bounds))g.drawPolyline(line.points);
+      }
+      for(const node of page.nodes){
+         const match=node.match,selected=node.selected;
+         const color=colors[match.existing?match.record.imaged?0:1:2];
+         if(page.sizes.checked&&match.area&&inView(match.area.bounds)){
+            g.pen=new Pen(selected?gold:color,px(selected?2:1)/scale,match.area.unknownAngle?PenStyle.Dash:PenStyle.Solid);
+            g.drawPolyline(match.area.points);
+         }
+         const a=x+match.p.x*scale,b=y+match.p.y*scale;
+         if(a>=left&&a<=right&&b>=top&&b<=bottom)
+            markers.push({node,a,b,color,selected,r:px(selected?9:5),priority:selected?0:match.existing?1:2});
+      }
+      g.resetTransformation();g.font=page.font;
+      markers.sort((a,b)=>a.priority-b.priority);
+      for(let i=markers.length-1;i>=0;--i){
+         const {a,b,color,selected,r}=markers[i];
+         g.pen=new Pen(0xd010141b,px(4));g.strokeEllipse(a-r,b-r,a+r,b+r);
+         g.pen=new Pen(selected?gold:color,px(2));g.strokeEllipse(a-r,b-r,a+r,b+r);
+      }
+      if(!page.labels.checked)return;
+      // Give selected and collection targets first choice of space. Try all
+      // four corners before dropping a crowded label. The marker stays active.
+      const pad=px(4),height=g.font.height+2*pad,hits=page.labelHits;
+      for(const {node,a,b,r,color,selected} of markers.slice(0,400)){
+         if(hits.length>=100)break;
+         let text=node.match.record.designation;
+         if(text.length>40)text=text.slice(0,39)+'…';
+         const width=g.font.width(text)+2*pad,offset=r+pad;
+         for(const [u,v] of [[a+offset,b-offset-height],[a+offset,b+offset],[a-offset-width,b-offset-height],[a-offset-width,b+offset]]){
+            if(u<left||v<top||u+width>right||v+height>bottom)continue;
+            if(hits.some(h=>h.x0<u+width+pad&&h.x1>u-pad&&h.y0<v+height+pad&&h.y1>v-pad))continue;
+            if(markers.some(m=>m.a+m.r>u&&m.a-m.r<u+width&&m.b+m.r>v&&m.b-m.r<v+height))continue;
+            g.fillRect(u,v,u+width,v+height,new Brush(0xd4111820));
+            g.pen=new Pen(selected?gold:color);g.drawText(u+pad,v+pad+g.font.ascent,text);
+            hits.push({node,x0:u,y0:v,x1:u+width,y1:v+height});break;
+         }
+      }
+   }finally{g.popState();}
+}
+
 class ABLImageReviewPage extends Control { constructor(parent,manager){
    super(parent);
    const px=n=>this.logicalPixelsToPhysical(n);
@@ -8091,21 +8206,74 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       this.tree.setHeaderText(i,title);this.tree.setColumnWidth(i,px([105,120,88,84,60,60,88][i]));
    }
    this.tree.toolTip='Double-click to edit a collection object or add a catalog match.';
-   this.map=new Control(this);this.map.setMinWidth(px(285));
-   this.map.toolTip='Click an object marker to select its row.';
+   this.map=new ABLReviewView(this);this.map.setMinSize(px(390),px(225));
+   this.map.viewportCanvasColor=0xff171d25;
+   this.map.customMode_Button.icon=this.scaledResource(':/toolbar/image-mode-readout.png');
+   this.map.customMode_Button.toolTip='Click a marker or label to select it. Shift-click to toggle individual selections. Drag to pan.';
+   this.map.customMode_Button.show();this.map.mode=ImageView.CustomMode;
+   this.zoomButton=ablButton(this.map,'Zoom to object',()=>manager.safe(()=>this.zoomSelection()),
+      'Frame the selected object using its apparent size. Use Fit to return to the whole image.');
+   this.map.appendTopControl(this.zoomButton);
+   const toggle=(title,checked,tip)=>{
+      const box=new CheckBox(this);box.text=title;box.checked=checked;box.toolTip=tip;
+      box.onCheck=()=>this.updateOverlays();return box;
+   };
+   this.labels=toggle('Labels',true,'Show clickable names. Selected objects have priority in crowded fields.');
+   this.sizes=toggle('Apparent sizes',manager.previewPreferences.sky.showApparentSize,
+      'Show angular dimensions at the measured position angle. A dashed ellipse means the orientation is unknown.');
+   this.contours=toggle('Nebula contours',manager.finderPage.details.contours,
+      'Use the outline source and brightness level from Finder chart configuration.');
+   this.labelHits=[];this.contourLines=[];this.contourField=null;this.contourIssue='';
+   this.updateOverlays=()=>{
+      const f=this.field;
+      this.labels.enabled=this.sizes.enabled=!!f;
+      this.contours.enabled=!!f&&ablContoursAvailable(manager.contourState);
+      if(f&&this.sizes.checked)for(const n of this.nodes)ablReviewExtent(f,n.match);
+      const key=JSON.stringify([manager.contourPath,manager.outlineLevel]);
+      if(this.contourField!==f||this.contourKey!==key){
+         this.contourLines=[];this.contourIssue='';this.contourField=null;
+      }
+      if(this.contours.enabled&&this.contours.checked&&!this.contourField){
+         this.contourField=f;this.contourKey=key;
+         try{this.contourLines=ablReviewContours(f,manager.contourPath,manager.outlineLevel);}
+         catch(e){
+            this.contourIssue='Contours unavailable';
+            console.warningln('Image review contours: '+String(e.message||e));
+         }
+      }
+      this.labelHits=[];this.updateActions();
+   };
+   this.zoomSelection=()=>{
+      const selected=this.selection();
+      if(!this.field||selected.length!==1||!this.map.isValid)return;
+      const match=selected[0],area=ablReviewExtent(this.field,match),p=match.p,k=this.map.imageScale;
+      // The projection can rotate an elongated target. Fit its actual bounds
+      // with a small margin. Give unresolved targets enough surrounding sky.
+      const radius=(center,min,max)=>Math.max(px(24)/k,1.12*Math.max(center-min,max-center));
+      const fallback=Math.min(this.field.width,this.field.height)/8;
+      const dx=area?radius(p.x,area.bounds.x0,area.bounds.x1):fallback;
+      const dy=area?radius(p.y,area.bounds.y0,area.bounds.y1):fallback;
+      this.map.fitLevel=null;
+      this.map.zoomToRect((p.x-dx)*k,(p.y-dy)*k,(p.x+dx)*k,(p.y+dy)*k);
+   };
    this.previewMode=combo(['Automatic','Auto stretch','Original pixels','Positions only']);
    this.previewMode.toolTip='Automatic uses the view STF if set, or stretches a dark preview. Display changes leave the image and plate solving untouched.';
    this.preview=null;
    this.clearPreview=()=>{
+      this.map.fitTimer.stop();this.map.metadata=null;this.map.reset();this.map.setStatusMessage('');
+      this.drag=null;
+      this.labelHits=[];this.contourLines=[];this.contourField=null;this.contourIssue='';
       if(this.preview?.bitmap)this.preview.bitmap.clear();
       this.preview=null;
    };
-   this.loadPreview=()=>{
-      this.clearPreview();
+   this.loadPreview=(keepView=false)=>{
       const window=this.windows[this.image.currentItem];
       this.previewMode.enabled=!!window&&!window.isNull;
+      if(!this.previewMode.enabled||!keepView||window.mainView.id!==this.preview?.id)this.clearPreview();
       if(this.previewMode.enabled){
          const view=window.mainView;
+         const replace=!!this.preview&&this.map.isValid;
+         if(this.preview?.bitmap)this.preview.bitmap.clear();
          this.preview={id:view.id,width:view.image.width,height:view.image.height,caption:'Positions only'};
          if(this.previewMode.currentItem!==3)try{
             Object.assign(this.preview,ablReviewBitmap(view,this.previewMode.currentItem));
@@ -8114,10 +8282,24 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
             this.preview.caption='Preview unavailable';
             console.warningln('Image review preview: '+String(e.message||e));
          }
+         const k=ablReviewReduction(view.image);
+         let bitmap=this.preview.bitmap;
+         if(!bitmap){
+            bitmap=new Bitmap(Math.ceil(view.image.width/k),Math.ceil(view.image.height/k));
+            bitmap.fill(0xff0c131d);
+         }
+         try{
+            if(replace)this.map.regenerate(bitmap);
+            else{
+               this.map.setImage(bitmap,null,1/k);
+               this.map.zoomToFit();
+            }
+         }finally{if(!this.preview.bitmap)bitmap.clear();}
+         this.map.setStatusMessage(this.preview.caption);
       }
-      this.map.update();
+      this.map.forceRedraw();
    };
-   this.previewMode.onItemSelected=()=>this.loadPreview();
+   this.previewMode.onItemSelected=()=>this.loadPreview(true);
    this.objectButton=ablButton(this,'Add object…',()=>manager.safe(()=>this.openObject()));
    this.tableButton=ablButton(this,'Show in table',()=>manager.safe(()=>{
       let row=this.selection()[0];if(row?.existing)manager.openExistingObject(row.record.id,false);
@@ -8125,7 +8307,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.dateButton=ablButton(this,'Apply image date…',()=>manager.safe(()=>this.applyDate()));
    this.chartButton=ablButton(this,'Show footprint',()=>manager.safe(()=>this.showFootprint()),
       'Open the Finder chart with the image boundary and selected positions. With no selection, number the visible collection objects.');
-   this.message=label('');this.message.wordWrapping=true;
+   this.message=label('');this.message.wordWrapping=true;this.message.useRichText=true;
    const top=new HorizontalSizer;top.spacing=8;top.add(label('Open image'));top.add(this.image,100);top.add(this.refreshButton);top.addSpacing(8);
    top.add(label('Sources'));top.add(this.sources);top.addSpacing(8);top.add(label('Show'));top.add(this.showRows);
    // Share narrow windows equally. Once the seven columns fit, give all
@@ -8133,8 +8315,10 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    const content=new HorizontalSizer;content.spacing=8;content.add(this.tree,50);content.add(this.map,50);
    const buttons=new HorizontalSizer;buttons.spacing=8;buttons.add(this.objectButton);buttons.add(this.tableButton);buttons.add(this.dateButton);
    buttons.addStretch();buttons.add(label('Preview'));buttons.add(this.previewMode);buttons.add(this.chartButton);
+   const status=new HorizontalSizer;status.spacing=10;status.add(this.summary,100);
+   status.add(this.labels);status.add(this.sizes);status.add(this.contours);
    this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;
-   this.sizer.add(top);this.sizer.add(this.summary);this.sizer.add(this.solvePanel);this.sizer.add(content,100);this.sizer.add(buttons);this.sizer.add(this.message);
+   this.sizer.add(top);this.sizer.add(status);this.sizer.add(this.solvePanel);this.sizer.add(content,100);this.sizer.add(buttons);this.sizer.add(this.message);
 
    this.selection=()=>this.tree.selectedNodes.map(n=>n.match);
    this.updateActions=()=>{
@@ -8145,11 +8329,14 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       this.dateButton.enabled=!!date&&rows.every(r=>r.existing)&&rows.some(r=>!r.record.imaged||r.record.imagedOn!==date);
       this.dateButton.toolTip=!date?'This image has no valid observation start date.':'Mark selected collection objects as imaged on '+date+' (UTC), after confirmation.';
       this.chartButton.enabled=!!this.field?.outline;
+      this.zoomButton.enabled=!!one&&!!this.field&&this.map.isValid;
       this.message.text=this.solvePanel.target?'After a successful solve, matches appear here automatically.':
          !this.field?'Choose an open image to review its field.':
-         'Positions show where object centers fall. Check the image before marking targets as imaged.'+
-         (rows.length?'  ·  '+rows.length+' selected':'')+(!this.field.outline?'  ·  Incomplete boundary. Footprint unavailable.':'');
-      this.map.update();
+         '<font color="#38b687">●</font> Imaged　<font color="#3899db">●</font> Not imaged　<font color="#9880d0">●</font> Catalog only'+
+         (rows.length?'　<font color="#eea520">●</font> '+rows.length+' selected':'')+
+         '<br/>Click marker or label to select　·　Shift-click for multiple selection　·　Wheel to zoom　·　Drag to pan'+
+         (this.contours.checked&&this.contourIssue?'　·　'+this.contourIssue:'')+(!this.field.outline?'　·　Footprint unavailable.':'');
+      this.map.forceRedraw();
    };
    this.populate=(selectId='')=>{
       let mode=this.showRows.currentItem;
@@ -8175,7 +8362,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
             (f.failed.length?'  ·  Unavailable: '+f.failed.join(', '):'');
          this.summary.toolTip=f.catalogs.length?'Local catalogs: '+f.catalogs.join(', '):'Collection only';
       }
-      this.updateActions();
+      this.updateOverlays();
    };
    this.syncCollection=(selectId='')=>{
       if(this.solvePanel.target){this.solvePanel.validate();return;}
@@ -8187,6 +8374,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.scan=(refreshPreview=true)=>{
       if(this.building)return;
       this.field=this.document=null;this.rows=[];this.summary.toolTip='';
+      this.map.metadata=null;this.labelHits=[];
       this.solvePanel.visible=false;this.solvePanel.target=null;this.solvePanel.solveButton.enabled=false;
       const window=this.windows[this.image.currentItem];
       if(refreshPreview||!window||window.isNull||window.mainView.id!==this.preview?.id)this.loadPreview();
@@ -8199,10 +8387,14 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
                this.solvePanel.prepare(window);
             }else{
                this.field=ablImageField(window,this.sources.currentItem,metadata);
+               // Apply the original solution to preview coordinates without
+               // rescaling the shared metadata used by catalog projections.
+               const scale=this.map.imageScale;
+               this.map.metadata={Convert_I_RD:p=>metadata.Convert_I_RD(new Point(p.x/scale,p.y/scale),true)};
                this.syncCollection();return;
             }
          }
-      }catch(e){this.field=null;this.rows=[];this.solvePanel.target=null;this.summary.text=String(e.message||e);}
+      }catch(e){this.map.metadata=null;this.field=null;this.rows=[];this.solvePanel.target=null;this.summary.text=String(e.message||e);}
       this.populate();
    };
    this.activate=(force=false)=>{
@@ -8270,69 +8462,47 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.tree.onNodeSelectionUpdated=()=>this.updateActions();
    this.tree.onNodeActivated=()=>manager.safe(()=>this.openObject());
 
-   // Fit the full frame. Paint and hit-test in the same source coordinates
-   // regardless of the window size and preview reduction.
-   const colors=[0xff75dcaa,0xff75c6ff,0xffb6acdd];
-   const geometry=()=>{
-      const f=this.field||this.preview,w=this.map.width,h=this.map.height;
-      let scale=Math.min((w-px(24))/f.width,(h-px(72))/f.height);
-      return {x:(w-f.width*scale)/2,y:(h-f.height*scale)/2,scale};
-   };
-   this.map.onPaint=()=>{
-      const g=new Graphics(this.map);
-      try{
-         g.fillRect(this.map.boundsRect,new Brush(0xff171d25));g.font=this.font;g.pen=new Pen(0xffcbd3dc);
-         if(!this.preview&&!this.field)return;
-         g.drawText(px(12),px(21),this.preview?.caption||'Positions only');
-         const {x,y,scale}=geometry();if(scale<=0)return;
-         if(this.preview?.bitmap){
-            const b=this.preview.bitmap;
-            g.drawScaledBitmapRect(new Rect(x,y,this.map.width-x,this.map.height-y),b,new Rect(0,0,b.width,b.height));
-         }else g.fillRect(x,y,this.map.width-x,this.map.height-y,new Brush(0xff0c131d));
-         g.pen=new Pen(0xff53657a);g.strokeRect(x,y,this.map.width-x,this.map.height-y);
-         if(!this.field)return;
-         g.antialiasing=true;
-         let focus=null;
-         for(let n of this.nodes){
-            const r=n.match,c=colors[r.existing?r.record.imaged?0:1:2];
-            const a=x+r.p.x*scale,b=y+r.p.y*scale,d=px(n.selected?9:6);
-            g.pen=new Pen(0xc010141b,px(4));g.strokeEllipse(a-d,b-d,a+d,b+d);
-            g.pen=new Pen(n.selected?0xffffc457:c,px(2));g.strokeEllipse(a-d,b-d,a+d,b+d);
-            if(this.nodes.length===1||n.selected&&n===this.tree.currentNode)
-               focus={a,b,text:r.record.designation};
-         }
-         if(focus){
-            const pad=px(5),height=g.font.height+2*pad;
-            let text=focus.text;
-            if(text.length>40)text=text.slice(0,39)+'…';
-            const width=g.font.width(text)+2*pad;
-            const left=Math.max(pad,focus.a+px(14)+width<this.map.width-pad?focus.a+px(14):focus.a-px(14)-width);
-            const top=focus.b-height/2;
-            g.fillRect(left,top,left+width,top+height,new Brush(0xde111820));
-            g.pen=new Pen(0xfff0f3f6);g.drawText(left+pad,top+pad+g.font.ascent,text);
-         }
-         const names=['Imaged','Not imaged','Catalog only'];
-         let left=px(10);
-         for(let i=0;i<names.length;++i){
-            g.pen=new Pen(colors[i]);g.drawText(left,this.map.height-px(13),names[i]);left+=g.font.width(names[i])+px(14);
-         }
-      }finally{g.end();}
-   };
-   this.map.onMousePress=(a,b,button)=>{
-      if(!this.field||button!==MouseButton.Left)return;
-      const {x,y,scale}=geometry();let best=null,distance=px(12);
-      for(let n of this.nodes){
-         let p=n.match.p,d=Math.hypot(a-x-p.x*scale,b-y-p.y*scale);
-         if(d<distance){distance=d;best=n;}
+   this.map.onCustomPaint=g=>ablPaintReview(this,g);
+   this.selectAt=(point,extend=false)=>{
+      if(!this.field)return;
+      const view=this.map.imageToViewport(point.x,point.y),{scale}=ablReviewGeometry(this.map);
+      let best=null,distance=px(12);
+      for(const node of this.nodes){
+         const p=node.match.p,d=Math.hypot(p.x-point.x/this.map.imageScale,p.y-point.y/this.map.imageScale)*scale;
+         if(d<distance){distance=d;best=node;}
       }
+      if(!best)best=this.labelHits.find(h=>view.x>=h.x0&&view.x<=h.x1&&view.y>=h.y0&&view.y<=h.y1)?.node;
+      const selected=new Set(extend?this.tree.selectedNodes:[]);
+      if(best){if(selected.has(best))selected.delete(best);else selected.add(best);}
       this.building=true;
       try{
          if(best)this.tree.currentNode=best;
-         for(let n of this.nodes)n.selected=n===best;
+         for(const n of this.nodes)n.selected=selected.has(n);
       }finally{this.building=false;}
       this.updateActions();
    };
-   this.updateActions();
+   // Keep clicks distinct from drags in selection mode. Native zoom tools,
+   // wheel, middle-button and Space panning remain owned by ImageView.
+   this.drag=null;
+   this.map.onCustomMousePress=(p,modifiers)=>{
+      const sb=this.map.scrollbox;
+      this.drag={start:this.map.imageToViewport(p.x,p.y),h:sb.horizontalScrollPosition,v:sb.verticalScrollPosition,
+         extend:!!(modifiers&KeyModifier.Shift),moved:false};
+   };
+   this.map.onCustomMouseMove=(p,buttons)=>{
+      if(!this.drag||!(buttons&MouseButton.Left))return;
+      const a=this.map.imageToViewport(p.x,p.y),d=this.drag,dx=a.x-d.start.x,dy=a.y-d.start.y;
+      if(!d.moved&&Math.hypot(dx,dy)<px(4))return;
+      d.moved=true;
+      this.map.scrollbox.horizontalScrollPosition=Math.round(d.h-dx);
+      this.map.scrollbox.verticalScrollPosition=Math.round(d.v-dy);
+   };
+   this.map.onCustomMouseRelease=p=>{
+      const d=this.drag;this.drag=null;
+      if(d&&!d.moved)this.selectAt(p,d.extend);
+   };
+   this.map.onModeChanged=()=>{this.drag=null;};
+   this.updateOverlays();
 }}
 
 class ABLDialog extends Dialog { constructor(doc,path='',options={}){
@@ -8698,9 +8868,14 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       catch(e){let failures=[];for(let entry of attempted.reverse())try{entry.write(entry.before);}catch(restore){failures.push(String(restore));}
          throw Error('Could not save Configuration: '+e+(failures.length?' Some previous preferences could not be restored: '+failures.join('; '):' Previous preferences were restored.')+' The current chart and collection are unchanged.');}
       if(sitesChanged){this.observingSites=ABL.copy(sites);if(this.persistPreferences)this.observingSitesText=sitesText;}
+      const reviewSizesChanged=p.settings.showApparentSize!==sky.showApparentSize;
+      const reviewContoursChanged=p.details.contours!==details.contours||pathChanged||level!==this.outlineLevel||state.status!==this.contourState.status;
       this.planningPreferences=ABL.copy(planning);this.previewPreferences=next;this.chartPresets=ABL.copy(presets);this.rememberCollection=value.rememberCollection;
       this.contourPath=value.contourPath;this.contourState=state;this.outlineLevel=level;this.chartStyle=next.sky.style;
       p.settings=sky;p.details=details;q.settings=dss;
+      if(reviewSizesChanged)this.imagePage.sizes.checked=sky.showApparentSize;
+      if(reviewContoursChanged)this.imagePage.contours.checked=details.contours;
+      if(reviewSizesChanged||reviewContoursChanged)this.imagePage.updateOverlays();
       if(value.activeChartPreset!==undefined)p.activeChartPreset=value.activeChartPreset;
       if(finderChanged)p.optionsChanged();if(dssChanged)q.optionsChanged();
       if(JSON.stringify(ABL.config(this.doc).constellationMonths)!==JSON.stringify(value.constellationMonths)){
