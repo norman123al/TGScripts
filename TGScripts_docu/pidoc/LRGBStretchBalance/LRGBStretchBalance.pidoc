@@ -1,0 +1,110 @@
+\documentclass{PIScriptDoc}
+\script{LRGBStretchBalance}
+\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference}
+\brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
+
+\description{
+LRGB Stretch Balance 0.2.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+
+LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
+
+\s{Only Apply to RGB changes an input.} It writes the reviewed full-resolution image to the selected RGB window. The L image stays linear.
+}
+
+\section{Prepare the images}{
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.2.2 was tested with PixInsight 1.9.6 build 1725.
+
+For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
+
+Finish the linear processing, including background removal, color calibration such as SPCC on RGB, denoising and deconvolution. Use a single-channel L image and a three-channel RGB image in 32-bit or 64-bit floating point without alpha channels. Both must be at least 128 by 128 pixels. A screen transfer function (STF) is fine. The script reads the actual samples.
+
+If the field contains extended dust, consider marking a representative patch of sky with a PixInsight preview on either image before starting. Avoid stars, dark dust lanes, clipping and registration borders.
+}
+
+\usage{
+1. Run LRGBStretchBalance.js with Script > Execute Script File. When installed, use Script > TG Scripts > LRGB Stretch Balance.
+
+2. Check Luminance and RGB target. The script selects a view automatically if there is only one of its kind. Leave Sky reference and Settings on Automatic for a first trial.
+
+3. Click the Build preview gears at the bottom right. Select Sky reference in the list below the image. The yellow rectangle marks the area used for both stretches and all background measurements. The outline appears only in this view. If the area contains stars, dust or nebulosity, choose an existing preview from the Sky reference list on the left and rebuild.
+
+4. The selector below the image shows the current frame, including during playback. Select Protected LRGB to view the final result or choose any of the five comparison images. Play alternates Protected LRGB with the last comparison you selected at the current zoom and position. The initial comparison is Stretched RGB. Interval (s) sets the display time for each frame, from 0.10 to 10 seconds. The default is 0.75 seconds. You can change the interval during playback. Stop holds the current frame. Step pauses playback and switches to the other frame.
+
+Inspect bright stars, faint color and nebular cores at 1:1. Select Protection difference to locate small corrections, then use Step to find the same areas on Protected LRGB. Select LRGB before protection to judge the visible effect of the saturation limits. Stretched L shows the detail being introduced.
+
+5. Open Measurements to check the sky, lightness difference and saturation. To refine the automatic solution, choose Manual. The last suggested values remain in the controls. Any processing change discards the old result. Choose Build preview again after editing.
+
+6. Select Protected LRGB to pause playback and return to the final result. The green check mark beside the gears applies the protected image to RGB and closes the dialog. The red X discards the working image. During processing, the red X becomes a Stop square that requests cancellation at the next processing checkpoint. Hover over each symbol for a description.
+}
+
+\section{Choosing the background}{
+Automatic sky selection tests a 10 by 10 grid of interior squares. It rejects clipped or flat candidates, then ranks median brightness, brightness spread and the brightest samples separately in L, R, G and B. It favors medians near the 18th percentile of the candidate medians, with little variation and few bright outliers. L carries the same weight as R, G and B together. Both MAS stretches use the same winning square. Measurements shows its coordinates and dimensions.
+
+A field filled with nebulosity or dark dust can defeat this estimate. To choose the sky yourself, draw a PixInsight preview on either registered input before opening the script. Pick a region at least 16 by 16 pixels with a positive median in each channel.
+
+An entry such as \s{RGB / Background} means the preview named Background on the image named RGB. The script uses its rectangle to sample both original images at the same coordinates. Edits made only inside the PixInsight preview have no effect. You can choose this rectangle and still leave the stretch settings on Automatic.
+
+Automatic MAS trials measure sky only inside the selected rectangle. If sampling the field at a regular interval would leave fewer than 16 samples in either direction, the script samples the sky region more densely. A 16 by 16 preview contributes all 256 pixels in each channel. The final stretches use the full rectangle at the original resolution.
+
+\s{Background} sets the maximum sky median from 0.010 to 0.500. The default is 0.100. The script checks the median of stretched L and the highest of the three channel medians in both stretched RGB and final protected LRGB. The Sky value below the result shows the final protected LRGB measurement. Stars inside the reference and areas elsewhere in the image may be brighter.
+
+A MAS target is a request to the stretch algorithm. Actual levels can differ after contrast recovery and combination. Automatic mode can reduce the targets and repeat from the original linear data for up to four full-resolution passes. The correction takes account of the RGB working space. If any measured level still exceeds the limit, Apply stays disabled. In Manual mode, reduce the targets or reconsider the sky region.
+}
+
+\section{Stretch settings}{
+Automatic mode tries four RGB stretches and nine L stretches on paired samples from the field. For large inputs, sampling uses a regular stride without averaging the noise away. The search compares CIE lightness against L across different brightness ranges. It penalizes a darker L more strongly, and considers the reference level, background noise, clipping and highlight contrast. The search is a starting point for visual review. It cannot determine the artistic intent for a specific object.
+
+Each full-resolution pass runs MAS on fresh copies of the original images. To fine-tune the result, build an automatic preview first, then switch Settings to Manual. The L and RGB columns retain the values from the last pass. Change one value at a time and rebuild to see its effect.
+
+\s{Target background} sets the nominal MAS background. Keep both values at or below the Background limit. A slightly lower L target can be appropriate because LRGBCombination replaces CIE lightness, which differs from an encoded gray sample.
+
+\s{Aggressiveness} moves the shadow clipping point toward the sky peak as it increases. Reduce it to preserve faint material or to limit noise. \s{Range compression} controls highlight compression. Raise it when bright compact objects lose their structure.
+
+\s{Contrast recovery} controls the strength of the MAS multiscale correction. Zero disables it. \s{Scale separation} is the boundary in pixels between small and large structures. Inspect fine stars and broad halos after changing it.
+
+\s{Enhance RGB saturation} is off in Automatic mode. In Manual mode, Amount and Boost control MAS enhancement and the lightness mask limits its effect on darker pixels. Large enhancements can lose color detail before combination. Inspect the stretched RGB for clipping first.
+}
+
+\section{Interpreting the color checks}{
+\s{LRGB before protection} shows the direct output of LRGBCombination. \s{Protected LRGB} shows the same combination after the script limits saturation. This is the image that Apply writes to RGB. Both views use exactly the same stretches and combination settings.
+
+\s{Protection difference} shows where the saturation limits changed the combined image. Black means unchanged. Brighter gray indicates larger corrections, up to white. If the two images are identical, the view is black and the caption reports that no pixels changed. Zoom to 1:1 to see individual pixels. Use Play to alternate this view with the protected result at the same position.
+
+For each pixel, the script takes the largest absolute change among the red, green and blue samples at full resolution before converting them for display. This reveals color changes even when luminance stays constant. An automatic inverse hyperbolic sine stretch lifts weak changes and sets white near the 99.5th percentile of nonzero differences. The stretch adjusts to each preview. Use the largest channel change reported below the image to compare peak corrections between runs. The difference and its stretch affect only the preview.
+
+The script measures HSV saturation as the difference between the largest and smallest channel values divided by the largest channel value. Black has zero saturation. The default absolute ceiling is 0.90. Max. saturation increase defaults to 0.03 above the stretched RGB value at the same pixel. The smaller of the two limits applies. For example, a pixel with saturation 0.42 in stretched RGB can reach 0.45 in the protected result. A pixel with saturation 0.89 can reach 0.90.
+
+The script checks every pixel after LRGBCombination. Pixels at or below their saturation limit retain their exact RGB values. For pixels above the limit, the script mixes the color toward a neutral value with the same CIE luminance, using the RGB working space.
+
+Set \s{Max. saturation increase} to 0.00 to prevent saturation from rising above the stretched RGB value, or to 1.00 to use only the absolute ceiling. Set both \s{Saturation} and \s{Max. saturation increase} to 1.00 to disable the correction. The two LRGB views will then be identical and \s{Protection difference} will be black.
+}
+
+\section{Reading the measurements}{
+The Measurements tab reports values for the last full-resolution pass.
+
+\s{Check the sky.} Compare the stretched L median and the highest channel medians in stretched RGB and protected LRGB with the Background limit. All three must be at or below the limit before you can apply the result.
+
+\s{Compare the two saturation counts.} The first count shows how many pixels exceeded the absolute saturation ceiling before protection. The second shows how many pixels the script corrected under either limit. This count can be much larger because protection also limits the increase relative to stretched RGB. Small changes can be difficult to spot when blinking the two color views.
+
+\s{Check the size of the changes.} The largest absolute RGB channel change measures the strongest correction to a single channel anywhere in the image, on a scale from zero to one. Select Protection difference to locate the strongest corrections, then compare the two color views at 1:1 to judge their effect.
+
+\s{Inspect bright stars.} The near-white count includes pixels with any channel at or above 0.99999 before protection. These can be ordinary bright stars. Inspect them for lost detail.
+
+The lightness errors are mean absolute differences between stretched L and normalized RGB CIE lightness before combination. The second value is restricted to pixels whose RGB lightness exceeds 0.2. A low average can still hide a local mismatch. Inspect unusual stellar halos and strongly colored structures. A numerical saturation ceiling cannot recover clipped data or guarantee a particular visual impression.
+}
+
+\section{If Apply to RGB is disabled}{
+Select \s{Protected LRGB} in the list below the image. This pauses blinking and shows the only view that can be applied. If you have changed a setting, build a new preview. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. If an input has changed, select the current images and build a fresh preview.
+}
+
+\section{Undo, masks and storage}{
+Previewing and comparing use hidden PixInsight windows and display bitmaps. Input masks and display stretches do not affect the calculations. Applying writes the protected pixel data over the whole RGB image in one undoable processing step. The script temporarily disables masking during this write and restores the previous mask state. It resets the RGB display STF to identity to avoid a second visual stretch. Undo restores the original linear pixels. Reapply a display STF if needed after Undo.
+
+The script makes no network connections, launches no external programs and writes no image files, logs, settings, temporary files or recovery files of its own. PixInsight manages its usual process history and swap storage in the locations configured in the application. Saving the result to disk is a separate user action. Large frames need memory for working images and several full-resolution preview bitmaps. Close unused images if memory is limited.
+}
+
+\section{Acknowledgment}{
+This product is based on software from the PixInsight project, developed by Pleiades Astrophoto and its contributors (https://pixinsight.com/).
+}
+
+\make

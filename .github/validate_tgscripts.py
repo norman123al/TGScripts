@@ -24,7 +24,7 @@ OWNED_HELP = set("""
     AberrationInspectorTG AberrationSpotterTG AstroBucketList BBStarReduction
     ColorMaskTG CSTG DarkStructureEnhanceTG DeconvolutionPreviewTG
     EmissionLineIntegrationTG LinearMasterBlend LocalSupportMask
-    LRGBDeconvolutionMatch ROILinearFit StarSpikeProtectionMask
+    LRGBDeconvolutionMatch LRGBStretchBalance ROILinearFit StarSpikeProtectionMask
     SubframeQualityReview TGCornerMosaic TGDustContrast TGFieldMosaic
     TGHueRangeMask TGPSFComparison TGScriptSkeleton
 """.split())
