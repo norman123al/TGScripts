@@ -1,10 +1,10 @@
 \documentclass{PIScriptDoc}
 \script{LRGBStretchBalance}
-\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference}
+\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, New Instance, process icon}
 \brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
 
 \description{
-LRGB Stretch Balance 0.2.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+LRGB Stretch Balance 0.3.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
 
 LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
 
@@ -12,7 +12,7 @@ LRGBCombination receives the stretched L as its only source channel and uses the
 }
 
 \section{Prepare the images}{
-Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.2.2 was tested with PixInsight 1.9.6 build 1725.
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.3.2 was tested with PixInsight 1.9.6 build 1725.
 
 For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
 
@@ -24,6 +24,8 @@ If the field contains extended dust, consider marking a representative patch of 
 \usage{
 1. Run LRGBStretchBalance.js with Script > Execute Script File. When installed, use Script > TG Scripts > LRGB Stretch Balance.
 
+In PixInsight's contained window mode, click \s{+} in the title bar to maximize the dialog within the workspace. Click the same control again to restore the previous window size.
+
 2. Check Luminance and RGB target. The script selects a view automatically if there is only one of its kind. Leave Sky reference and Settings on Automatic for a first trial.
 
 3. Click the Build preview gears at the bottom right. Select Sky reference in the list below the image. The yellow rectangle marks the area used for both stretches and all background measurements. The outline appears only in this view. If the area contains stars, dust or nebulosity, choose an existing preview from the Sky reference list on the left and rebuild.
@@ -34,7 +36,17 @@ Inspect bright stars, faint color and nebular cores at 1:1. Select Protection di
 
 5. Open Measurements to check the sky, lightness difference and saturation. To refine the automatic solution, choose Manual. The last suggested values remain in the controls. Any processing change discards the old result. Choose Build preview again after editing.
 
-6. Select Protected LRGB to pause playback and return to the final result. The green check mark beside the gears applies the protected image to RGB and closes the dialog. The red X discards the working image. During processing, the red X becomes a Stop square that requests cancellation at the next processing checkpoint. Hover over each symbol for a description.
+6. Click the green check mark beside the gears from any view, even during playback. It stops playback, writes the full-resolution \s{Protected LRGB} to RGB and closes the dialog. The comparison images, difference map and sky outline are for inspection only. The red X discards the working image. During processing, the red X becomes a Stop square that requests cancellation at the next processing checkpoint. Hover over each symbol for a description.
+}
+
+\section{Saving a process icon}{
+Drag the blue \s{New Instance} triangle at the bottom left of the dialog onto an empty area of the PixInsight desktop. You can save the current settings before or after building a preview. Dragging stops blinking and leaves both images unchanged.
+
+The icon stores the input view identifiers and dimensions, sky reference, MAS settings, protection limits, blink interval and comparison choice. It contains no image or preview pixels. To keep the icon across sessions, save the process icons or the PixInsight project.
+
+Open the icon globally to restore the dialog. Check the inputs and select \s{Build preview}. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to \s{Manual}, then drag the triangle.
+
+The script selects open images with matching identifiers, dimensions and color type. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, \s{Saved sky rectangle} retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.
 }
 
 \section{Choosing the background}{
@@ -94,7 +106,7 @@ The lightness errors are mean absolute differences between stretched L and norma
 }
 
 \section{If Apply to RGB is disabled}{
-Select \s{Protected LRGB} in the list below the image. This pauses blinking and shows the only view that can be applied. If you have changed a setting, build a new preview. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. If an input has changed, select the current images and build a fresh preview.
+Build a preview after changing the input images, sky region, background limit, stretch settings or saturation limits. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. Selecting a display image below the preview, stepping between views and changing the blink interval all keep the current result available.
 }
 
 \section{Undo, masks and storage}{

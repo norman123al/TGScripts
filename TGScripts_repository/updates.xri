@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1725:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="eb346fb607b0a8ef58a62fd3cbf77a931fcc1da4" type="script" releaseDate="20261221155532">
+      <package fileName="TGScripts_repository.tar.gz" sha1="b1a10a6b04fb4ed2dd6248f8afb4c5614417a0f9" type="script" releaseDate="20261221230347">
          <title>
-            TGScripts - LRGB Stretch Balance 0.2.2 and Astro Bucket List 1.0.6
+            TGScripts - Stellar Color Match 0.6.5 and LRGB Stretch Balance 0.3.2
          </title>
          <remove>
             src/scripts/TGScripts
@@ -26,6 +26,7 @@
             doc/scripts/LRGBStretchBalance
             doc/scripts/ROILinearFit
             doc/scripts/StarSpikeProtectionMask
+            doc/scripts/StellarColorMatch
             doc/scripts/SubframeQualityReview
             doc/scripts/TGScriptSkeleton
             doc/scripts/EmissionLineIntegrationTG
@@ -37,10 +38,10 @@
          </remove>
          <description>
             <p>
-               LRGB Stretch Balance 0.2.2 combines registered linear luminance and RGB images with MultiscaleAdaptiveStretch and LRGBCombination. Choose a sky reference or let the script select one, adjust the stretches and inspect saturation corrections in a difference view. Apply the result to RGB in one Undo step.
+               Stellar Color Match 0.6.5 recombines a stretched starless RGB image and its stars with Screen. It adjusts star saturation based on how the stars appear in the composite. Optionally optimize the starless image with a luminance mask, correct green and magenta in the stars, and blink between the original and adjusted previews.
             </p>
             <p>
-               Astro Bucket List 1.0.6 improves Find. Complete catalog numbers match exact identifiers and aliases, so NGC 246 no longer matches NGC 2467. You can still search by catalog prefix, filter code or text in comments.
+               LRGB Stretch Balance 0.3.2 lets you save settings as a process icon and maximize the window. Apply to RGB now stays available while you switch previews or blink and always applies the protected LRGB result.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -49,4 +50,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-21T15:57:36.217Z" encoding="Base64">1YmAGvrshDc+hcGQSD9Al9k8Y/NL5lK4aA5uDWrTaXhmONsYSKYxwamlZeTLvrfQFOb+lMsKZZR+GAAskacxAw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-21T23:05:21.550Z" encoding="Base64">jLN1PYVwV39rtj8tpd6eA0nqJVAx1Vc5Jans3jbN8zwOVFpkMkfEKJJXv489/kUqfEbmg1fOKDOO1/gef/7NAQ==</Signature>

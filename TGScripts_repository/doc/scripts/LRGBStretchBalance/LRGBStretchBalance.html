@@ -3,7 +3,7 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | LRGBStretchBalance</title>
-   <meta name="keywords" content="LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference" />
+   <meta name="keywords" content="LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, New Instance, process icon" />
    <meta name="author" content="" />
    <meta name="description" content="Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result." />
    <meta name="robots" content="INDEX,FOLLOW" />
@@ -28,7 +28,7 @@
 <p>Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference</p>
+<p><strong>Keywords:</strong> LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, New Instance, process icon</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -38,13 +38,14 @@
 <li class="pidoc_tocItem"><a href="#__Description__">1&emsp;Description</a></li>
 <li class="pidoc_tocItem"><a href="#__Usage__">2&emsp;Usage</a></li>
 <li class="pidoc_tocItem"><a href="#__Prepare_the_images__">3&emsp;Prepare the images</a></li>
-<li class="pidoc_tocItem"><a href="#__Choosing_the_background__">4&emsp;Choosing the background</a></li>
-<li class="pidoc_tocItem"><a href="#__Stretch_settings__">5&emsp;Stretch settings</a></li>
-<li class="pidoc_tocItem"><a href="#__Interpreting_the_color_checks__">6&emsp;Interpreting the color checks</a></li>
-<li class="pidoc_tocItem"><a href="#__Reading_the_measurements__">7&emsp;Reading the measurements</a></li>
-<li class="pidoc_tocItem"><a href="#__If_Apply_to_RGB_is_disabled__">8&emsp;If Apply to RGB is disabled</a></li>
-<li class="pidoc_tocItem"><a href="#__Undo_masks_and_storage__">9&emsp;Undo, masks and storage</a></li>
-<li class="pidoc_tocItem"><a href="#__Acknowledgment__">10&emsp;Acknowledgment</a></li>
+<li class="pidoc_tocItem"><a href="#__Saving_a_process_icon__">4&emsp;Saving a process icon</a></li>
+<li class="pidoc_tocItem"><a href="#__Choosing_the_background__">5&emsp;Choosing the background</a></li>
+<li class="pidoc_tocItem"><a href="#__Stretch_settings__">6&emsp;Stretch settings</a></li>
+<li class="pidoc_tocItem"><a href="#__Interpreting_the_color_checks__">7&emsp;Interpreting the color checks</a></li>
+<li class="pidoc_tocItem"><a href="#__Reading_the_measurements__">8&emsp;Reading the measurements</a></li>
+<li class="pidoc_tocItem"><a href="#__If_Apply_to_RGB_is_disabled__">9&emsp;If Apply to RGB is disabled</a></li>
+<li class="pidoc_tocItem"><a href="#__Undo_masks_and_storage__">10&emsp;Undo, masks and storage</a></li>
+<li class="pidoc_tocItem"><a href="#__Acknowledgment__">11&emsp;Acknowledgment</a></li>
 </ul>
 </div>
 
@@ -54,7 +55,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>LRGB Stretch Balance 0.2.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
+<p>LRGB Stretch Balance 0.3.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
 <p>LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.</p>
 <p><strong>Only Apply to RGB changes an input.</strong> It writes the reviewed full-resolution image to the selected RGB window. The L image stays linear.</p>
    </div>
@@ -65,12 +66,13 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Usage', this );">[hide]</p>
    <div id="Usage">
 <p>1. Run LRGBStretchBalance.js with Script &gt; Execute Script File. When installed, use Script &gt; TG Scripts &gt; LRGB Stretch Balance.</p>
+<p>In PixInsight's contained window mode, click <strong>+</strong> in the title bar to maximize the dialog within the workspace. Click the same control again to restore the previous window size.</p>
 <p>2. Check Luminance and RGB target. The script selects a view automatically if there is only one of its kind. Leave Sky reference and Settings on Automatic for a first trial.</p>
 <p>3. Click the Build preview gears at the bottom right. Select Sky reference in the list below the image. The yellow rectangle marks the area used for both stretches and all background measurements. The outline appears only in this view. If the area contains stars, dust or nebulosity, choose an existing preview from the Sky reference list on the left and rebuild.</p>
 <p>4. The selector below the image shows the current frame, including during playback. Select Protected LRGB to view the final result or choose any of the five comparison images. Play alternates Protected LRGB with the last comparison you selected at the current zoom and position. The initial comparison is Stretched RGB. Interval (s) sets the display time for each frame, from 0.10 to 10 seconds. The default is 0.75 seconds. You can change the interval during playback. Stop holds the current frame. Step pauses playback and switches to the other frame.</p>
 <p>Inspect bright stars, faint color and nebular cores at 1:1. Select Protection difference to locate small corrections, then use Step to find the same areas on Protected LRGB. Select LRGB before protection to judge the visible effect of the saturation limits. Stretched L shows the detail being introduced.</p>
 <p>5. Open Measurements to check the sky, lightness difference and saturation. To refine the automatic solution, choose Manual. The last suggested values remain in the controls. Any processing change discards the old result. Choose Build preview again after editing.</p>
-<p>6. Select Protected LRGB to pause playback and return to the final result. The green check mark beside the gears applies the protected image to RGB and closes the dialog. The red X discards the working image. During processing, the red X becomes a Stop square that requests cancellation at the next processing checkpoint. Hover over each symbol for a description.</p>
+<p>6. Click the green check mark beside the gears from any view, even during playback. It stops playback, writes the full-resolution <strong>Protected LRGB</strong> to RGB and closes the dialog. The comparison images, difference map and sky outline are for inspection only. The red X discards the working image. During processing, the red X becomes a Stop square that requests cancellation at the next processing checkpoint. Hover over each symbol for a description.</p>
    </div>
 </div>
 
@@ -78,15 +80,26 @@
    <h3 class="pidoc_sectionTitle">3&emsp;Prepare the images</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Prepare_the_images', this );">[hide]</p>
    <div id="Prepare_the_images">
-<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.2.2 was tested with PixInsight 1.9.6 build 1725.</p>
+<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.3.2 was tested with PixInsight 1.9.6 build 1725.</p>
 <p>For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.</p>
 <p>Finish the linear processing, including background removal, color calibration such as SPCC on RGB, denoising and deconvolution. Use a single-channel L image and a three-channel RGB image in 32-bit or 64-bit floating point without alpha channels. Both must be at least 128 by 128 pixels. A screen transfer function (STF) is fine. The script reads the actual samples.</p>
 <p>If the field contains extended dust, consider marking a representative patch of sky with a PixInsight preview on either image before starting. Avoid stars, dark dust lanes, clipping and registration borders.</p>
    </div>
 </div>
 
+<div class="pidoc_section" id="__Saving_a_process_icon__">
+   <h3 class="pidoc_sectionTitle">4&emsp;Saving a process icon</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Saving_a_process_icon', this );">[hide]</p>
+   <div id="Saving_a_process_icon">
+<p>Drag the blue <strong>New Instance</strong> triangle at the bottom left of the dialog onto an empty area of the PixInsight desktop. You can save the current settings before or after building a preview. Dragging stops blinking and leaves both images unchanged.</p>
+<p>The icon stores the input view identifiers and dimensions, sky reference, MAS settings, protection limits, blink interval and comparison choice. It contains no image or preview pixels. To keep the icon across sessions, save the process icons or the PixInsight project.</p>
+<p>Open the icon globally to restore the dialog. Check the inputs and select <strong>Build preview</strong>. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to <strong>Manual</strong>, then drag the triangle.</p>
+<p>The script selects open images with matching identifiers, dimensions and color type. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, <strong>Saved sky rectangle</strong> retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Choosing_the_background__">
-   <h3 class="pidoc_sectionTitle">4&emsp;Choosing the background</h3>
+   <h3 class="pidoc_sectionTitle">5&emsp;Choosing the background</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Choosing_the_background', this );">[hide]</p>
    <div id="Choosing_the_background">
 <p>Automatic sky selection tests a 10 by 10 grid of interior squares. It rejects clipped or flat candidates, then ranks median brightness, brightness spread and the brightest samples separately in L, R, G and B. It favors medians near the 18th percentile of the candidate medians, with little variation and few bright outliers. L carries the same weight as R, G and B together. Both MAS stretches use the same winning square. Measurements shows its coordinates and dimensions.</p>
@@ -99,7 +112,7 @@
 </div>
 
 <div class="pidoc_section" id="__Stretch_settings__">
-   <h3 class="pidoc_sectionTitle">5&emsp;Stretch settings</h3>
+   <h3 class="pidoc_sectionTitle">6&emsp;Stretch settings</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Stretch_settings', this );">[hide]</p>
    <div id="Stretch_settings">
 <p>Automatic mode tries four RGB stretches and nine L stretches on paired samples from the field. For large inputs, sampling uses a regular stride without averaging the noise away. The search compares CIE lightness against L across different brightness ranges. It penalizes a darker L more strongly, and considers the reference level, background noise, clipping and highlight contrast. The search is a starting point for visual review. It cannot determine the artistic intent for a specific object.</p>
@@ -112,7 +125,7 @@
 </div>
 
 <div class="pidoc_section" id="__Interpreting_the_color_checks__">
-   <h3 class="pidoc_sectionTitle">6&emsp;Interpreting the color checks</h3>
+   <h3 class="pidoc_sectionTitle">7&emsp;Interpreting the color checks</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Interpreting_the_color_checks', this );">[hide]</p>
    <div id="Interpreting_the_color_checks">
 <p><strong>LRGB before protection</strong> shows the direct output of LRGBCombination. <strong>Protected LRGB</strong> shows the same combination after the script limits saturation. This is the image that Apply writes to RGB. Both views use exactly the same stretches and combination settings.</p>
@@ -125,7 +138,7 @@
 </div>
 
 <div class="pidoc_section" id="__Reading_the_measurements__">
-   <h3 class="pidoc_sectionTitle">7&emsp;Reading the measurements</h3>
+   <h3 class="pidoc_sectionTitle">8&emsp;Reading the measurements</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Reading_the_measurements', this );">[hide]</p>
    <div id="Reading_the_measurements">
 <p>The Measurements tab reports values for the last full-resolution pass.</p>
@@ -138,15 +151,15 @@
 </div>
 
 <div class="pidoc_section" id="__If_Apply_to_RGB_is_disabled__">
-   <h3 class="pidoc_sectionTitle">8&emsp;If Apply to RGB is disabled</h3>
+   <h3 class="pidoc_sectionTitle">9&emsp;If Apply to RGB is disabled</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'If_Apply_to_RGB_is_disabled', this );">[hide]</p>
    <div id="If_Apply_to_RGB_is_disabled">
-<p>Select <strong>Protected LRGB</strong> in the list below the image. This pauses blinking and shows the only view that can be applied. If you have changed a setting, build a new preview. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. If an input has changed, select the current images and build a fresh preview.</p>
+<p>Build a preview after changing the input images, sky region, background limit, stretch settings or saturation limits. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. Selecting a display image below the preview, stepping between views and changing the blink interval all keep the current result available.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Undo_masks_and_storage__">
-   <h3 class="pidoc_sectionTitle">9&emsp;Undo, masks and storage</h3>
+   <h3 class="pidoc_sectionTitle">10&emsp;Undo, masks and storage</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Undo_masks_and_storage', this );">[hide]</p>
    <div id="Undo_masks_and_storage">
 <p>Previewing and comparing use hidden PixInsight windows and display bitmaps. Input masks and display stretches do not affect the calculations. Applying writes the protected pixel data over the whole RGB image in one undoable processing step. The script temporarily disables masking during this write and restores the previous mask state. It resets the RGB display STF to identity to avoid a second visual stretch. Undo restores the original linear pixels. Reapply a display STF if needed after Undo.</p>
@@ -155,7 +168,7 @@
 </div>
 
 <div class="pidoc_section" id="__Acknowledgment__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Acknowledgment</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Acknowledgment</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Acknowledgment', this );">[hide]</p>
    <div id="Acknowledgment">
 <p>This product is based on software from the PixInsight project, developed by Pleiades Astrophoto and its contributors (https://pixinsight.com/).</p>
@@ -165,7 +178,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-21 15:42:46 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-21 16:42:55 UTC</p>
 </div>
 <br/>
 <br/>

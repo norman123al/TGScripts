@@ -5,12 +5,12 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* LRGB Stretch Balance 0.2.2 | TG Scripts | PixInsight 1.9.5, V8
+/* LRGB Stretch Balance 0.3.2 | TG Scripts | PixInsight 1.9.5, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.2.2';
+const LSB_VERSION = '0.3.2';
 const LSB_DIFFERENCE = 4;
 const LSB_SKY = 5;
 const LSB_BLINK_INTERVAL = 0.75;
@@ -591,10 +591,31 @@ function lsbViewList(parent,color) {
 }
 const LSB_LABELS=['Protected LRGB','Stretched RGB','Stretched L','LRGB before protection','Protection difference','Sky reference'];
 
+// Keep the nested MAS settings and sky rectangle together as a single Script
+// parameter. Base64 keeps JSON punctuation out of the process argument list.
+function lsbReadInstance() {
+   if (!Parameters.has('lsbSettings')) return null;
+   try {
+      const saved=JSON.parse(ByteArray.fromBase64(Parameters.getString('lsbSettings')).utf8ToString());
+      const defaults=lsbDefaults();
+      for (const [values,expected] of [[saved,defaults],[saved.l,defaults.l],[saved.rgb,defaults.rgb]])
+         for (const [key,value] of Object.entries(expected)) {
+            if (typeof value==='boolean' && typeof values[key]!=='boolean' ||
+                typeof value==='number' && !Number.isFinite(values[key])) throw Error();
+         }
+      if (!LSB_SCALES.includes(saved.l.scale) || !LSB_SCALES.includes(saved.rgb.scale) ||
+          !Number.isFinite(saved.interval) || saved.interval<0.1 || saved.interval>10) throw Error();
+      return saved;
+   } catch(e) {
+      throw new Error('Cannot read this LRGB Stretch Balance process icon. Create a new instance from the script.');
+   }
+}
+
 class LSBDialog extends Dialog {
-   constructor() {
+   constructor(saved=null) {
       super();
       this.windowTitle=LSB_TITLE+' '+LSB_VERSION;
+      this.userMaximizable=true;
       this.autoDefaultButton=false;
       this.running=false;
       this.review=null;
@@ -743,10 +764,26 @@ class LSBDialog extends Dialog {
       this.status=lsbLabel(this,'');
       this.status.wordWrapping=true;
       this.status.minHeight=Math.ceil(2.2*this.font.height);
+      this.instance=new ToolButton(this);
+      this.instance.setScaledFixedSize(24,24);
+      this.instance.icon=this.scaledResource(':/process-interface/new-instance.png');
+      this.instance.toolTip='New Instance. Drag the triangle to the PixInsight workspace to save the current settings as a process icon.';
+      this.instance.onMousePress=(x,y,button)=>{
+         if (button!==MouseButton.Left || this.running) return;
+         this.instance.hasFocus=true;
+         this.instance.pushed=false;
+         this.setBlinking(false);
+         try {
+            this.exportInstance();
+            this.newInstance();
+         } catch(e) {
+            this.status.text='Could not create a process icon. '+(e.message || String(e));
+         }
+      };
       this.preview=lsbButton(this,':/icons/gears.png',()=>this.build());
       this.preview.toolTip='Build preview from temporary copies of L and RGB. Both input images stay unchanged.';
       this.apply=lsbButton(this,':/process-interface/execute.png',()=>this.accept());
-      this.apply.toolTip='Apply to RGB. Accept the full-resolution result with saturation limits, reset the RGB display STF and keep one Undo step for the pixels.';
+      this.apply.toolTip='Apply to RGB always writes the full-resolution Protected LRGB, even during playback. It resets the RGB display STF. Undo restores the original RGB pixels.';
       this.closeButton=lsbButton(this,':/process-interface/cancel.png',()=>{
          if (this.running) { this.interrupted=true; this.status.text='Stopping after the current operation…'; }
          else this.cancel();
@@ -758,17 +795,71 @@ class LSBDialog extends Dialog {
       this.sizer=new VerticalSizer; this.sizer.margin=10; this.sizer.spacing=8;
       this.sizer.add(lsbRow(this.panel,[this.tabs,100]),100);
       this.sizer.add(this.status);
-      this.sizer.add(lsbRow(this.reset,null,this.preview,this.apply,this.closeButton,this.help));
+      this.sizer.add(lsbRow(this.instance,this.reset,null,this.preview,this.apply,this.closeButton,this.help));
       this.l.onViewSelected=this.rgb.onViewSelected=()=>{this.references();this.invalidate();};
       this.roi.onItemSelected=this.mode.onItemSelected=this.enhance.onCheck=this.mask.onCheck=()=>this.invalidate();
       this.onClose=()=>{if (this.running) { this.interrupted=true; return false; } this.setBlinking(false); return true;};
       this.defaults();
+      if (saved) this.restoreInstance(saved);
       this.adjustToContents();
       const screen=this.availableScreenRect;
       this.resize(Math.max(this.smartMinWidth,Math.min(screen.width-40,Math.round(1040*scale))),
          Math.max(this.smartMinHeight,Math.min(screen.height-70,Math.round(670*scale))));
    }
 
+   exportInstance() {
+      const input=v=>lsbExists(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
+      const saved={...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
+         interval:this.blinkInterval.value,comparison:LSB_LABELS[this.comparisonFrame]};
+      if (saved.roi) saved.skyName=this.roi.itemText(this.roi.currentItem);
+      const payload=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
+      Parameters.clear();
+      Parameters.set('lsbSettings',payload);
+   }
+   restoreInstance(saved) {
+      const missing=[];
+      for (const [list,ref,color] of [[this.l,saved.lView,false],[this.rgb,saved.rgbView,true]]) {
+         if (!ref) continue;
+         const v=View.viewById(ref.id);
+         if (lsbExists(v) && v.isMainView && v.image.isColor===color &&
+             v.image.width===ref.width && v.image.height===ref.height)
+            list.currentView=v;
+         else {
+            // Never silently substitute the only other open image.
+            list.currentView=new View;
+            missing.push(color ? 'RGB target' : 'luminance');
+         }
+      }
+      this.references();
+      const r=saved.roi;
+      if (r && !missing.length) {
+         const view=this.rgb.currentView;
+         if (lsbExists(view) && [r.x,r.y,r.w,r.h].every(Number.isInteger) &&
+             r.x>=0 && r.y>=0 && r.w>=16 && r.h>=16 &&
+             r.x+r.w<=view.image.width && r.y+r.h<=view.image.height) {
+            let index=this.regions.findIndex((box,i)=>box && this.roi.itemText(i)===saved.skyName &&
+               box.x===r.x && box.y===r.y && box.w===r.w && box.h===r.h);
+            if (index<0) {
+               // Previews need not survive reopening an image. Keep the saved
+               // coordinates without creating a preview on either original.
+               index=this.regions.length;
+               this.regions.push(r);
+               this.roi.addItem('Saved sky rectangle');
+            }
+            this.roi.currentItem=index;
+         }
+      }
+      this.mode.currentItem=saved.auto ? 0 : 1;
+      this.ceiling.setValue(saved.ceiling); this.saturation.setValue(saved.saturation); this.rise.setValue(saved.rise);
+      this.setParameters(saved);
+      this.setBlinkInterval(saved.interval);
+      this.comparisonFrame=Math.max(1,LSB_LABELS.indexOf(saved.comparison));
+      this.invalidate();
+      if (missing.length)
+         this.status.text='Saved image unavailable or changed. Select '+missing.join(' and ')+' and check the sky reference.';
+      else if (r && !this.roi.currentItem)
+         this.status.text='Saved sky rectangle unavailable. Check the automatic sky reference before applying.';
+   }
    references() {
       this.regions=[null]; this.roi.clear(); this.roi.addItem('Automatic');
       for (const list of [this.rgb,this.l]) {
@@ -834,8 +925,9 @@ class LSBDialog extends Dialog {
       this.preview.enabled=!busy && !!lsbExists(this.l.currentView) && !!lsbExists(this.rgb.currentView);
       this.blinkInterval.enabled=!busy;
       this.compare.enabled=this.play.enabled=this.step.enabled=ready;
-      this.apply.enabled=ready && this.review.ok && !this.review.applied && !this.blinking && this.frame===0;
-      this.help.enabled=this.reset.enabled=!busy;
+      // The display frames are comparisons. Apply always uses the protected output.
+      this.apply.enabled=ready && this.review.ok && !this.review.applied;
+      this.instance.enabled=this.help.enabled=this.reset.enabled=!busy;
       this.closeButton.icon=this.scaledResource(busy ? ':/icons/media-stop.png' : ':/process-interface/cancel.png');
       this.closeButton.toolTip=busy ? 'Stop after the current operation. Keep both inputs unchanged.' :
          'Cancel and discard the preview without changing either input.';
@@ -930,7 +1022,7 @@ class LSBDialog extends Dialog {
          this.showFrame(0);
          this.measurements();
          this.status.text=this.review.ok ?
-            'Review the protected result. Apply to RGB replaces '+this.review.inputs[1].id+' and resets its display STF. L stays linear.' :
+            'Apply to RGB writes Protected LRGB to '+this.review.inputs[1].id+' from any view. It resets the RGB display STF and leaves L linear.' :
             'Sky exceeds the limit. Lower the manual targets or select a different sky reference and rebuild.';
       } catch(e) {
          this.dispose();
@@ -945,6 +1037,8 @@ class LSBDialog extends Dialog {
    accept() {
       if (!this.apply.enabled || this.running || !this.review) return;
       try {
+         if (this.blinking) this.setBlinking(false);
+         this.apply.enabled=false;
          const r=this.review;
          lsbCheck(this.l.currentView.id===r.inputs[0].id && this.rgb.currentView.id===r.inputs[1].id,
             'Input selection changed. Rebuild the preview.');
@@ -969,7 +1063,7 @@ class LSBDialog extends Dialog {
 function lsbMain() {
    CoreApplication.ensureMinimumVersion(1,9,5);
    if (Parameters.isViewTarget) throw new Error('Run '+LSB_TITLE+' globally to select both images.');
-   const dialog=new LSBDialog;
+   const dialog=new LSBDialog(lsbReadInstance());
    try { dialog.execute(); }
    finally { dialog.dispose(); }
 }

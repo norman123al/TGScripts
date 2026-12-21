@@ -25,7 +25,7 @@ OWNED_HELP = set("""
     ColorMaskTG CSTG DarkStructureEnhanceTG DeconvolutionPreviewTG
     EmissionLineIntegrationTG LinearMasterBlend LocalSupportMask
     LRGBDeconvolutionMatch LRGBStretchBalance ROILinearFit StarSpikeProtectionMask
-    SubframeQualityReview TGCornerMosaic TGDustContrast TGFieldMosaic
+    StellarColorMatch SubframeQualityReview TGCornerMosaic TGDustContrast TGFieldMosaic
     TGHueRangeMask TGPSFComparison TGScriptSkeleton
 """.split())
 PIXINSIGHT_HELP_ASSETS = {
