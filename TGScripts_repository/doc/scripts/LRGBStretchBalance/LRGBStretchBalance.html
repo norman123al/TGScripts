@@ -54,7 +54,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>LRGB Stretch Balance 0.2.0 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
+<p>LRGB Stretch Balance 0.2.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
 <p>LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.</p>
 <p><strong>Only Apply to RGB changes an input.</strong> It writes the reviewed full-resolution image to the selected RGB window. The L image stays linear.</p>
    </div>
@@ -78,7 +78,7 @@
    <h3 class="pidoc_sectionTitle">3&emsp;Prepare the images</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Prepare_the_images', this );">[hide]</p>
    <div id="Prepare_the_images">
-<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.2.0 was tested with PixInsight 1.9.6 build 1725.</p>
+<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.2.2 was tested with PixInsight 1.9.6 build 1725.</p>
 <p>For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.</p>
 <p>Finish the linear processing, including background removal, color calibration such as SPCC on RGB, denoising and deconvolution. Use a single-channel L image and a three-channel RGB image in 32-bit or 64-bit floating point without alpha channels. Both must be at least 128 by 128 pixels. A screen transfer function (STF) is fine. The script reads the actual samples.</p>
 <p>If the field contains extended dust, consider marking a representative patch of sky with a PixInsight preview on either image before starting. Avoid stars, dark dust lanes, clipping and registration borders.</p>
@@ -92,6 +92,7 @@
 <p>Automatic sky selection tests a 10 by 10 grid of interior squares. It rejects clipped or flat candidates, then ranks median brightness, brightness spread and the brightest samples separately in L, R, G and B. It favors medians near the 18th percentile of the candidate medians, with little variation and few bright outliers. L carries the same weight as R, G and B together. Both MAS stretches use the same winning square. Measurements shows its coordinates and dimensions.</p>
 <p>A field filled with nebulosity or dark dust can defeat this estimate. To choose the sky yourself, draw a PixInsight preview on either registered input before opening the script. Pick a region at least 16 by 16 pixels with a positive median in each channel.</p>
 <p>An entry such as <strong>RGB / Background</strong> means the preview named Background on the image named RGB. The script uses its rectangle to sample both original images at the same coordinates. Edits made only inside the PixInsight preview have no effect. You can choose this rectangle and still leave the stretch settings on Automatic.</p>
+<p>Automatic MAS trials measure sky only inside the selected rectangle. If sampling the field at a regular interval would leave fewer than 16 samples in either direction, the script samples the sky region more densely. A 16 by 16 preview contributes all 256 pixels in each channel. The final stretches use the full rectangle at the original resolution.</p>
 <p><strong>Background</strong> sets the maximum sky median from 0.010 to 0.500. The default is 0.100. The script checks the median of stretched L and the highest of the three channel medians in both stretched RGB and final protected LRGB. The Sky value below the result shows the final protected LRGB measurement. Stars inside the reference and areas elsewhere in the image may be brighter.</p>
 <p>A MAS target is a request to the stretch algorithm. Actual levels can differ after contrast recovery and combination. Automatic mode can reduce the targets and repeat from the original linear data for up to four full-resolution passes. The correction takes account of the RGB working space. If any measured level still exceeds the limit, Apply stays disabled. In Manual mode, reduce the targets or reconsider the sky region.</p>
    </div>
@@ -118,7 +119,8 @@
 <p><strong>Protection difference</strong> shows where the saturation limits changed the combined image. Black means unchanged. Brighter gray indicates larger corrections, up to white. If the two images are identical, the view is black and the caption reports that no pixels changed. Zoom to 1:1 to see individual pixels. Use Play to alternate this view with the protected result at the same position.</p>
 <p>For each pixel, the script takes the largest absolute change among the red, green and blue samples at full resolution before converting them for display. This reveals color changes even when luminance stays constant. An automatic inverse hyperbolic sine stretch lifts weak changes and sets white near the 99.5th percentile of nonzero differences. The stretch adjusts to each preview. Use the largest channel change reported below the image to compare peak corrections between runs. The difference and its stretch affect only the preview.</p>
 <p>The script measures HSV saturation as the difference between the largest and smallest channel values divided by the largest channel value. Black has zero saturation. The default absolute ceiling is 0.90. Max. saturation increase defaults to 0.03 above the stretched RGB value at the same pixel. The smaller of the two limits applies. For example, a pixel with saturation 0.42 in stretched RGB can reach 0.45 in the protected result. A pixel with saturation 0.89 can reach 0.90.</p>
-<p>To preserve existing color more strictly, set the allowed increase to zero. Set it to one to use only the absolute ceiling. The script checks every pixel after LRGBCombination. For excess saturation it mixes the color toward a neutral value with the same CIE luminance, using the RGB working space. Pixels already within the limits retain their original combination values apart from a small numerical tolerance.</p>
+<p>The script checks every pixel after LRGBCombination. Pixels at or below their saturation limit retain their exact RGB values. For pixels above the limit, the script mixes the color toward a neutral value with the same CIE luminance, using the RGB working space.</p>
+<p>Set <strong>Max. saturation increase</strong> to 0.00 to prevent saturation from rising above the stretched RGB value, or to 1.00 to use only the absolute ceiling. Set both <strong>Saturation</strong> and <strong>Max. saturation increase</strong> to 1.00 to disable the correction. The two LRGB views will then be identical and <strong>Protection difference</strong> will be black.</p>
    </div>
 </div>
 
@@ -163,7 +165,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-21 15:18:20 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-21 15:42:46 UTC</p>
 </div>
 <br/>
 <br/>

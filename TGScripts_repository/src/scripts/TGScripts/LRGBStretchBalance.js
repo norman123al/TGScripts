@@ -5,12 +5,12 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* LRGB Stretch Balance 0.2.0 | TG Scripts | PixInsight 1.9.5, V8
+/* LRGB Stretch Balance 0.2.2 | TG Scripts | PixInsight 1.9.5, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.2.0';
+const LSB_VERSION = '0.2.2';
 const LSB_DIFFERENCE = 4;
 const LSB_SKY = 5;
 const LSB_BLINK_INTERVAL = 0.75;
@@ -68,7 +68,7 @@ function lsbValidate(l,rgb,o) {
 
 // Sample registered pixels at the same stride. Averaging the small image
 // would suppress background noise and bias the MAS shadows estimate.
-function lsbCopy(v,step=1) {
+function lsbCopy(v,step=1,reference=null) {
    let id='TG_Balance', i=0;
    while (lsbExists(View.viewById(id))) id='TG_Balance_'+(++i);
    const src=v.image, n=src.numberOfChannels;
@@ -86,6 +86,18 @@ function lsbCopy(v,step=1) {
                for (let j=0;j<height;++j) {
                   src.getSamples(row,new Rect(0,j*step,src.width,j*step+1),c);
                   for (let x=0;x<width;++x) data[j*width+x]=row[x*step];
+               }
+               // A small preview needs denser samples than the rest of the
+               // field. Pick one source pixel per cell, without averaging.
+               if (reference) {
+                  const {roi,r}=reference;
+                  for (let j=0;j<r.h;++j) {
+                     const y=roi.y+Math.floor((j+0.5)*roi.h/r.h);
+                     src.getSamples(row,new Rect(roi.x,y,roi.x+roi.w,y+1),c);
+                     const start=(r.y+j)*width+r.x;
+                     for (let i=0;i<r.w;++i)
+                        data[start+i]=row[Math.floor((i+0.5)*roi.w/r.w)];
+                  }
                }
                dst.setSamples(data,new Rect(0,0,width,height),c);
             }
@@ -257,19 +269,28 @@ function lsbPlan(l,rgb,o,progress) {
    let a,b;
    try {
       progress('Reading the common field');
-      const lv=step===1 ? l : (a=lsbCopy(l,step)).mainView;
-      const cv=step===1 ? rgb : (b=lsbCopy(rgb,step)).mainView;
-      let r,roi=o.roi;
+      let roi=o.roi,r=roi,reference=null;
+      if (roi && step>1) {
+         // The trial grid samples source coordinates 0, step, 2*step, ...
+         // Round both ends up to keep precisely those in the half-open ROI.
+         const x=Math.ceil(roi.x/step), y=Math.ceil(roi.y/step);
+         const w=Math.ceil((roi.x+roi.w)/step)-x, h=Math.ceil((roi.y+roi.h)/step)-y;
+         r={x,y,w,h};
+         if (w<16 || h<16) {
+            // Reserve enough space in the trial images for MAS, but fill
+            // it exclusively from the user's rectangle in both originals.
+            r.w=Math.max(16,w); r.h=Math.max(16,h);
+            r.x=lsbBound(x-Math.floor((r.w-w)/2),0,Math.ceil(l.image.width/step)-r.w);
+            r.y=lsbBound(y-Math.floor((r.h-h)/2),0,Math.ceil(l.image.height/step)-r.h);
+            reference={roi,r};
+         }
+      }
+      const lv=step===1 ? l : (a=lsbCopy(l,step,reference)).mainView;
+      const cv=step===1 ? rgb : (b=lsbCopy(rgb,step,reference)).mainView;
       if (!roi) {
          progress('Evaluating 100 sky regions');
          r=lsbSky(lv.image,cv.image);
          roi={x:r.x*step,y:r.y*step,w:r.w*step,h:r.h*step};
-      } else {
-         // For a small user ROI, use its exact full-size boundaries on the
-         // final passes. Only the proxy reference is expanded for sampling.
-         const w=Math.max(16,Math.floor(roi.w/step)),h=Math.max(16,Math.floor(roi.h/step));
-         r={x:lsbBound(Math.round((roi.x+roi.w/2)/step-w/2),0,lv.image.width-w),
-            y:lsbBound(Math.round((roi.y+roi.h/2)/step-h/2),0,lv.image.height-h),w,h};
       }
       const params=o.auto ? lsbSearch(lv,cv,r,step,o,progress) : {l:o.l,rgb:o.rgb};
       return {...params,roi};
@@ -295,7 +316,9 @@ function lsbStrips(im,progress,fn) {
    }
 }
 function lsbReference(l,rgb,progress) {
-   const sat=new Float32Array(rgb.width*rgb.height), lt=new Image;
+   // Keep the precision used to compute saturation. Rounding the reference
+   // down could otherwise make an unchanged color exceed a zero-rise cap.
+   const sat=new Float64Array(rgb.width*rgb.height), lt=new Image;
    const lum=new Float64Array(Math.max(rgb.width,262144)), light=new Float64Array(lum.length);
    let sum=0, n=0, signal=0, signalN=0;
    try {
@@ -340,7 +363,9 @@ function lsbProtect(window,ref,limit,rise,progress) {
             if (max>=0.99999) ++clipped;
             before=Math.max(before,s);
             let finalS=s;
-            if (s>0 && s>cap-1e-6) {
+            // Reserve the rounding margin for the blend itself. At or below
+            // the limit, leave every channel exactly as LRGBCombination wrote it.
+            if (s>cap) {
                const R=decode(r[i]), G=decode(g[i]), B=decode(b[i]);
                const Y=(R*y[0]+G*y[1]+B*y[2])/norm;
                const high=Math.max(R,G,B)-Y, low=Math.min(R,G,B)-Y;
