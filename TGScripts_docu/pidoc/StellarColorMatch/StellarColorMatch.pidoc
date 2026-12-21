@@ -4,7 +4,7 @@
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.6.1 uses the bright structure in a processed starless image as a color reference. It estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars.
+Stellar Color Match 0.6.5 uses the bright structure in a processed starless image as a color reference. It estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -28,7 +28,9 @@ Leave \s{Apply result to starless image} unchecked to open the composite in a ne
 
 To replace the starless pixels, check \s{Apply result to starless image} at bottom left. Confirm the target name in the status line and click the green check mark. The script writes the reviewed full-resolution Screen composite to that window in one undoable step. Use PixInsight Undo to recover the original starless image. The stars and luminance mask remain unchanged. No file is saved automatically.
 
-You can change the destination without rebuilding the preview. If an input was edited after previewing, build a fresh preview before applying. Selecting a different starless target or clicking Reset restores the new-window default. The separate layer options work with either destination.
+You can change the destination without rebuilding the preview. Both Screen views update to use the selected destination's display profile. Selecting a different starless target or clicking Reset restores the new-window default. The separate layer options work with either destination.
+
+Before applying directly, the script checks the starless image, stars and any active luminance mask. It compares view identities, history positions, sample formats and checksums of all pixels and embedded profiles. This catches a different edit made after Undo even if the history position is the same. If an input changed, build a fresh preview.
 }
 
 \section{Check the input stretch}{
@@ -108,6 +110,8 @@ Automatic mode tests gains from 0.40 to 3.00, then refines the best match to ste
 
 \s{Manual} uses a gain between zero and four, starting at the last automatic result. A gain of 1.00 keeps the cleaned star colors. Scaling fades in above the noise floor and tapers near the limits of the RGB range. A shared scale preserves the hue after cleanup. The script holds the weighted brightness of the stretched star samples constant using RGB weights of 0.2126, 0.7152 and 0.0722.
 
+In Manual mode with Optimize off, the disabled Reference selector has no effect. The script ignores the selected rectangle and reports starless measurements from across the image. Enabling optimization or switching back to Automatic reactivates the saved rectangle and its size check.
+
 The match is an aesthetic estimate. It cannot determine physical stellar colors, undo clipping or correct a registration error. Large stars contribute more sampled pixels than small stars. A field with very few stars, a neutral subject or a strong background cast may benefit from a different reference or a manual adjustment.
 }
 
@@ -119,6 +123,10 @@ Set either amount to zero to skip that pass. Reduce the amount if the layer incl
 
 \section{Outputs and storage}{
 A new composite is a floating-point RGB image with the starless RGB working space, FITS keywords and existing astrometric solution. The optional stars image uses the stars metadata. New windows omit embedded ICC profiles. Check the output profile if you use custom color management.
+
+The original and optimized starless previews use the starless source's display transform. The original and adjusted stars previews use the stars source's transform. Both Screen frames use the new window's transform by default and the starless window's transform for direct application. This affects the display only. Separate output windows without a custom profile can therefore look different from a layer preview.
+
+The script uses 64-bit floating-point working copies for 32-bit integer data. This preserves the precision of protected starless samples during optimization and avoids rounding the background where stars contribute zero to Screen.
 
 Direct application preserves the starless window's original pixel format and metadata, including its embedded profile. Converting the floating-point result to an integer target rounds the pixels to the target precision. Use a new window to retain floating-point precision. The script ignores display stretches and masks attached to the input windows. During direct application it temporarily disables any enabled mask on the starless window and restores it afterward.
 

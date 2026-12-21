@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.6.1 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.6.5 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.6.1';
+const SCM_VERSION = '0.6.5';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 
@@ -52,6 +52,10 @@ function scmValidate(a,s,o,starlessOnly=false) {
       scmCheck(r.x0>=0 && r.y0>=0 && r.x1<=a.image.width && r.y1<=a.image.height &&
          r.width>=8 && r.height>=8,'Select a starless reference preview at least 8 by 8 pixels across.');
    }
+}
+// A 32-bit float cannot preserve all 32 bits of an unsigned integer sample.
+function scmWorkingBits(image) {
+   return image.bitsPerSample===64 || (image.bitsPerSample===32 && !image.isReal) ? 64 : 32;
 }
 function scmCopy(view,base,bits) {
    let id=base, n=1;
@@ -419,17 +423,19 @@ function scmAdjust(view,gain,floor,progress,mask=null,review=null) {
       review.frames[SCM_DIFF]=scmDifference(delta,im.width,im.height,stats,progress);
    }
 }
-function scmRender(w) {
+function scmBitmap(w) {
    const im=w.mainView.image;
-   let bmp;
    im.pushSelections();
-   try { im.resetSelections(); bmp=im.render(); }
+   try { im.resetSelections(); return im.render(); }
    finally { im.popSelections(); }
-   w.applyColorTransformation(bmp);
+}
+function scmRender(w,display=w) {
+   const bmp=scmBitmap(w);
+   display.applyColorTransformation(bmp);
    return bmp;
 }
-function scmReference(view,rect) {
-   const bmp=scmRender(view.window);
+function scmReference(view,rect,display=view.window) {
+   const bmp=scmRender(view.window,display);
    if (rect) {
       const g=new Graphics(bmp);
       try {
@@ -440,35 +446,80 @@ function scmReference(view,rect) {
    }
    return bmp;
 }
+// Both Screen frames use the destination's display transform. The original
+// composite is overwritten during processing, so keep its untransformed
+// bitmap when changing destination can change the profile.
+function scmScreenDestination(r,direct) {
+   if (r.inPlace===direct) return;
+   const display=direct ? r.inputs[0].view.window : r.output;
+   if (r.rawScreen) {
+      const before=new Bitmap(r.rawScreen);
+      display.applyColorTransformation(before);
+      const after=scmRender(r.output,display);
+      for (const i of [0,1]) if (r.frames[i]) r.frames[i].clear();
+      r.frames[1]=before;
+      r.frames[0]=after;
+   } else if (!r.frames[0]) {
+      // Both destinations use the default profile.
+      display.applyColorTransformation(r.frames[1]);
+      r.frames[0]=scmRender(r.output,display);
+   }
+   r.inPlace=direct;
+}
 function scmDispose(review) {
    if (!review) return;
    scmClose(review.output);
    scmClose(review.adjusted);
    scmClose(review.optimized);
+   if (review.rawScreen) review.rawScreen.clear();
    for (const bmp of review.frames) if (bmp) bmp.clear();
 }
+// Undo followed by a different edit can reuse a history index. Include every
+// pixel, including masked areas and the low bits of integer and real samples.
+// Bounded strips avoid keeping a second full-resolution copy of each input.
+function scmFingerprint(view,progress) {
+   const im=view.image, w=im.width, h=im.height;
+   const rows=Math.max(1,Math.min(h,Math.floor(524288/w)));
+   const samples=new Float64Array(rows*w);
+   let hash=view.window.iccProfile.hash64();
+   for (let c=0;c<im.numberOfChannels;++c)
+      for (let y=0;y<h;y+=rows) {
+         if (progress) progress();
+         const end=Math.min(h,y+rows);
+         im.getSamples(samples,new Rect(0,y,w,end),c);
+         const bytes=new ByteArray(samples,0,(end-y)*w*samples.BYTES_PER_ELEMENT);
+         try { hash=bytes.hash64(hash); }
+         finally { bytes.clear(); }
+      }
+   return hash.toString(16);
+}
 function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null) {
+   if (!o.auto && !o.optimize && o.roi) o={...o,roi:null};
    scmValidate(a,s,o,starlessOnly);
    const starlessCheck=scmStretchCheck(a.image,false,progress,confirmStretch);
    const starsCheck=starlessOnly ? null : scmStretchCheck(s.image,true,progress,confirmStretch);
    const r={frames:[],starlessOnly};
    // Track edits only for the final in-place write, independently of stretch checks.
-   if (!starlessOnly)
+   if (!starlessOnly) {
+      progress('Recording input checksums');
       r.inputs=(o.optimize===2 ? [a,s,o.mask] : [a,s]).map(view=>({
-         view,id:view.id,history:view.historyIndex,bits:view.image.bitsPerSample,real:view.image.isReal
+         view,id:view.id,uid:view.uniqueId,history:view.historyIndex,bits:view.image.bitsPerSample,
+         real:view.image.isReal,fingerprint:scmFingerprint(view,progress)
       }));
+   }
    try {
       progress('Measuring the starless reference');
       const original=a.image;
       let sky=original;
       const initial=scmSample(sky,o.roi,true,progress,o.optimize!==0);
       let ref=initial, baseGain=1;
-      const bits=Math.max(32,sky.bitsPerSample,starlessOnly ? 0 : s.image.bitsPerSample);
+      const skyBits=scmWorkingBits(sky);
+      const bits=starlessOnly ? skyBits : Math.max(skyBits,scmWorkingBits(s.image));
       if (o.optimize) {
          progress('Optimizing starless color');
          baseGain=scmStarlessGain(initial,o.goal,progress);
          // Keep both starless previews identical even with 64-bit stars.
-         r.optimized=scmCopy(a,'OptimizedStarless',Math.max(32,sky.bitsPerSample));
+         r.optimized=scmCopy(a,'OptimizedStarless',skyBits);
          // The mask is only read here. It is never attached to a window.
          scmAdjust(r.optimized.mainView,baseGain,initial.floor,progress,o.optimize===2 ? o.mask.image : null,r);
          sky=r.optimized.mainView.image;
@@ -480,7 +531,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null) 
       if (starlessOnly) {
          progress('Rendering the starless preview');
          r.frames[SCM_BASE]=scmReference(a,o.roi);
-         if (r.optimized) r.frames[SCM_OPT]=scmReference(r.optimized.mainView,o.roi);
+         if (r.optimized) r.frames[SCM_OPT]=scmReference(r.optimized.mainView,o.roi,a.window);
          progress();
          return r;
       }
@@ -515,12 +566,13 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null) 
       const dst=r.output.mainView;
       scmScreen(dst,s);
       r.stats.before=scmStarP90(dst.image,field.samples);
-      r.frames[1]=scmRender(r.output);
+      if (a.window.iccProfile.length || r.output.iccProfile.length) r.rawScreen=scmBitmap(r.output);
+      else r.frames[1]=scmBitmap(r.output);
       progress('Rendering the matched Screen combination');
       scmReset(dst,sky);
       scmScreen(dst,work);
       r.stats.after=scmStarP90(dst.image,field.samples);
-      r.frames[0]=scmRender(r.output);
+      scmScreenDestination(r,!!o.inPlace);
       progress();
       return r;
    } catch(e) { scmDispose(r); throw e; }
@@ -533,12 +585,14 @@ function scmApply(review,base,stars,mask) {
    for (let i=0;i<review.inputs.length;++i) {
       const saved=review.inputs[i], v=selected[i];
       scmCheck(scmValid(saved.view) && (i===2 ? scmGray(v) : scmRGB(v)) &&
-         saved.view.id===saved.id && v.id===saved.id && v.historyIndex===saved.history &&
+         saved.view.id===saved.id && v.id===saved.id && v.uniqueId===saved.uid && v.historyIndex===saved.history &&
          v.image.width===out.width && v.image.height===out.height &&
-         v.image.bitsPerSample===saved.bits && v.image.isReal===saved.real,
+         v.image.bitsPerSample===saved.bits && v.image.isReal===saved.real &&
+         scmFingerprint(v)===saved.fingerprint,
          'Input '+saved.id+' changed. Build a fresh Screen preview.');
    }
    scmCheck(scmRGB(review.output.mainView),'The Screen result is unavailable. Rebuild the preview.');
+   scmScreenDestination(review,true);
    const w=base.window, masked=w.maskEnabled, abort=console.abortEnabled;
    try {
       console.abortEnabled=false;
@@ -865,8 +919,13 @@ class SCMDialog extends Dialog {
       this.sizer.add(this.status);
       this.sizer.add(scmRow(this.instance,this.reset,null,this.previewBase,this.preview,this.create,this.dismiss,this.help));
       this.base.onViewSelected=()=>{ this.inPlace.checked=false; this.references(); this.invalidate(true); };
-      this.stars.onViewSelected=this.mode.onItemSelected=()=>this.invalidate(false,true);
-      this.optimize.onItemSelected=this.maskList.onViewSelected=()=>this.invalidate();
+      this.stars.onViewSelected=()=>this.invalidate(false,true);
+      this.mode.onItemSelected=()=>{
+         const changesROI=this.optimize.currentItem===0 && !!this.regions[this.roi.currentItem];
+         this.invalidate(changesROI,!changesROI);
+      };
+      this.optimize.onItemSelected=()=>this.invalidate(!!this.regions[this.roi.currentItem]);
+      this.maskList.onViewSelected=()=>this.invalidate();
       this.roi.onItemSelected=()=>this.invalidate(true);
       this.onShow=()=>this.showReference();
       this.onClose=()=>{ if (this.running) { this.stopping=true; return false; } this.setBlinking(false); return true; };
@@ -892,10 +951,10 @@ class SCMDialog extends Dialog {
    }
    exportInstance() {
       const ref=v=>scmValid(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
-      const o=this.options(), r=o.roi;
+      const o=this.options(), r=this.regions[this.roi.currentItem];
       const saved={...o,schema:1,base:ref(this.base.currentView),stars:ref(this.stars.currentView),
          interval:this.blinkInterval.value,
-         inPlace:this.inPlace.checked,keep:this.keep.checked,keepBase:this.keepBase.checked,mask:ref(this.maskList.currentView),
+         keep:this.keep.checked,keepBase:this.keepBase.checked,mask:ref(this.maskList.currentView),
          roi:r ? {name:this.roi.itemText(this.roi.currentItem),
             x0:r.x0,y0:r.y0,x1:r.x1,y1:r.y1} : null};
       const data=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
@@ -952,16 +1011,20 @@ class SCMDialog extends Dialog {
       this.inPlace.checked=this.keep.checked=this.keepBase.checked=false;
       this.invalidate(true);
    }
+   usesReference() {
+      return this.mode.currentItem===0 || this.optimize.currentItem!==0;
+   }
    options() {
       return {auto:this.mode.currentItem===0,relative:this.relative.value,gain:this.gain.value,
-         green:this.green.value,magenta:this.magenta.value,roi:this.regions[this.roi.currentItem],
+         green:this.green.value,magenta:this.magenta.value,roi:this.usesReference() ? this.regions[this.roi.currentItem] : null,
+         inPlace:this.inPlace.checked,
          optimize:this.optimize.currentItem,goal:this.goal.value,mask:this.maskList.currentView};
    }
    sync() {
       const ready=!!this.review && !this.running, auto=this.mode.currentItem===0;
       this.panel.enabled=this.instance.enabled=this.reset.enabled=this.help.enabled=!this.running;
       const optimize=this.optimize.currentItem;
-      this.roi.enabled=auto || optimize!==0;
+      this.roi.enabled=this.usesReference();
       this.relative.enabled=auto;
       this.maskList.enabled=optimize===2;
       this.goal.enabled=this.keepBase.enabled=optimize!==0;
@@ -1032,7 +1095,7 @@ class SCMDialog extends Dialog {
    }
    showReference() {
       if (this.review || this.running || this.referenceBitmap || !scmRGB(this.base.currentView)) return;
-      this.referenceBitmap=scmReference(this.base.currentView,this.regions[this.roi.currentItem]);
+      this.referenceBitmap=scmReference(this.base.currentView,this.options().roi);
       this.viewer.setImage(this.referenceBitmap);
       this.viewer.zoomToFit();
       this.viewer.setStatusMessage('Original starless    ·    '+this.base.currentView.id);
@@ -1057,6 +1120,16 @@ class SCMDialog extends Dialog {
          'Apply the matched Screen result to '+base.id+'. One Undo restores the original starless image.' :
          'Create image. Open the matched Screen result in a new window from any comparison view.';
       if (!this.review || !this.review.output) return;
+      if (this.review.inPlace!==direct) {
+         try {
+            scmScreenDestination(this.review,direct);
+            if (this.current===0 || this.current===1) this.display(this.current,true);
+         } catch(e) {
+            this.invalidate();
+            this.status.text='Could not refresh the Screen preview. '+(e.message || String(e));
+            return;
+         }
+      }
       const action=direct ? 'The green check mark replaces '+base.id+' with the matched Screen result. Undo restores the original.' :
          'Click the green check mark to create a new Screen image.';
       const note=this.review.stats.note;
@@ -1067,10 +1140,10 @@ class SCMDialog extends Dialog {
       const r=this.review;
       if (!r || !this.indices.includes(index)) return;
       if (!advancing) this.starlessPartner=index===SCM_DIFF ? SCM_DIFF : SCM_BASE;
-      if (index===2 && !r.frames[2]) r.frames[2]=scmRender(r.adjusted);
+      if (index===2 && !r.frames[2]) r.frames[2]=scmRender(r.adjusted,r.inputs[1].view.window);
       if (index===SCM_RAW_STARS && !r.frames[index]) r.frames[index]=scmRender(this.stars.currentView.window);
       if (index===SCM_BASE && !r.frames[index]) r.frames[index]=scmReference(this.base.currentView,r.stats.region);
-      if (index===SCM_OPT && !r.frames[index]) r.frames[index]=scmReference(r.optimized.mainView,r.stats.region);
+      if (index===SCM_OPT && !r.frames[index]) r.frames[index]=scmReference(r.optimized.mainView,r.stats.region,r.inputs[0].view.window);
       this.current=index;
       const item=this.indices.indexOf(index);
       if (this.frame.currentItem!==item) this.frame.currentItem=item;

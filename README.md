@@ -70,7 +70,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.3.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;21 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.6.1 | Adjusts star color to match the starless reference after Screen, with optional masked starless optimization. | 2026&#8209;12&#8209;21 (source) |
+| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.6.5 | Adjusts star color to match the starless reference after Screen, with optional masked starless optimization. | 2026&#8209;12&#8209;21 (source) |
 | [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.0.4 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
 | [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
 | [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
@@ -296,7 +296,7 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Stellar Color Match
 
-**Version:** 0.6.1 · **Source update:** 2026-12-21
+**Version:** 0.6.5 · **Source update:** 2026-12-21
 
 Recombine a stretched starless RGB image and its aligned stars layer with Screen. Start with **Automatic** to measure bright structure across the image.
 
