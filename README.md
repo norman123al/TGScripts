@@ -59,7 +59,7 @@ Recreate saved process icons that reference an old script filename from the corr
 
 | Script | Task | Version | What it does | Last&nbsp;update |
 | --- | --- | --- | --- | --- |
-| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.0.4 | Organizes Stellarium lists, matches targets to images, and plans filter sequences around visibility, twilight and meridian flips. | 2026&#8209;12&#8209;20 |
+| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.0.5 | Organizes Stellarium lists, matches targets to images, and plans filter sequences around visibility, twilight and meridian flips. | 2026&#8209;12&#8209;21 |
 | [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
 | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
@@ -84,7 +84,7 @@ Expand an example to see the interface, or open the guide for instructions. Some
 
 ### Astro Bucket List
 
-**Version:** 1.0.4 · **Last update:** 2026-12-20
+**Version:** 1.0.5 · **Last update:** 2026-12-21
 
 Plan an imaging night and use your images to keep your target lists up to date.
 

@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.0.4 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.0.5 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.0.4. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.0.5. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.0.4 — portable data model and astronomy functions.
+/* Astro Bucket List 1.0.5 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.0.4', EXT = '_astroBucketList';
+   const VERSION = '1.0.5', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1722,16 +1722,28 @@ var ABL = (function () {
       let month=date.getMonth()+1;
       return [(month+10)%12+1,month,month%12+1];
    }
+   // A numbered designation can include a component letter, a catalog
+   // series (Sh 2-311), or coordinates (PN G036.0+07.1). Check it only
+   // against whole identifiers. A longer ID often also occurs in the
+   // display name, SIMBAD summary or notes, bypassing an alias-only fix.
+   function findMatcher(query){
+      const q=text(query).trim().toLowerCase(),key=norm(q);
+      if(!q)return null;
+      if(/^\d*[A-Z]+(?:\d+[A-Z]+)*[+-]?\d+(?:[.+/-]\d+)*[A-Z]?$/.test(key))
+         return r=>norm(r.designation)===key||r.object&&identifiers(r.object).includes(key);
+      // Other text keeps partial matching, including catalog prefixes.
+      // Exclude the hidden Stellarium suffix, but keep real uses of "marker".
+      return r=>[text(r.designation).replace(/\s+marker$/i,''),r.name,r.objectType,r.bandLabel,r.filters,r.catalogSummary,r.notes,r.constellation,r.code]
+         .some(value=>text(value).toLowerCase().includes(q))||r.object&&identifiers(r.object).some(id=>id.includes(key));
+   }
    function filter(records,options,date=new Date()) {
-      let q=text(options.search).trim().toLowerCase(),months=options.month==='near-current'?adjacentMonths(date):null;
-      // Match the displayed identifier. The hidden Stellarium marker suffix
-      // is transport metadata; real mentions in names or notes remain searchable.
+      const matches=findMatcher(options.search),months=options.month==='near-current'?adjacentMonths(date):null;
       return records.filter(r=>(options.month===undefined||options.month===-1||(months?months.includes(r.month):r.month===options.month))&&
          (!options.selectedIds||options.selectedIds.has(r.id))&&
          (options.constellation===undefined||options.constellation===null||r.key===options.constellation)&&(!options.objectType||r.objectType===options.objectType)&&
          (!options.band||r.band===options.band)&&
          (!options.status||options.status==='all'||options.status==='imaged'&&r.imaged||options.status==='not-imaged'&&!r.imaged)&&
-         (!q||[r.designation.replace(/\s+marker$/i,''),r.name,r.objectType,r.bandLabel,r.filters,r.catalogSummary,r.notes,r.constellation,r.code].join(' ').toLowerCase().indexOf(q)>=0||identifiers(r.object).some(id=>id.indexOf(norm(q))>=0)));
+         (!matches||matches(r)));
    }
    // Calendar sorting compares numeric planning months, not localized labels.
    // Unassigned months remain last in either direction.
@@ -2114,7 +2126,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.0.4 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.0.5 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2122,7 +2134,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.0.4"
+#define VERSION "1.0.5"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3069,7 +3081,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.0.4';
+const ABL_VERSION='1.0.5';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -9439,7 +9451,8 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.filterSection=new Control(this.tablePage);this.filterColumn=new Control(this.filterSection);
    this.filterBar=new SectionBar(this.tablePage,'Find, filter and sort');ablStableSection(this,this.filterBar,this.filterSection);
    this.filterGroup=ablGroup(this.filterColumn,'Filter objects');this.sortGroup=ablGroup(this.filterSection,'Sort rows');
-   this.searchEdit=new Edit(this.filterColumn);this.searchEdit.setFixedWidth(this.logicalPixelsToPhysical(440));this.searchEdit.toolTip='Find matching identifiers, known catalog aliases (with or without spaces), names, object types, target bands, filters, catalog information, comments, or constellations within the selected list and active filters.';
+   this.searchEdit=new Edit(this.filterColumn);this.searchEdit.setFixedWidth(this.logicalPixelsToPhysical(440));
+   this.searchEdit.toolTip='Catalog numbers match whole identifiers and aliases. NGC246 matches NGC 246 only. Use part of a name, description or comment to search by text.';
    this.clearSearchButton=ablButton(this.filterColumn,'Clear search',()=>{this.searchEdit.text='';this.refreshTree();},'Clear only Find. Keep all filter choices, sorting and export checks.');
    let searchRow=new HorizontalSizer;searchRow.spacing=8;this.searchLabel=new Label(this.filterColumn);this.searchLabel.text='Find:';searchRow.add(this.searchLabel);searchRow.add(this.searchEdit);searchRow.add(this.clearSearchButton);searchRow.addStretch();
    this.monthFilter=new ComboBox(this.filterGroup);this.monthFilter.values=[-1];this.monthFilter.addItem('All months');
