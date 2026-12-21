@@ -67,7 +67,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [Linear Master Blend](#linear-master-blend) | Blend linear masters | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | 2026&#8209;10&#8209;19 |
 | [LocalSupportMask](#localsupportmask) | Support deconvolution | 2.2.0 | Generates a local support mask for deconvolution deringing. | 2026&#8209;10&#8209;30 |
 | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
-| [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.2.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;21 |
+| [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.3.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;21 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
 | [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.0.4 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
@@ -250,13 +250,14 @@ Screenshots show **1.13.0**, before the current dialog layout.
 
 ### LRGB Stretch Balance
 
-**Version:** 0.2.2 · **Last update:** 2026-12-21
+**Version:** 0.3.2 · **Last update:** 2026-12-21
 
 Combine registered, linear luminance and RGB images after calibration, denoising and deconvolution. For bin 1 luminance and bin 2 color, register RGB to the luminance grid first.
 
 - **Check the sky.** Inspect the automatic sky reference or choose a PixInsight preview on either image. The default background limit is 0.100.
 - **Match the stretches.** Start with automatic MultiscaleAdaptiveStretch settings or adjust L and RGB separately. LRGBCombination uses its default processing settings.
-- **Inspect the color.** Blink the two LRGB views or select **Protection difference** to find even small corrections. Apply writes the reviewed result to RGB in one Undo step and leaves L linear.
+- **Inspect the color.** Blink the two LRGB views or select **Protection difference** to find even small corrections. From any view, even during playback, **Apply to RGB** writes **Protected LRGB** in one Undo step and leaves L linear.
+- **Save an instance.** Drag the blue **New Instance** triangle onto the PixInsight desktop to save your settings as a process icon. Reopen it to build and review a fresh preview.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/LRGBStretchBalance.js) · [Guide](TGScripts_repository/doc/scripts/LRGBStretchBalance/LRGBStretchBalance.html) · [PiDoc source](TGScripts_docu/pidoc/LRGBStretchBalance/LRGBStretchBalance.pidoc)
 
