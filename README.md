@@ -70,6 +70,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.3.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;21 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
+| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.6.1 | Adjusts star color to match the starless reference after Screen, with optional masked starless optimization. | 2026&#8209;12&#8209;21 (source) |
 | [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.0.4 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
 | [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
 | [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
@@ -293,6 +294,18 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 </details>
 
+### Stellar Color Match
+
+**Version:** 0.6.1 · **Source update:** 2026-12-21
+
+Recombine a stretched starless RGB image and its aligned stars layer with Screen. Start with **Automatic** to measure bright structure across the image.
+
+- **Adjust the starless image.** Leave **Optimize** off to preserve the existing color or use a luminance mask to limit the adjustment to selected areas. **Build preview** runs the enabled optimization automatically.
+- **Match the stars.** **Target ×** scales the reference median. The script adjusts saturation only in the stars layer and measures stellar P90 saturation after screening the stars into the starless image.
+- **Review the result.** Blink the original and adjusted layers or inspect the starless difference. The green check mark creates a new composite by default. Choose **Apply result to starless image** to replace the starless pixels in one undoable step.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/StellarColorMatch.js) · [Guide](TGScripts_repository/doc/scripts/StellarColorMatch/StellarColorMatch.html) · [PiDoc source](TGScripts_docu/pidoc/StellarColorMatch/StellarColorMatch.pidoc)
+
 ### Subframe Quality Review
 
 **Version:** 1.0.4 · **Last update:** 2026-12-19
@@ -503,7 +516,7 @@ Please [open an issue](https://github.com/norman123al/TGScripts/issues) with the
 
 | Location | Contents |
 | --- | --- |
-| [TGScripts_repository/src/scripts/TGScripts](TGScripts_repository/src/scripts/TGScripts) | The 17 menu scripts, with script-specific helpers and data. |
+| [TGScripts_repository/src/scripts/TGScripts](TGScripts_repository/src/scripts/TGScripts) | The 18 menu scripts, with script-specific helpers and data. |
 | [TGScripts_repository/src/scripts/TGScripts/lib](TGScripts_repository/src/scripts/TGScripts/lib) | Shared helpers and libraries used by the scripts. |
 | [TGScripts_docu/pidoc](TGScripts_docu/pidoc) | PiDoc sources and their input images for the script guides. |
 | [TGScripts_repository/doc/scripts](TGScripts_repository/doc/scripts) | Compiled PixInsight documentation, with guide and gallery images in each script's images folder. |
