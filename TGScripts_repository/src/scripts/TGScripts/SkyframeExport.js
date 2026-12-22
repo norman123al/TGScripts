@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.11.2"
+#define VERSION "0.11.3"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -28,12 +28,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.11.2 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.11.3 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.11.2', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.11.3', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -232,8 +232,7 @@ function sfCopy(win) {
       return tmp;
    } catch (e) { sfClose(tmp); throw e; }
 }
-function sfReference(source) {
-   if (source.hasAstrometricSolution) return source;
+function sfSolveCopy(source) {
    sfRequire(typeof BlindAstrometricSolver !== 'undefined' && BlindSolverEngine.configuredIndexFilePath(),
       'No plate solution. Solve the source with ImageSolver or configure the local astrometric index in Gaia preferences for BlindSolver.');
    const ref = sfCopy(source);
@@ -1542,6 +1541,13 @@ class SkyframeDialog extends Dialog {
          this.logicalPixelsToPhysical(76),this.availableScreenRect.width-this.logicalPixelsToPhysical(460)));
       this.showSourceName(source.mainView);
       this.sourceList.onViewSelected = view => this.selectSource(view);
+      this.pending = null;
+      this.solveButton = sfIcon(this,'icons/find','Solve the selected image on a private copy with BlindSolver.',()=>{
+         const p = this.pending;
+         if (p && !p.view.isNull && this.sourceList.currentView.id===p.view.id)
+            this.selectSource(p.view,p.saved,true);
+      });
+      this.solveButton.hide();
       this.canvas = new SkyframeCanvas(this);
       this.canvas.changed = next => { this.frameState = next; this.sync(); };
       // Only the preview canvas handles Space. Edits and other controls
@@ -1612,7 +1618,7 @@ class SkyframeDialog extends Dialog {
       this.canvas.traced = angle => this.alignSpike(angle);
       this.spikeTarget = field(frame,'Spikes',new ComboBox(frame),this.alignButton,this.traceButton);
       this.spikeTarget.setScaledMinWidth(122);
-      this.spikeTarget.addItem('Checking…');
+      this.spikeTarget.addItem('Unavailable');
       this.spikeTarget.enabled = this.alignButton.enabled = this.traceButton.enabled = false;
       this.parity = new CheckBox(frame);
       this.parity.text = 'Mirror horizontally';
@@ -1739,7 +1745,7 @@ class SkyframeDialog extends Dialog {
          if (this.showCrop.checked) this.previewOutput();
          else { this.clearPreview(); this.sync(); }
       },true);
-      const top = sfRow(sfLabel(this,'Source image'),this.sourceList,this.summary,null);
+      const top = sfRow(sfLabel(this,'Source image'),this.sourceList,this.solveButton,this.summary,null);
       top.spacing = 10;
       // Contained mode already supplies the workspace maximize (+) button.
       if (!CoreApplication.isContainedMode) {
@@ -1767,7 +1773,11 @@ class SkyframeDialog extends Dialog {
          if (this.preview && !this.running) this.canvas.hasFocus = true;
       };
       const right = new VerticalSizer;
-      right.spacing = 6; right.add(this.canvas,100); right.add(this.hint);
+      this.solveHint = sfLabel(this,'');
+      this.solveHint.textAlignment = TextAlignment.Center;
+      this.solveHint.wordWrapping = true;
+      this.solveHint.hide();
+      right.spacing = 6; right.add(this.canvas,100); right.add(this.solveHint,100); right.add(this.hint);
       const body = sfRow(left,[right,100]); body.spacing = 10;
       this.instance = sfIcon(this,'process-interface/new-instance','New Instance. Drag the triangle to the workspace to save framing and export settings.');
       this.instance.onMousePress = (x,y,button) => {
@@ -1825,10 +1835,20 @@ class SkyframeDialog extends Dialog {
       if (this.ref !== this.source) sfClose(this.ref);
       this.source = this.ref = this.frameState = null;
    }
-   selectSource(view,saved=null) {
+   selectSource(view,saved=null,solve=false) {
       if (this.running) return;
-      if (!view || view.isNull || (this.source && view.id===this.source.mainView.id)) {
-         if (this.source) this.sourceList.currentView = this.source.mainView;
+      if (!view || view.isNull) {
+         if (this.pending) this.sourceList.currentView = this.pending.view;
+         else if (this.source) this.sourceList.currentView = this.source.mainView;
+         return;
+      }
+      if (this.source && view.id===this.source.mainView.id) {
+         if (this.pending) {
+            this.status.text = this.pending.status;
+            this.pending = null;
+            this.showSourceName(view);
+            this.busy(false);
+         }
          return;
       }
       const source = view.window, i = view.image;
@@ -1840,13 +1860,24 @@ class SkyframeDialog extends Dialog {
          // Prepare the replacement before discarding a valid frame or preview.
          sfRequire(view.isMainView && !i.isComplex && i.width>1 && i.height>1 &&
             (i.colorSpace===ColorSpace.RGB || !i.isColor), 'Use a grayscale or RGB main image.');
-         this.progress(source.hasAstrometricSolution ? 'Reading the plate solution…' : 'Solving a private copy…');
-         ref = sfReference(source);
+         const solved = source.hasAstrometricSolution;
+         // Selecting an unsolved view never starts BlindSolver. Keep any
+         // previous frame and preview available if the user switches back.
+         if (!solved && !solve) {
+            if (!this.pending || this.pending.view.id!==view.id)
+               this.pending = {view,saved,status:this.pending ? this.pending.status : this.status.text};
+            this.showSourceName(view);
+            this.status.text = 'Framing, preview and export require a plate solution.';
+            return;
+         }
+         this.progress(solved ? 'Reading the plate solution…' : 'Solving a private copy…');
+         ref = solved ? source : sfSolveCopy(source);
          const frame = sfFrame(ref), names = sfNames(source);
          this.progress('Preparing the source image…');
          const bitmap = sfBitmap(source);
          if (this.spikeAxis) this.preferredTarget = this.spikeTarget.currentItem;
          this.releaseSource();
+         this.pending = null;
          this.source = source; this.ref = ref; ref = null;
          this.sourceList.excludedView = this.ref===source ? new View : this.ref.mainView;
          this.showSourceName(view);
@@ -1869,7 +1900,10 @@ class SkyframeDialog extends Dialog {
          if (saved) this.restoreInstance(saved);
          this.checkSpikes();
       } catch (e) {
-         if (this.source) this.sourceList.currentView = this.source.mainView;
+         if (this.source) {
+            this.pending = null;
+            this.showSourceName(this.source.mainView);
+         } else if (this.pending) this.showSourceName(this.pending.view);
          else {
             this.summary.text = 'No usable source';
             this.spikeTarget.clear(); this.spikeTarget.addItem('Unavailable');
@@ -1961,7 +1995,7 @@ class SkyframeDialog extends Dialog {
    // prepared views, measured JPEGs or instance options for a comparison.
    switchPreview() {
       const p = this.preview, c = this.canvas;
-      if (this.running || !p) return;
+      if (this.running || this.pending || !p) return;
       if (c.comparison) {
          c.showComparison = !c.showComparison;
          this.sync();
@@ -2015,7 +2049,7 @@ class SkyframeDialog extends Dialog {
       if (keepComparison) this.switchPreview();
    }
    previewOutput() {
-      if (this.running || !this.source) return;
+      if (this.running || this.pending || !this.source) return;
       this.clearPreview();
       this.setTrace(false);
       this.stopping = false;
@@ -2133,6 +2167,7 @@ class SkyframeDialog extends Dialog {
       this.sync(true);
    }
    sync(rotating=false) {
+      if (this.pending) return;
       const f = this.frameState;
       if (!f) return;
       if (!rotating) this.rotationSize = {w:f.w,h:f.h};
@@ -2176,17 +2211,33 @@ class SkyframeDialog extends Dialog {
    }
    busy(on) {
       this.running = on;
+      const waiting = !!this.pending;
+      this.solveButton.visible = this.solveHint.visible = waiting;
+      this.solveButton.enabled = waiting && !on;
+      this.canvas.visible = this.hint.visible = this.outputBox.visible = !waiting;
+      this.frameBox.visible = !waiting && !this.preview;
+      this.details.visible = !waiting && !!this.preview;
+      if (waiting) {
+         this.summary.text = 'No plate solution';
+         this.summary.toolTip = this.solveButton.toolTip;
+         this.solveHint.text = on ? 'Preparing the selected image…' :
+            'Choose another image from the Source image list.\n\n'+
+            'To use this image, click the magnifying glass beside the selector.\n'+
+            'BlindSolver will try to solve a private copy.';
+         this.tagButton.hide();
+         for (const c of this.zoomTools) c.hide();
+      }
       this.sourceList.enabled = this.help.enabled = !on;
       if (this.expand) this.expand.enabled = !on;
       for (const c of [this.frameBox,this.outputBox,this.instance,this.reset,this.canvas,this.showCrop,
                        this.gridButton,this.tagButton,this.run,...this.zoomTools])
-         c.enabled = !on && !!this.source;
+         c.enabled = !on && !waiting && !!this.source;
       this.dismiss.icon = this.scaledResource(on ? ':/icons/media-stop.png' : ':/process-interface/cancel.png');
       this.dismiss.toolTip = on ? 'Stop after the current operation.' : 'Cancel and close.';
       if (!on) this.sync();
    }
    executeExport() {
-      if (this.running || !this.source) return;
+      if (this.running || this.pending || !this.source) return;
       this.stopping = false;
       this.busy(true);
       try {

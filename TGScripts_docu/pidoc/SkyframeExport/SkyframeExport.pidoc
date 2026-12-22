@@ -6,16 +6,16 @@
 \brief{Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG.}
 
 \description{
-Skyframe Export 0.11.2 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
+Skyframe Export 0.11.3 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
 
 The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.
 }
 
 \usage{
 \list[ordered,spaced]{
-   {Open a finished, stretched RGB or grayscale image. A screen stretch alone leaves the image data linear. The script ignores the ScreenTransferFunction, previews and masks.}
+   {Open a finished, stretched RGB or grayscale image. A screen stretch alone leaves the image data linear. The script ignores the ScreenTransferFunction, previews and masks applied to the source.}
    {Choose \s{Script > TG Scripts > Skyframe Export} after installation. To run a source copy, choose \s{Script > Execute Script File} and open SkyframeExport.js. Keep StarSpikeProtectionMask.js and the lib folder alongside it. Use PixInsight 1.9.6 build 1725 or later with V8 and the standard BlindSolver and AnnotateImage components.}
-   {Check \s{Source image} at the top of the dialog. The active image is selected by default. Choose a different open main image from the list if needed.}
+   {Check \s{Source image} at the top of the dialog. The active image is selected by default. If a mask is active, choose your finished image from the list. For an unsolved image, click the magnifying glass beside the selector only if you want to run BlindSolver.}
    {Review the initial north-up orientation. If diffraction spikes are detected, you can align them before setting the aspect ratio and crop.}
    {Check the object, year, JPEG limit and output folder. Click the picture button to preview the final dimensions, pixel data size and measured JPEG size. In preview, press \s{Space} or click the blue tag to show or hide annotations without changing your export choices.}
    {Select \s{Create annotated view} if you also want an annotated copy. Use the gears beside this checkbox to choose layers and set their appearance.}
@@ -28,9 +28,11 @@ The source file and open image stay unchanged. Annotations go on a separate, uns
 \section{Choose the source}{
 When the dialog opens, the selector measures the widest open main view name. Its width stays fixed as you switch images. Preview names do not affect the width. If a name is too wide for the screen, hover over the selector to read it in full. If a preview is active when you start the script, the selector uses its parent image. Dropping a New Instance icon on a main view selects that target. The icon does not store a source identifier.
 
-Selecting a new source discards the previous output preview, resets the framing and reads the new plate solution, object and year. The script checks for spikes again. The JPEG limit, annotation settings, grid preference and preferred spike direction carry over. The default destination follows the new source. A different folder you specified stays selected.
+If the selected view has no plate solution, the dialog waits for your choice. You can switch images immediately. The magnifying glass starts BlindSolver on a private copy. Opening the script, applying a New Instance or changing the selection never starts a solve. Framing, preview and export become available once the selected image has a plate solution.
 
-If a new image cannot be solved, the dialog keeps the last usable source and its frame. If the initial source cannot be used, select another image from the list. Export is disabled until a usable image is selected.
+Loading a new plate-solved source discards the previous output preview, resets the framing and reads the new plate solution, object and year. The script checks for spikes again. The JPEG limit, annotation settings, grid preference and preferred spike direction carry over. The default destination follows the new source. A different folder you specified stays selected.
+
+If you switch back before solving, the previous frame and preview are still available. If solving fails or you cancel, the dialog returns to the last usable source. If there is none, you can retry or choose another image.
 }
 
 \section{Frame the subject}{
@@ -153,7 +155,7 @@ The script first fits the clean JPEG to the limit by reducing the original crop 
 }
 
 \section{Plate solution and verification}{
-An existing plate solution supplies the local north and east directions. For an unsolved source, the installed BlindSolver engine attempts a solution on a private copy using the local astrometric index configured in Gaia preferences. This requires enough recognizable stars. If the index is missing or the field cannot be solved, configure the local index or solve the input with ImageSolver first.
+An existing plate solution supplies the local north and east directions. When you click the magnifying glass, the installed BlindSolver engine attempts a solution on a private copy using the local astrometric index configured in Gaia preferences. This requires enough recognizable stars. If the index is missing or the field cannot be solved, configure the local index or solve the input with ImageSolver first.
 
 PixInsight transforms linear solutions during reflection, cropping, rotation and resampling. When a geometric process discards a distortion model, Skyframe Export samples the original solution on a 25 by 25 grid and uses PixInsight's astrometry library to regenerate a spline solution for the new geometry.
 
@@ -167,7 +169,7 @@ Reset restores the original defaults, including the input folder, 25 MB limit, d
 }
 
 \section{Local files and privacy}{
-All image processing takes place inside PixInsight. Skyframe Export makes no network connections. It reads the local Gaia astrometric index only for an unsolved image. The optional AnnotateImage step uses catalogs and outlines installed with PixInsight. It writes no catalog, overlay or object-list files. It stores no independent preferences. Settings in a New Instance icon are part of that icon.
+All image processing takes place inside PixInsight. Skyframe Export makes no network connections. It accesses the local Gaia astrometric index only when you request a solution with the magnifying glass. The optional AnnotateImage step uses catalogs and outlines installed with PixInsight. It writes no catalog, overlay or object-list files. It stores no independent preferences. Settings in a New Instance icon are part of that icon.
 
 The script saves the clean JPEG and, if requested, the annotated JPEG in the chosen folder. The script creates no XISF files, including temporary ones. The clean image and optional annotated copy stay in separate PixInsight windows. You decide whether and where to save each one. A direct export uses the JPEG folder for the trial files. The picture button creates trial JPEGs in the system temporary directory (File.systemTempDirectory). When the pair needs further resizing, the preview also keeps the first clean JPEG and its hidden view so it can restore their dimensions if you turn off the second export.
 
