@@ -1,10 +1,10 @@
 \documentclass{PIScriptDoc}
 \script{StellarColorMatch}
-\keywords{stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch}
+\keywords{stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch}
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.6.5 uses the bright structure in a processed starless image as a color reference. It estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars.
+Stellar Color Match 0.12.2 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -12,15 +12,25 @@ Stellar Color Match 0.6.5 uses the bright structure in a processed starless imag
 \usage{
 1. Open a stretched starless RGB image. To create a composite, also open its aligned, nonlinear stars layer. Use stars on black prepared for Screen recombination. Both images must have identical dimensions, three RGB channels, no alpha and finite sample values from zero to one. Use the same color space for both images. An STF alone does not stretch the image data.
 
-2. Run StellarColorMatch.js with Script > Execute Script File. Check the two image selectors. The script recognizes matching names such as RGB and RGB_stars. Leave \s{Mode} and \s{Reference} on Automatic and \s{Optimize} off for the first run.
+2. Run StellarColorMatch.js with Script > Execute Script File. The image selectors start empty. Choose the \s{Starless} image and, for a composite, the \s{Stars} layer. Any view names work. Leave \s{Mode} and \s{Reference} on Automatic and \s{Optimize} off for the first run.
 
 Click \s{+} on the title bar in contained window mode to maximize the dialog in the workspace. In standard window mode use \s{+} on the preview toolbar. Click it again to restore the previous size.
 
-Hover over a symbol to see its action. The blue New Instance triangle and Reset are at bottom left. The row at bottom right contains the color wheel (Preview starless), gears (Build preview), green check mark (create or apply the result), red X (Cancel) and Help. During processing the red X becomes a Stop square.
+Hover over a symbol to see its action. The blue New Instance triangle and Reset are at bottom left. At bottom right, use the \s{Screen stars} switch to include or exclude the stars. Leave \s{Auto preview} checked for automatic updates. The green check mark creates or applies the result. The red X cancels and becomes a Stop square during processing. The last button opens Help.
 
-3. With both inputs selected, click \s{Build preview}. When enabled, starless optimization runs automatically before the Screen combination. \s{Preview starless} is optional and lets you inspect the starless image on its own. Zoom to 1:1 and click \s{Play} to compare the original and matched images. Inspect stellar cores, halos and faint stars over both dark sky and bright nebulosity.
+3. With both inputs selected, turn on \s{Screen stars}. The preview shows the composite automatically. Zoom to 1:1 and click \s{Play} to compare the original and matched images. Inspect stellar cores, halos and faint stars over both dark sky and bright nebulosity.
 
-4. To change the result, adjust the target, gain or SCNR amounts, then rebuild. Only a complete Screen preview enables the green check mark. Choose the destination and click the check mark to use the matched Screen result, even while blinking or viewing the difference. Select \s{Also keep adjusted stars} or \s{Also keep optimized starless} to retain individual layers. Cancel discards the preview. During processing, Stop requests cancellation after the current operation.
+4. To change the result, adjust the star MTF, target, gain, SCNR amounts or starless detail settings. Wait for the preview to update. Only a complete Screen preview enables the green check mark. Choose the destination and click the check mark to use the matched Screen result, even while blinking or viewing the difference. Select \s{Also keep adjusted stars} or \s{Also keep optimized starless} to retain individual layers. Cancel discards the preview. During processing, Stop requests cancellation after the current operation.
+}
+
+\section{Automatic previews and Screen stars}{
+\s{Auto preview} is on by default. Selecting the starless image starts the first preview. A process icon can restore saved inputs and start a preview when it opens. After a processing change the script waits 0.6 seconds for further edits, then processes the latest settings at full resolution. The previous image can stay visible while the status line shows progress. The green check mark is disabled immediately and remains unavailable until a new Screen preview succeeds.
+
+\s{Screen stars} starts off on a normal launch. Star brightness, saturation and SCNR controls are inactive while working on the starless image alone. Selecting a stars layer while the switch is off leaves the starless comparison in place. Turn the switch on to apply all enabled starless adjustments and screen in the processed stars. Switching never writes to the input images.
+
+The preview retains zoom, pan, the current comparison and the Statistics tab where possible. Blinking pauses during an update and resumes with the new images. If you are looking at an original image, use Step to inspect the adjusted version. Switching between starless and Screen selects the corresponding result.
+
+For large images, turn off \s{Auto preview} to make several edits before processing. Click the circular arrow, \s{Refresh preview}, when ready. The same button refreshes either view according to the Screen stars switch. If you stop a calculation, click the arrow to retry or change a setting to start a new automatic update. Changing the output destination or blink interval does not require reprocessing.
 }
 
 \section{Choose where to apply the result}{
@@ -40,65 +50,97 @@ Each preview starts by sampling the actual pixel values across the entire starle
 
 \s{Stars layer.} A black background is expected. The script looks at the brightest 0.1 percent of the sampled field. If P99.9 falls below 0.08, it also checks the maximum channel value of the entire image to catch isolated stars. A maximum below 0.04 stops processing. Otherwise the script requests confirmation for this faint or sparse field.
 
-If prompted, choose Yes only when you know that a permanent stretch has been applied. Choose No to return to the dialog. An STF only changes what you see. Confirmations apply to the current preview only. The \s{Statistics} tab shows the measured brightness percentiles as percentages and reports each input as Plausible or User confirmed.
+If prompted, choose Yes only when you know that a permanent stretch has been applied. Choose No to return to the dialog. An STF only changes what you see. If automatic preview needs confirmation, click \s{Refresh preview} to review the question. Automatic updates can reuse your answer for the same unchanged input in this dialog. The script rechecks the stretch on each run. No confirmation is saved in a process icon. The \s{Statistics} tab shows the measured brightness percentiles as percentages and reports each input as Plausible or User confirmed.
 
 These are practical warning thresholds. Pixel values alone cannot prove that a stretch has been applied. A linear image with a high background can pass, and a very dark nonlinear image can be flagged. Verify both inputs before combining them.
 }
 
+\section{Adjust the stars with MTF}{
+On \s{Color and stars}, set \s{MTF} to control the brightness of the stars. A value of 0.50 skips the transfer. Try 0.45 to brighten faint stars and their halos or 0.55 to subdue them. The control accepts 0.01 to 0.99. Make small changes and inspect the result at 1:1. The transfer changes brightness while keeping star positions fixed.
+
+The script applies the same midtones transfer to each channel through the RGB/K row of HistogramTransformation, leaving black and white fixed. It then measures the star signal, runs both enabled SCNR passes and adjusts saturation. Automatic matching uses the resulting stars against the processed starless background. Changing MTF can change which pixels qualify for measurement and the gain needed to reach the Screen target.
+
+Compare \s{Adjusted stars} with \s{Original stars} to see all star adjustments together. \s{Original Screen} always uses the untouched inputs.
+}
+
+\section{Enhance starless luminance}{
+Open \s{Starless detail}. Both filters start off. The number on the tab counts the enabled filters. You can use either filter alone or both together, even with starless saturation optimization off. You can choose the target before enabling a filter.
+
+\s{Apply to} controls both detail filters. Without a selected mask it is fixed at \s{Full image}. Enabling LHE or UnsharpMask then processes luminance across the entire starless image. After selecting a grayscale mask, choose \s{Starless image with mask} to limit these changes or \s{Starless image without mask} to keep full coverage. The mask is read-only.
+
+\s{LocalHistogramEqualization (LHE)} enhances local contrast. Start with a circular kernel radius of 64 pixels, a contrast limit of 2.00 and an amount of 0.30. Smaller radii emphasize finer structures. High contrast limits can make background noise more visible. The script uses an 8-bit local histogram.
+
+\s{UnsharpMask} sharpens edges. Start with a Gaussian sigma of 2.00 pixels and an amount of 0.35. Smaller sigma values target finer detail. Inspect bright edges at 1:1 and reduce the amount if halos or noise become prominent.
+
+The script extracts CIE Y luminance using the starless RGB working space. It runs LHE first and UnsharpMask second on that grayscale image. In masked mode it blends their combined result with the original luminance once. Black preserves the original pixel, white admits the full result and gray scales the change proportionally. It replaces only luminance in the RGB copy. Changing luminance can affect measured HSV saturation.
+
+The \s{Optimize} selector controls saturation separately. Select \s{Starless image with mask} for both operations to protect the same regions throughout. Each unmasked operation can also change areas where the mask is black. The script measures saturation after luminance processing, applies any color optimization and then measures the final reference for star matching.
+
+Turn off \s{Screen stars} to blink the original and processed versions or inspect \s{Starless difference}. Statistics show the mean CIE Y before and after the detail step and the number of changed luminance samples. The RGB difference and saturation statistics compare the original starless image with the result of all enabled starless adjustments.
+}
+
 \section{Check and optimize starless saturation}{
-First click \s{Preview starless} with \s{Optimize} off. No stars layer is needed. The saturation panel shows the median and 90th percentile (P90) of HSV saturation in the starless reference. P90 marks the beginning of the most colorful tenth of the sampled pixels. Leave optimization off if you are satisfied with the color.
+First turn off \s{Screen stars} and set \s{Optimize} to Off. No stars layer is needed. The saturation panel shows the median and 90th percentile (P90) of HSV saturation in the starless reference. P90 marks the beginning of the most colorful tenth of the sampled pixels. Leave optimization off if you are satisfied with the color.
 
-Choose \s{Full image} to adjust the starless image without a mask. Choose \s{Luminance mask} to restrict the adjustment with an open, aligned, single-channel grayscale image of the same dimensions. Select that image under \s{Mask}. Provide actual mask values from zero to one. The script does not generate a mask or use a display stretch as a mask.
+You can select an open, aligned, single-channel grayscale image under \s{Mask} before enabling adjustments. It must match the starless image dimensions and have values from zero to one. If the list is empty, open a grayscale mask in PixInsight and reopen the script. Selecting a mask alone leaves the preview unchanged.
 
-\s{The mask affects only the starless color adjustment.} Black retains the original starless pixel, white permits the entire adjustment and gray blends the two proportionally. The script never attaches the mask to an image. It runs both SCNR passes, the star saturation adjustment and the Screen combination without the mask. A star in a black mask area still contributes fully to Screen.
+With no mask selected, \s{Optimize} offers \s{Off} and \s{Full image}. Select a grayscale mask to choose between \s{Starless image without mask} and \s{Starless image with mask} for saturation. The \s{Apply to} setting on the \s{Starless detail} tab is independent. Clearing the mask switches any masked adjustments to \s{Full image}. Disabled adjustments stay off. Review the refreshed preview before applying the result.
+
+\s{The mask controls only the starless adjustments for which you enable it.} Black protects, white permits the entire adjustment and gray blends the two proportionally. The script never attaches the mask to an image. Stellar MTF, both SCNR passes, star saturation adjustment and Screen always run without a mask. A star in a black mask area still contributes fully to Screen.
 
 The \s{P90 goal} defaults to 0.70, or 70 percent saturation. This is an adjustable starting point. The script estimates a full-strength gain between 0.65 and 1.45 from the reference, tapers the change in shadows and near channel limits, then applies any mask. It leaves the starless gain at unity for fewer than 24 samples, P90 below 3 percent or a goal within one percentage point of the measurement. Gain limits, the mask and the available color range can prevent reaching the goal.
 
-Click \s{Preview starless} again. The preview opens on \s{Optimized starless}. Use Play or Step to compare the two starless versions. Once satisfied, click \s{Build preview} to include the stars. The script repeats the same optimization and measures bright structure across the resulting starless image after any mask blending. This measurement sets the automatic star target. Select Manual to hold the star gain fixed.
+The preview opens on \s{Optimized starless}. Use Play or Step to compare the two starless versions. Once satisfied, turn on \s{Screen stars} to include the stars. The script repeats the same optimization and measures bright structure across the resulting starless image after any mask blending. This measurement sets the automatic star target. Select Manual to hold the star gain fixed.
 }
 
 \section{Blink and inspect small differences}{
 Choose an image below the preview. The name beside the selector identifies its comparison image. \s{Play} alternates between the two at the current zoom and position. \s{Stop} holds the current frame. \s{Step} pauses playback and switches once. \s{Interval (s)} sets the time per image from 0.10 to 10 seconds, initially 0.75 seconds. The selector follows playback. You can change images while blinking. If playback is paused, selecting another image keeps it paused until you press Play. Opening Statistics pauses playback.
 
-\s{Original starless} and \s{Optimized starless} isolate the starless color change. In the complete preview, \s{Adjusted stars} and \s{Original stars} isolate the star processing. \s{Matched Screen} and \s{Original Screen} compare the combined result with a direct Screen of the two unmodified inputs.
+\s{Original starless} and \s{Optimized starless} show the combined starless luminance and color changes. In the complete preview, \s{Adjusted stars} and \s{Original stars} isolate the star processing. \s{Matched Screen} and \s{Original Screen} compare the combined result with a direct Screen of the two unmodified inputs.
 
 Choose \s{Starless difference} to locate small corrections. The script measures the largest absolute change in red, green or blue at each pixel before display rounding. The reference outline is excluded. Black means unchanged. Brighter gray marks a larger change. A display stretch based on the upper 99.5th percentile of nonzero changes makes small differences visible. It is calculated separately for each preview. Use the numerical measurements to compare different runs.
 
 Selecting Original starless or Starless difference always pairs that view with Optimized starless when optimization is enabled. Selecting Optimized starless directly restores the ordinary before and after comparison. The difference map is for inspection only. It never enters the Screen calculation or an output image.
 
-After \s{Preview starless}, selecting a stars image or changing the star saturation or SCNR settings leaves the starless comparison available. Changing the starless image, reference, mask, optimization mode or P90 goal requires a new starless preview. After \s{Build preview}, rebuild the composite whenever either layer's processing changes.
+A change to the reference, mask, detail settings, optimization mode or P90 goal updates both the preview and statistics. When automatic updates are off, click \s{Refresh preview} after your changes.
 }
 
 \section{Reading the statistics}{
-The \s{Statistics} tab reports the number of sampled reference pixels, median saturation and P90 before and after optimization. The script selects bright structure again after processing, so the two reference sample counts can differ. The P90 goal and gain describe the starless adjustment.
+The \s{Statistics} tab reports the number of sampled reference pixels, median saturation and P90 before and after optimization. With \s{Automatic}, the script selects bright structure again after processing. With \s{Background}, it reports the size and top-left coordinates of the chosen patch in pixels. The two sample counts can differ if pixels enter or leave the usable brightness range. The P90 goal and gain describe the starless adjustment.
 
 In a complete automatic preview, check \s{Star target source}, \s{Star reference median} and \s{Screen target}. The target is the measured median multiplied by \s{Target ×}, limited to 100 percent. To reach this target, the script adjusts saturation only in the stars layer and measures stellar P90 saturation after screening the stars into the starless image. The reference median shown on the left can describe a small preview while the star target comes from the entire optimized image.
 
 \s{Stars alone, P90} compares the original and adjusted stars on black. \s{Stars in Screen, P90} compares the two Screen combinations. The script measures all four images at the same star positions. Screen blends each star with the background beneath it, so the two P90 readings can differ. Compare the final Screen P90 to the Screen target.
 
-With optimization enabled, the remaining starless statistics cover the entire image, including protected pixels. Mean saturation and the number of pixels with saturation of at least 95 percent are shown for both images. The change counts distinguish altered RGB pixels, increases and decreases in saturation, and fully protected black mask pixels. Percentages use the full image area.
+With starless processing enabled, the remaining starless statistics cover the entire image, including protected pixels. Mean saturation and the number of pixels with saturation of at least 95 percent are shown for both images. The change counts distinguish altered RGB pixels, increases and decreases in saturation, and black mask pixels. Percentages use the full image area.
 
 Mean and peak absolute saturation changes are in percentage points (pp). For example, an increase from 45 to 46 percent is one percentage point. Largest channel change and the difference white level use normalized RGB samples from zero to one. A black difference image with zero changed pixels means that the starless samples are identical. Check the goal, the mask and the amount of color in the reference if you expected a change.
 }
 
 \section{Save a process icon}{
-Drag the blue \s{New Instance} triangle at bottom left onto the PixInsight desktop. You can do this before or after a preview. The icon stores input and mask identifiers and dimensions, the reference rectangle, optimization mode and goal, star settings, SCNR amounts, blink interval and output choices. Image pixels and preview bitmaps are excluded.
+Drag the blue \s{New Instance} triangle at bottom left onto the PixInsight desktop. You can do this before or after a preview. The icon stores input and mask identifiers and dimensions, the reference rectangle, Screen stars and Auto preview choices, optimization mode and goal, both detail filters and their scope, star MTF, color settings, SCNR amounts, blink interval and output choices. Image pixels and preview bitmaps are excluded. Older icons without these controls open with both filters off and MTF at 0.50.
 
-Open the icon globally and build a fresh preview. Automatic mode measures the images again. To save a particular star gain, switch to Manual before dragging the triangle. Save the process icons or your project in PixInsight to retain the icon across sessions.
+Open the icon globally. \s{Auto preview} starts a fresh preview unless you saved the icon in manual refresh mode. Older icons default to automatic previews and enable Screen stars when both inputs are available. Automatic mode measures the images again. To save a particular star gain, switch to Manual before dragging the triangle. Save the process icons or your project in PixInsight to retain the icon across sessions.
 
 The icon remembers direct application for the saved starless target. You must still build a complete preview and click the green check mark. Icons created before version 0.6.0 default to a new window.
 
-If a saved image is missing or has incompatible dimensions or color type, select it again. A missing luminance mask blocks masked processing until a suitable mask is selected or you change the optimization mode. On a matching starless image, \s{Saved reference} reuses the saved coordinates if the named preview was moved or deleted.
+If a saved input is missing or has incompatible dimensions or color type, its selector stays empty. If a saved adjustment required an unavailable mask, the script shows a warning, previews that adjustment on the full starless image and defaults to creating a new output window. Select a replacement mask and choose the masked options again to restore protection. On a matching starless image, \s{Saved reference} reuses the saved coordinates if the named preview was moved or deleted.
 }
 
 \section{Choosing the reference}{
-Automatic reference selection samples a grid across the starless frame. It excludes dark and nearly clipped pixels, then uses a brightness threshold based on the upper fifth of the field and the estimated background variation. The median HSV saturation of the selected structure appears under \s{Reference median}.
+\s{Automatic} samples a grid across the starless frame. It excludes dark and nearly clipped pixels, then uses a brightness threshold based on the upper fifth of the field and the estimated background variation. The median HSV saturation of the selected structure appears under \s{Reference median}.
 
-To choose a specific nebula, dust lane or galaxy, draw a PixInsight preview at least 8 by 8 pixels across on the starless image before launching the script. Select it under \s{Reference}. A yellow rectangle in the starless view marks the measured area. The script samples the original main image inside that rectangle, ignoring dark and nearly clipped pixels. It processes the entire image in either mode.
+\s{Background} finds a dark, even patch without requiring a PixInsight preview. Turn off \s{Screen stars} to see its yellow outline. The same rectangle is used on the original and processed starless images. The outline appears only in the display. The script creates no PixInsight preview and uses no mask to select the patch. A process icon remembers the mode and finds the background again on the current input.
 
-With \s{Optimize} off, the selected reference provides the automatic star target directly. A preview of nearly neutral background can greatly reduce star saturation. For a typical nebula, start with Automatic or choose a preview of the nebula itself.
+The script samples up to 12 by 12 tiles inside the image border. Each candidate needs at least 24 usable samples and at least 95 percent usable coverage. A usable sample has all channels above zero and a brightest channel from 0.025 up to, but excluding, 0.98. The script estimates dark sky from the tenth percentile of the tile medians in RGB luma. It chooses the tile with the smallest sum of two values, the distance of its median from this estimate and its internal P90 minus P10 luma spread. Saturation plays no part in choosing the patch.
 
-With \s{Full image} or \s{Luminance mask} selected, the preview guides the starless adjustment. The automatic star target always uses bright structure sampled across the complete optimized starless image. A protected patch of background can remain unchanged while the subject gains color. The script measures the actual result even when the starless gain reaches its limit or the mask prevents reaching the P90 goal.
+Inspect the outline, especially when nebulosity fills the frame. The patch can contain faint dust or a gradient. If no suitable patch is found or the selection includes your subject, choose \s{Automatic} or a named preview. If a preview is already named Background, the built-in choice appears as \s{Background (auto)} and the existing preview retains its name.
+
+To choose a specific nebula, dust lane or galaxy, draw a PixInsight preview at least 8 by 8 pixels across on the starless image before launching the script. Select it under \s{Reference}. A yellow rectangle in the starless view marks the measured area. The script samples the starless image inside that rectangle before and after processing, ignoring dark and nearly clipped pixels. The reference controls the measurement only. Processing still covers the full image, subject to any enabled mask.
+
+With \s{Optimize} off, the selected reference provides the automatic star target after any luminance processing. A background with little color can greatly reduce star saturation. For a typical nebula, start with Automatic or choose a preview of the nebula itself.
+
+With starless saturation optimization enabled, the selected background or named preview guides the starless adjustment. The automatic star target always uses bright structure sampled across the complete optimized starless image. A protected patch of background can remain unchanged while the subject gains color. The script measures the actual result even when the starless gain reaches its limit or the mask prevents reaching the P90 goal.
 }
 
 \section{How to interpret the match}{
@@ -116,9 +158,9 @@ The match is an aesthetic estimate. It cannot determine physical stellar colors,
 }
 
 \section{Green and magenta}{
-Both controls default to 0.80. Reset restores these amounts. Existing process icons retain the values saved in them. Green runs SCNR with Maximum Neutral to reduce green above both red and blue. Magenta inverts the stars, runs green SCNR with Maximum Neutral and inverts the result again. This raises green where it falls below both red and blue. Green values already between red and blue are left alone. The script restores the original weighted brightness before adjusting chroma.
+Both controls default to 0.80. Reset restores these amounts. Existing process icons retain the values saved in them. Green runs SCNR with Maximum Neutral to reduce green above both red and blue. Magenta inverts the stars, runs green SCNR with Maximum Neutral and inverts the result again. This raises green where it falls below both red and blue. Green values already between red and blue are left alone. The script restores the weighted stellar brightness measured after any MTF adjustment before adjusting chroma.
 
-Set either amount to zero to skip that pass. Reduce the amount if the layer includes intentional green or magenta. To reproduce a direct Screen combination, turn starless optimization off, set both amounts to zero and choose Manual with gain 1.00. Neither SCNR pass processes the starless image.
+Set either amount to zero to skip that pass. Reduce the amount if the layer includes intentional green or magenta. To reproduce a direct Screen combination, turn off both detail filters and starless saturation optimization, set MTF to 0.50, set both amounts to zero and choose Manual with gain 1.00. Neither SCNR pass processes the starless image.
 }
 
 \section{Outputs and storage}{
