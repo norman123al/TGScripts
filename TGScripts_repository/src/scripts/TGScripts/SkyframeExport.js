@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.10.1"
+#define VERSION "0.11.0"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -28,12 +28,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.10.1 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.11.0 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.10.1', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.11.0', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -206,7 +206,7 @@ function sfNames(win) {
       return k ? k.value.replace(/^'|'$/g,'').trim() : '';
    }
    const date = field('Observation:Time:Start','DATE-OBS').match(/\b[12]\d{3}\b/);
-   return {object:field('Observation:Object:Name','OBJECT') || File.extractName(win.filePath) || v.id,
+   return {object:field('Observation:Object:Name','OBJECT') || (win.filePath ? File.extractName(win.filePath) : ''),
            year:date ? +date[0] : new Date().getFullYear()};
 }
 
@@ -359,11 +359,51 @@ function sfOutputPaths(folder, object, year, saveAnnotated=false) {
    const stem = sfStem(object,year);
    const base = dir.replace(/\/$/,'')+'/'+stem;
    const jpg = base+'.jpg', annotatedJpg = saveAnnotated ? base+'_annotated.jpg' : null;
-   sfVacant(jpg);
-   if (annotatedJpg) sfVacant(annotatedJpg);
    // PixInsight appends a unique suffix if a view already uses this identifier.
    const viewId = stem.replace(/[^A-Za-z0-9_]/g,'_').replace(/^(?=[0-9])/,'_');
    return {dir,jpg,annotatedJpg,viewId};
+}
+
+// Tie an overwrite decision to the contents seen before the prompt. File
+// times alone can miss edits of the same size within a single second.
+function sfOutputStamp(path,sourcePath) {
+   TGFileProtection.assertOutsideInstallation(path,SF_TITLE);
+   const info = new FileInfo(path);
+   if (!info.exists) return null;
+   sfRequire(info.isFile && !info.isSymbolicLink && info.isWritable,
+      'Choose a different destination. This path is not a writable regular file.\n'+path);
+   sfRequire(!sourcePath || !File.exists(sourcePath) || !File.sameFile(path,sourcePath),
+      'The output would replace the source image. Change the object, year or folder.\n'+path);
+   const file = new File;
+   file.openForReading(path);
+   let hash = 0n;
+   try {
+      for (let left=info.size; left>0; ) {
+         const count = Math.min(left,1048576);
+         const bytes = file.read(DataType.ByteArray,count);
+         try { hash = bytes.hash64(hash); }
+         finally { bytes.clear(); }
+         left -= count;
+      }
+   } finally { file.close(); }
+   return info.size+'-'+info.lastModified.getTime()+'-'+hash.toString(16);
+}
+function sfConfirmOverwrite(paths) {
+   const message = (paths.length===1 ? 'Replace this existing JPEG?' : 'Replace both existing JPEGs?')+
+      '\n\n'+paths.join('\n\n')+'\n\nChoose No to keep the files and return to Skyframe Export.';
+   return new MessageBox(message,SF_TITLE,StdIcon.Warning,StdButton.Yes,StdButton.No,StdButton.NoButton,1,1).execute()===StdButton.Yes;
+}
+function sfPlanOverwrite(out,sourcePath,confirmOverwrite) {
+   const existing = [];
+   for (const path of [out.jpg,out.annotatedJpg]) if (path) {
+      const stamp = sfOutputStamp(path,sourcePath);
+      if (stamp!==null) existing.push({path,stamp});
+   }
+   if (existing.length) {
+      sfRequire(typeof confirmOverwrite==='function','Already exists. Confirmation required.\n'+existing[0].path);
+      if (confirmOverwrite(existing.map(item=>item.path))!==true) return null;
+   }
+   return existing;
 }
 
 function sfSameProfile(a,b) {
@@ -804,36 +844,66 @@ function sfPrepare(source,ref,f,limit,status,dir,preview,annotate=false,settings
       return pair;
    } catch (e) { sfDiscard(pair); throw e; }
 }
-function sfPublish(pair,out) {
+function sfPublish(pair,out,existing=[],sourcePath='') {
    sfRequire(!!pair.annotatedFile===!!out.annotatedJpg,'The requested JPEGs changed. Please preview again.');
    if (pair.annotatedFile)
       sfRequire(pair.width===pair.annotatedFile.width && pair.height===pair.annotatedFile.height,
          'The two JPEGs must have identical dimensions.');
    sfCheckTrial(pair,pair.limit);
    if (pair.annotatedFile) sfCheckTrial(pair.annotatedFile,pair.limit);
-   sfVacant(out.jpg);
-   if (out.annotatedJpg) sfVacant(out.annotatedJpg);
-   // moveFile refuses an existing destination. If the second move fails,
-   // return the first JPEG to its trial path for normal cleanup.
-   File.moveFile(out.jpg,pair.jpg);
-   if (out.annotatedJpg) {
-      try { File.moveFile(out.annotatedJpg,pair.annotatedFile.jpg); }
-      catch (e) {
-         try {
-            sfCheckTrial({...pair,jpg:out.jpg},pair.limit);
-            sfVacant(pair.jpg);
-            File.moveFile(pair.jpg,out.jpg);
-         } catch (rollback) {
-            throw Error('Could not save the annotated JPEG. Check the clean JPEG at '+out.jpg+'\n'+e+'\n'+rollback);
-         }
-         throw e;
+   const outputs = [{path:out.jpg,trial:pair}];
+   if (out.annotatedJpg) outputs.push({path:out.annotatedJpg,trial:pair.annotatedFile});
+   for (const {path} of outputs)
+      if (!existing.some(item=>item.path===path)) sfVacant(path);
+
+   // Keep the previous files in the destination folder until the entire
+   // requested set is in place. moveFile always refuses occupied targets.
+   const backups = [], published = [];
+   try {
+      for (const {path,stamp} of existing) {
+         const backup = File.uniqueFileName(out.dir,20,'.skyframe-backup-','.jpg');
+         sfVacant(backup);
+         sfRequire(sfOutputStamp(path,sourcePath)===stamp,
+            'The file changed after confirmation. Please export again.\n'+path);
+         File.moveFile(backup,path);
+         backups.push({path,backup,stamp});
       }
+      for (const item of outputs) {
+         sfVacant(item.path);
+         File.moveFile(item.path,item.trial.jpg);
+         published.push(item);
+      }
+   } catch (e) {
+      const failures = [];
+      for (const {path,trial} of published.reverse())
+         try {
+            sfCheckTrial({...trial,jpg:path},pair.limit);
+            sfVacant(trial.jpg);
+            File.moveFile(trial.jpg,path);
+         } catch (rollback) { failures.push('Check the new JPEG at '+path+'\n'+rollback); }
+      for (const {path,backup} of backups.reverse())
+         try {
+            sfVacant(path);
+            TGFileProtection.assertOutsideInstallation(backup,SF_TITLE);
+            File.moveFile(path,backup);
+         } catch (rollback) { failures.push('Previous file for '+path+' remains at '+backup+'\n'+rollback); }
+      if (failures.length) throw Error(String(e)+'\n\n'+failures.join('\n\n'));
+      throw e;
    }
+   for (const {backup,stamp} of backups)
+      try {
+         sfRequire(sfOutputStamp(backup,sourcePath)===stamp,'The backup changed.');
+         sfRemove(backup);
+      } catch (e) {
+         console.warningln('Previous JPEG retained at '+backup+'  '+String(e));
+      }
 }
-function sfExport(source,ref,f,options,status,preview=null) {
+function sfExport(source,ref,f,options,status,preview=null,confirmOverwrite=null) {
    const limit = sfLimit(options.mb);
    const saveAnnotated = options.annotate && options.saveAnnotated;
    const out = sfOutputPaths(options.folder,options.object,options.year,saveAnnotated);
+   const existing = sfPlanOverwrite(out,source.filePath,confirmOverwrite);
+   if (existing===null) return null;
    const pair = preview || sfPrepare(source,ref,f,limit,status,out.dir,false);
    try {
       sfRequire(pair.key===sfPreviewKey(f,limit),'The frame or JPEG limit changed. Preview again.');
@@ -848,7 +918,7 @@ function sfExport(source,ref,f,options,status,preview=null) {
       win.show();
       if (annotated) annotated.show();
       (annotated || win).bringToFront();
-      sfPublish(pair,out);
+      sfPublish(pair,out,existing,source.filePath);
       // The visible results now belong to the user.
       const annotatedFile = pair.annotatedFile ? {...pair.annotatedFile,jpg:out.annotatedJpg} : null;
       if (pair.originalClean.jpg===pair.jpg) pair.originalClean = null;
@@ -1556,7 +1626,7 @@ class SkyframeDialog extends Dialog {
 
       const out = this.outputBox = group('Export');
       this.object = field(out,'Object',new Edit(out));
-      this.object.toolTip = 'Object name for the view and JPEG. Check the suggested name before exporting.';
+      this.object.toolTip = 'Object name for the view and JPEG. Enter it if the image has no object metadata or filename.';
       this.year = field(out,'Year',sfNumber(out,1000,9999,0,'Observation year for the output names.'));
       this.limit = field(out,'JPEG limit',sfNumber(out,.01,1000,2,'Strict upper limit for each JPEG in decimal megabytes. All views and JPEGs share the same pixel dimensions.'),sfLabel(out,'MB'));
       this.limit.setValue(25);
@@ -1662,7 +1732,7 @@ class SkyframeDialog extends Dialog {
       this.help = sfIcon(this,'process-interface/browse-documentation','Open the Skyframe Export PiDoc guide.',()=>{
          try { sfHelp(); } catch (e) { this.report(e); }
       });
-      this.run = sfIcon(this,'process-interface/execute','Save the clean JPEG and any selected annotated JPEG, then open the unsaved views. On Windows, mountvol.exe /L checks the output volume.',()=>this.executeExport());
+      this.run = sfIcon(this,'process-interface/execute','Save the selected JPEGs and open the unsaved views. Replacing an existing JPEG requires confirmation. On Windows, mountvol.exe /L checks the output volume.',()=>this.executeExport());
       this.dismiss = sfIcon(this,'process-interface/cancel','Cancel and close.',()=>{
          if (this.running) { this.stopping = true; this.status.text = 'Stopping after this operation…'; }
          else this.cancel();
@@ -2073,7 +2143,11 @@ class SkyframeDialog extends Dialog {
       this.stopping = false;
       this.busy(true);
       try {
-         const out = sfExport(this.source,this.ref,this.frameState,this.options(),message=>this.progress(message),this.preview);
+         const out = sfExport(this.source,this.ref,this.frameState,this.options(),message=>this.progress(message),this.preview,sfConfirmOverwrite);
+         if (!out) {
+            this.status.text = 'Export canceled. Existing JPEGs were kept.';
+            return;
+         }
          const extra = out.annotatedFile;
          const report = 'Plate solution verified at 81 positions per view.\n\n'+
             'Clean JPEG  ·  '+out.width+' × '+out.height+' px  ·  '+out.bytes+' bytes\n'+out.jpg+

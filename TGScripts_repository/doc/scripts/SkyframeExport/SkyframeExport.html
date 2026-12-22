@@ -64,7 +64,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Skyframe Export 0.10.1 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
+<p>Skyframe Export 0.11.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
 <p>The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.</p>
    </div>
 </div>
@@ -82,7 +82,7 @@
 <li class="pidoc_spaced_list_item">Check the object, year, JPEG limit and output folder. Click the picture button to preview the final dimensions, pixel data size and measured JPEG size. In preview, press <strong>Space</strong> or click the blue tag to show or hide annotations without changing your export choices.</li>
 <li class="pidoc_spaced_list_item">Select <strong>Create annotated view</strong> if you also want an annotated copy. Use the gears beside this checkbox to choose layers and set their appearance.</li>
 <li class="pidoc_spaced_list_item">Check <strong>Save annotated JPEG</strong> to write a second JPEG with the same pixel dimensions and per-file size limit as the clean JPEG.</li>
-<li class="pidoc_spaced_list_item">Click the green check mark to save the requested JPEGs and open the views. The completion message lists the view identifiers and each file's dimensions, size and path.</li>
+<li class="pidoc_spaced_list_item">Click the green check mark to save the requested JPEGs and open the views. If a JPEG already exists, review the listed paths and choose <strong>Yes</strong> to replace those files. The completion message lists the view identifiers and each file's dimensions, size and path.</li>
 <li class="pidoc_spaced_list_item">To keep either view, select it, choose <strong>File &gt; Save As</strong> and select XISF. Repeat for the other view if you want both.</li>
 </ol>
 
@@ -213,9 +213,10 @@
    <h3 class="pidoc_sectionTitle">11&emsp;Names and destinations</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Names_and_destinations', this );">[hide]</p>
    <div id="Names_and_destinations">
-<p>The suggested object comes from Observation:Object:Name, the OBJECT keyword, the file stem or the main view identifier. The suggested year comes from the observation start date or the current year. Both fields are editable. Both JPEG filenames use an underscore for each run of spaces or invalid filename characters. The object field and output folder keep their spaces.</p>
+<p>The suggested object comes from Observation:Object:Name, the OBJECT keyword or the source filename without its extension. If none is available, <strong>Object</strong> stays blank. Enter the object name before export. The script never substitutes the PixInsight view identifier. The suggested year comes from the observation start date or the current year. Both fields are editable. Both JPEG filenames use an underscore for each run of spaces or invalid filename characters. The object field and output folder keep their spaces.</p>
 <p>For object Barnard 35 and year 2026 the JPEG is <strong>Barnard_35_2026_astrobin.jpg</strong> and the new view is <strong>Barnard_35_2026_astrobin</strong>. PixInsight identifiers use letters, digits and underscores. The script replaces other characters and prefixes an underscore if the name starts with a digit. PixInsight adds a suffix if another view has that name.</p>
-<p>The script checks all requested filenames before exporting. A file or folder at either requested path prevents export and is left untouched. An existing XISF is left untouched and does not prevent export.</p>
+<p>If one or both selected JPEGs already exist, a single confirmation lists the files that would be replaced. Choose <strong>Yes</strong> to continue. The default is <strong>No</strong>. Choosing No, pressing Escape or closing the prompt cancels the entire export and keeps the current preview. You can then change the object, year or folder and try again. A New Instance never stores permission to overwrite.</p>
+<p>Only the selected JPEGs can be replaced. Saving just the clean JPEG leaves any existing annotated JPEG alone. Skyframe Export refuses to overwrite the input image, a folder, a symbolic link or a read-only file. If a destination changes after confirmation, export stops. Existing XISF files are unaffected.</p>
 <p>JPEG folder defaults to the input file's directory. Type an existing absolute folder path or use the folder symbol to choose one. For an unsaved image, choose a folder explicitly. Use a direct local path outside the PixInsight installation.</p>
    </div>
 </div>
@@ -253,9 +254,10 @@
    <h3 class="pidoc_sectionTitle">15&emsp;Local files and privacy</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Local_files_and_privacy', this );">[hide]</p>
    <div id="Local_files_and_privacy">
-<p>All image processing takes place inside PixInsight. Skyframe Export makes no network connections. It reads the local Gaia astrometric index only for an unsolved image. The optional AnnotateImage step uses catalogs and outlines installed with PixInsight. It writes no catalog, overlay or object-list files. It stores no independent preferences or recovery data. Settings in a New Instance icon are part of that icon.</p>
+<p>All image processing takes place inside PixInsight. Skyframe Export makes no network connections. It reads the local Gaia astrometric index only for an unsolved image. The optional AnnotateImage step uses catalogs and outlines installed with PixInsight. It writes no catalog, overlay or object-list files. It stores no independent preferences. Settings in a New Instance icon are part of that icon.</p>
 <p>The script saves the clean JPEG and, if requested, the annotated JPEG in the chosen folder. The script creates no XISF files, including temporary ones. The clean image and optional annotated copy stay in separate PixInsight windows. You decide whether and where to save each one. A direct export uses the JPEG folder for the trial files. The picture button creates trial JPEGs in the system temporary directory (File.systemTempDirectory). When the pair needs further resizing, the preview also keeps the first clean JPEG and its hidden view so it can restore their dimensions if you turn off the second export.</p>
-<p>Temporary JPEG filenames start with .skyframe-. The script removes working files when you leave or replace a preview, finish, cancel or encounter an error. If a crash interrupts processing, check the system temporary directory and the output folder for leftover .skyframe- files. PixInsight manages its usual memory and swap storage.</p>
+<p>Temporary JPEG filenames start with .skyframe-. The script removes working files when you leave or replace a preview, finish, cancel or encounter an error. PixInsight manages its usual memory and swap storage.</p>
+<p>After you confirm replacement and the new outputs pass verification, Skyframe Export moves the previous JPEGs to temporary names starting with .skyframe-backup- in the destination folder. It keeps these backups until all requested JPEGs have been saved. If saving fails, the script attempts to restore the previous files and reports the paths of any backups it cannot restore. After an interruption, check the output folder for .skyframe-backup- files before removing leftover .skyframe- files from that folder or the system temporary directory.</p>
 <p>On Windows the shared path check runs the Windows System32 utility mountvol.exe with the read-only /L option to identify local volumes and reject redirected paths. It makes no mount changes and processes no image data. The script launches no other external programs.</p>
    </div>
 </div>
@@ -275,7 +277,7 @@
 </div>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-22 12:26:35 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-22 14:19:40 UTC</p>
 </div>
 <br/>
 <br/>
