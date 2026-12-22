@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1725:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="034df9c19987fd2549a19f3c6091ea86d3b65187" type="script" releaseDate="20261222161052">
+      <package fileName="TGScripts_repository.tar.gz" sha1="3b60f9cf2092f1f57414410dfe39c7e9fe63f485" type="script" releaseDate="20261222221445">
          <title>
-            TGScripts - Stellar Color Match 0.12.3 and Skyframe Export 0.11.2
+            TGScripts - Stellar Color Match 0.12.3 and Skyframe Export 0.11.3
          </title>
          <remove>
             src/scripts/TGScripts
@@ -42,7 +42,7 @@
                Stellar Color Match 0.12.3 lets you adjust star brightness before matching saturation and combining the layers with Screen. Enhance starless luminance with LocalHistogramEqualization and UnsharpMask, choose a background reference and compare changes with automatic previews. The difference view now keeps protected pixels black on 8-bit and 16-bit integer images.
             </p>
             <p>
-               Skyframe Export 0.11.2 prepares images for AstroBin. Crop and rotate a plate-solved image, preview annotations and export size-limited sRGB JPEGs with matching dimensions. Right-angle rotations preserve edge pixels, grayscale exports use three equal RGB channels, and you can confirm replacements before overwriting existing files.
+               Skyframe Export 0.11.3 prepares images for AstroBin. Crop and rotate a plate-solved image, preview annotations and export size-limited sRGB JPEGs with matching dimensions. If the active image is an unsolved mask, you can immediately choose another source. To solve an image, click the magnifying glass beside the source selector. BlindSolver works on a private copy.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -51,4 +51,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-22T16:12:18.253Z" encoding="Base64">fck3fQSDKuiQJ0RhQrwNm1Ej4i+nDYrg1dNAcVTuLbxP7rbTQ+TOye6FiPdmftIx10foA0PialSZLtU6sQaXBg==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-22T22:16:07.458Z" encoding="Base64">rpo0+I43Uxn7DPuQUfNgMr3VGxP/GJOOzwswkCNN/11zN7JFS84+EmUNSoXvsJ26/QMjepinjIyozfUERV8bCw==</Signature>
