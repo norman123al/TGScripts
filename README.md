@@ -40,6 +40,7 @@ To run a script manually, download or clone this repository. Keep the script wit
 - **PixInsight** 1.9.5 or later with the V8 scripting engine. **Astro Bucket List** requires **PixInsight 1.9.6 build 1725 or later**. **Subframe Quality Review** requires **PixInsight 1.9.6 build 1723 or later** and ImageAnalysis.
 - **LRGB Deconvolution Match:** requires an installed, licensed **BlurXTerminator** with its AI model.
 - **LRGB Stretch Balance** uses the native **MultiscaleAdaptiveStretch** and **LRGBCombination** processes. Start with registered, linear L and RGB images of the same dimensions.
+- **Skyframe Export** requires PixInsight 1.9.6 build 1725 or later. Open a plate-solved image or configure Gaia's local astrometric index for BlindSolver.
 - **BBStarReduction:** [StarXTerminator](https://www.rc-astro.com/resources/StarXTerminator/) for automatic star removal, or an existing matching starless image.
 
 The current updater package requires PixInsight 1.9.6 build 1725 or later. Check the script requirements above when running the repository source.
@@ -69,6 +70,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.3.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;21 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
+| [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.10.1 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | 2026&#8209;12&#8209;22 (source) |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
 | [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.6.5 | Adjusts star color to match the starless reference after Screen, with optional masked starless optimization. | 2026&#8209;12&#8209;21 |
 | [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.0.4 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
@@ -276,6 +278,24 @@ Matches a target’s **intensity scale to a reference** using a selected region 
 ![ROI Linear Fit dialog with source and target selection, ROI coordinates, rejection limits, and plot settings](TGScripts_repository/doc/scripts/ROILinearFit/images/ROILinearFit_main_screen.jpg)
 
 </details>
+
+### Skyframe Export
+
+**Version 0.10.1** · Source update 2026-12-22
+
+Select a finished nonlinear image from the Source image list. The selector defaults to the active image. Its width is set once to fit the widest open main view name. Skyframe Export uses its plate solution to orient north up and east left. Drag the frame, rotate it, set exact dimensions or lock an aspect ratio. The arrows beside Width and Height maximize either dimension at the current angle. With the aspect ratio locked, both dimensions grow together. If the script detects diffraction spikes, use the gears to align them automatically or the brush to trace one. Choose the closest multiple of 45° or select 0°, 45° or 90°. The spike controls stay disabled when the image has no reliable pattern.
+
+Use the picture button to see the final dimensions, aspect ratio, sky orientation, scale, uncompressed pixel data size and measured JPEG size. In the brush and output preview, scroll over a detail to zoom up to 16:1. Right-drag to pan in either mode. Left-drag to trace a spike or pan the output preview.
+
+The script transforms a copy to sRGB and measures the quality-100 JPEG. It resizes the clean crop as needed to stay below your JPEG limit, which defaults to 25 MB. It verifies the plate solution at 81 positions, saves the JPEG in the source folder or another folder you choose, and opens the matching image as an unsaved PixInsight view. Spaces in the object name become underscores.
+
+Use the gears beside **Create annotated view** to select the coordinate grid, constellation layers, reference lines and eight local catalogs. Set marker and label colors, opacity, line widths and font sizes for each layer. Save a New Instance to reuse your settings.
+
+Enable **Create annotated view** for a second unsaved view. Skyframe Export uses the PixInsight AnnotateImage engine on a copy of the final crop. In preview, press **Space** or click the **blue tag** immediately left of the picture button to show or hide annotations. This keeps your zoom, pan and export settings unchanged. You can compare the images even with **Create annotated view** off. The source, clean view and main JPEG stay free of annotations. Choose **File > Save As** for each view you want to keep.
+
+Enable **Save annotated JPEG** to write a second file ending in `_annotated.jpg` in the same folder. The limit applies to each JPEG separately. The preview shows both measured sizes and their shared pixel dimensions. If either JPEG reaches the limit, Skyframe Export resizes both views and both JPEGs together. It verifies the plate solution at 81 positions on each final view and checks that all four outputs have identical pixel dimensions.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/SkyframeExport.js) · [Guide](TGScripts_repository/doc/scripts/SkyframeExport/SkyframeExport.html) · [PiDoc source](TGScripts_docu/pidoc/SkyframeExport/SkyframeExport.pidoc)
 
 ### Star Spike Protection Mask
 
