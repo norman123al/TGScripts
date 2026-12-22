@@ -64,7 +64,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Skyframe Export 0.11.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
+<p>Skyframe Export 0.11.2 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
 <p>The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.</p>
    </div>
 </div>
@@ -109,7 +109,7 @@
 <li><strong>Move.</strong> Drag inside the frame or double-click the point you want at its center. Center X and Center Y refer to the original image, in pixels from its left and top edges. The readout shows the celestial coordinates of the center in degrees.</li>
 <li class="pidoc_spaced_list_item"><strong>Resize.</strong> Drag a side or corner handle. Use the mouse wheel to shrink or expand around the center. Width and Height are measured in source pixels before the JPEG size check. The frame stays within the rotated image, so an enlargement can shift its center or stop at an edge.</li>
 <li class="pidoc_spaced_list_item"><strong>Maximize width or height.</strong> Click the horizontal arrows beside Width to use the widest crop that fits at the current angle. Click the vertical arrows beside Height for the tallest crop. With Lock aspect ratio off, the other dimension stays fixed. With the lock on, both dimensions grow together. The crop center moves only as needed to keep the frame within the image.</li>
-<li class="pidoc_spaced_list_item"><strong>Rotate.</strong> Drag outside the frame, use the slider, or enter an angle in degrees. Positive angles turn the image clockwise after any horizontal reflection. Rotation can reduce the available width and height.</li>
+<li class="pidoc_spaced_list_item"><strong>Rotate.</strong> Drag outside the frame, use the slider, or enter an angle in degrees. Positive angles turn the image clockwise after any horizontal reflection. Rotation can reduce the available width and height. At 0°, ±90° and 180°, the crop follows whole pixel boundaries. Rotation and reflection preserve the samples along all four edges without interpolation.</li>
 <li class="pidoc_spaced_list_item"><strong>Choose a ratio.</strong> A preset locks the ratio. Original uses the source width divided by its height. For a custom ratio, unlock, enter both dimensions and check Lock aspect ratio. Changing either dimension now adjusts the other, subject to whole-pixel rounding. The four-square fitting button centers and expands the crop at the current angle.</li>
 <li class="pidoc_spaced_list_item"><strong>Orient.</strong> The up arrow places north up and east left at the crop center. It sets Mirror horizontally when the solution indicates reversed parity. The curved arrow restores the source orientation and fits the crop. North can vary across a wide field. Click the up arrow again after moving the frame to align at its new center.</li>
 </ul>
@@ -226,7 +226,8 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Color_and_JPEG_size', this );">[hide]</p>
    <div id="Color_and_JPEG_size">
 <p>The script copies the current samples and storable metadata into a private image window. It checks the source ICC profile against the default and installed profiles. For an embedded profile that cannot be matched, it can read the original local file as a private copy and use the matching profile with the current pixels. If the profile cannot be reproduced, install it or convert a separate copy to sRGB first. It applies ICCProfileTransformation to sRGB IEC61966-2.1 using relative colorimetric intent and black point compensation. For an untagged source PixInsight uses its default source profile. Check the source profile first if the colors are unexpected.</p>
-<p>After reflection and framing with PixInsight's geometric processes, the script writes a trial JPEG with the native encoder at quality 100 and an embedded ICC profile. The default <strong>25.00 MB</strong> means strictly fewer than 25,000,000 bytes. You can set 0.01 to 1000.00 decimal MB. A larger limit may exceed the zoom limit of the upload service.</p>
+<p>The clean view stays grayscale for a grayscale source. For the clean JPEG, the script copies each converted gray value into all three RGB channels. Alpha channels stay in the views and are excluded from JPEGs.</p>
+<p>After framing, the script writes a trial JPEG with the native encoder at quality 100 and an embedded sRGB profile. Before saving, it verifies the encoded dimensions, the three RGB channels and the embedded profile. The default <strong>25.00 MB</strong> means strictly fewer than 25,000,000 bytes. You can set 0.01 to 1000.00 decimal MB. A larger limit may exceed the zoom limit of the upload service.</p>
 <p>The script first fits the clean JPEG to the limit by reducing the original crop proportionally as needed. If you save only the clean JPEG, both views use those dimensions. If the annotated JPEG requires a further reduction, each trial resamples the same starting images together. The final dimensions apply to both JPEGs and both views. A JPEG dimension cannot exceed 65,500 pixels. Sizing prioritizes keeping the chosen quality and staying below the limit, so some unused space is normal.</p>
    </div>
 </div>
@@ -236,7 +237,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Plate_solution_and_verification', this );">[hide]</p>
    <div id="Plate_solution_and_verification">
 <p>An existing plate solution supplies the local north and east directions. For an unsolved source, the installed BlindSolver engine attempts a solution on a private copy using the local astrometric index configured in Gaia preferences. This requires enough recognizable stars. If the index is missing or the field cannot be solved, configure the local index or solve the input with ImageSolver first.</p>
-<p>PixInsight transforms linear solutions during reflection, cropping and resampling. When a geometric process discards a distortion model, Skyframe Export samples the original solution on a 25 by 25 grid and uses PixInsight's astrometry library to regenerate a spline solution for the new geometry.</p>
+<p>PixInsight transforms linear solutions during reflection, cropping, rotation and resampling. When a geometric process discards a distortion model, Skyframe Export samples the original solution on a 25 by 25 grid and uses PixInsight's astrometry library to regenerate a spline solution for the new geometry.</p>
 <p>After any additional reduction for the annotated JPEG, the script applies the final clean view’s solution to the identically resized annotated view. It checks 81 positions in each output view against the original reference, including the center and corner pixels. All positions must agree with the reference to within half an output pixel. This verifies consistency with the supplied solution. It cannot detect an incorrect identification of the original field. If verification fails, the script discards the working windows and trial JPEGs.</p>
    </div>
 </div>
@@ -277,7 +278,7 @@
 </div>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-22 14:19:40 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-22 15:56:48 UTC</p>
 </div>
 <br/>
 <br/>

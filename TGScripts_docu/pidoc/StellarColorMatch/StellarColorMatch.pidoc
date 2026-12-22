@@ -4,7 +4,7 @@
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.12.2 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
+Stellar Color Match 0.12.3 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -99,6 +99,8 @@ Choose an image below the preview. The name beside the selector identifies its c
 \s{Original starless} and \s{Optimized starless} show the combined starless luminance and color changes. In the complete preview, \s{Adjusted stars} and \s{Original stars} isolate the star processing. \s{Matched Screen} and \s{Original Screen} compare the combined result with a direct Screen of the two unmodified inputs.
 
 Choose \s{Starless difference} to locate small corrections. The script measures the largest absolute change in red, green or blue at each pixel before display rounding. The reference outline is excluded. Black means unchanged. Brighter gray marks a larger change. A display stretch based on the upper 99.5th percentile of nonzero changes makes small differences visible. It is calculated separately for each preview. Use the numerical measurements to compare different runs.
+
+The difference map and change statistics compare both images at the same working precision. For 8-bit and 16-bit integer inputs, the script reads the original RGB samples directly at 32-bit floating-point precision. Pixels protected from all enabled starless adjustments stay black in the difference map. Even a change of one representable step in the working image counts.
 
 Selecting Original starless or Starless difference always pairs that view with Optimized starless when optimization is enabled. Selecting Optimized starless directly restores the ordinary before and after comparison. The difference map is for inspection only. It never enters the Screen calculation or an output image.
 

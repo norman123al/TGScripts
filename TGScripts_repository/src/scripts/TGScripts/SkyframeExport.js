@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.11.0"
+#define VERSION "0.11.2"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -28,12 +28,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.11.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.11.2 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.11.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.11.2', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -114,6 +114,8 @@ function sfSnapSpike(f, displayed, target) {
 // The frame center is always stored in the unmirrored source. The half
 // extents of the inverse-rotated frame give exact bounds in both source axes.
 function sfAxes(angle) {
+   if (angle%90 === 0)
+      return angle%180 === 0 ? {c:1,s:0} : {c:0,s:1};
    return {c:Math.abs(Math.cos(angle*SF_RAD)), s:Math.abs(Math.sin(angle*SF_RAD))};
 }
 function sfFit(f, w, h, x=f.x, y=f.y) {
@@ -255,22 +257,44 @@ function sfMap(f, width, height, x, y) {
 function sfProcess(p, win, label) {
    sfRequire(p.executeOn(win.mainView,false), label+' failed. See the Process Console.');
 }
-function sfCrop(win, f) {
-   if (f.mirror) {
-      const flip = new FastRotation;
-      flip.mode = FastRotation.HorizontalMirror;
-      flip.noGUIMessages = true;
-      sfProcess(flip,win,'Horizontal reflection');
-   }
-   if (f.w === f.W && f.h === f.H && f.angle === 0) return;
-   const p = new DynamicCrop, pivot = sfRotate(.5,.5,-f.angle);
-   p.centerX = ((f.mirror ? f.W-f.x : f.x) + pivot.x-.5)/f.W;
-   p.centerY = (f.y + pivot.y-.5)/f.H;
-   p.width = f.w/f.W;
-   p.height = f.h/f.H;
-   p.angle = f.angle*SF_RAD;
+function sfFastRotation(win, mode) {
+   const p = new FastRotation;
+   p.mode = mode;
    p.noGUIMessages = true;
-   sfProcess(p,win,'Crop and rotation');
+   sfProcess(p,win,'FastRotation');
+}
+function sfCrop(win, f) {
+   if (f.angle%90 === 0) {
+      // sfFit aligns the pre-rotation rectangle to source pixel boundaries.
+      // DynamicCrop's half-pixel pivot is inappropriate for exact turns.
+      const swap = f.angle%180 !== 0;
+      const w = swap ? f.h : f.w, h = swap ? f.w : f.h;
+      const left = Math.round(f.x-w/2), top = Math.round(f.y-h/2);
+      sfRequire(left>=0 && top>=0 && left+w<=f.W && top+h<=f.H, 'Crop exceeds the source image.');
+      if (w !== f.W || h !== f.H) {
+         const p = new Crop;
+         p.mode = Crop.AbsolutePixels;
+         p.leftMargin = -left;
+         p.topMargin = -top;
+         p.rightMargin = left+w-f.W;
+         p.bottomMargin = top+h-f.H;
+         p.noGUIMessages = true;
+         sfProcess(p,win,'Crop');
+      }
+      if (f.mirror) sfFastRotation(win,FastRotation.HorizontalMirror);
+      if (swap) sfFastRotation(win,f.angle>0 ? FastRotation.Rotate90CW : FastRotation.Rotate90CCW);
+      else if (f.angle !== 0) sfFastRotation(win,FastRotation.Rotate180);
+   } else {
+      if (f.mirror) sfFastRotation(win,FastRotation.HorizontalMirror);
+      const p = new DynamicCrop, pivot = sfRotate(.5,.5,-f.angle);
+      p.centerX = ((f.mirror ? f.W-f.x : f.x) + pivot.x-.5)/f.W;
+      p.centerY = (f.y + pivot.y-.5)/f.H;
+      p.width = f.w/f.W;
+      p.height = f.h/f.H;
+      p.angle = f.angle*SF_RAD;
+      p.noGUIMessages = true;
+      sfProcess(p,win,'Crop and rotation');
+   }
    sfRequire(win.mainView.image.width === f.w && win.mainView.image.height === f.h,
       'Unexpected crop dimensions. No files published.');
 }
@@ -613,6 +637,10 @@ function sfAnnotatedCopy(clean,ref,f,status,settings) {
       status('Applying annotations and verifying the plate solution…');
       view.beginProcess(UndoFlag.NoSwapFile);
       try {
+         // With an alpha channel, blend() can replace the field with the
+         // transparent overlay. Composite on RGB and restore the clean alpha.
+         const source = clean.mainView.image;
+         if (source.numberOfAlphaChannels) view.image.deleteAlphaChannels();
          // As in AnnotateImage, render colored labels on grayscale fields.
          if (!view.image.isColor) view.image.colorSpace = ColorSpace.RGB;
          const shadow = engine.ShadowImage(raster);
@@ -625,6 +653,12 @@ function sfAnnotatedCopy(clean,ref,f,status,settings) {
             } finally { view.image.resetSelections(); shadow.free(); }
          }
          view.image.blend(raster.bmp);
+         if (source.numberOfAlphaChannels) {
+            view.image.createAlphaChannels(source.numberOfAlphaChannels);
+            view.image.apply(source,ImageOp.Mov,new Point(0,0),3,new Rect(0,0,source.width,source.height),
+               source.numberOfNominalChannels,source.numberOfChannels-1);
+            view.image.resetSelections();
+         }
       }
       finally { view.endProcess(); }
       sfCopyResolution(clean,win);
@@ -643,7 +677,18 @@ function sfJPEG(win, profile, path) {
       const image = win.mainView.image;
       sfRequire(sfAllPixels(image, pixels => {
          pixels.lastSelectedChannel = pixels.numberOfNominalChannels-1;
-         return file.writeImage(pixels);
+         if (pixels.isColor) return file.writeImage(pixels);
+         // ICCProfileTransformation keeps a grayscale view single-channel.
+         // Expand the converted samples only for the 8-bit sRGB JPEG.
+         const rgb = new Image(pixels.width,pixels.height,3,ColorSpace.RGB,8,PixelSampleType.Integer);
+         try {
+            for (let c=0; c<3; ++c) {
+               rgb.selectedChannel = c;
+               rgb.apply(pixels,ImageOp.Mov);
+            }
+            rgb.resetSelections();
+            return file.writeImage(rgb);
+         } finally { rgb.free(); }
       }), 'JPEG encoding failed.');
    } finally { file.close(); }
    const size = new FileInfo(path).size;
@@ -681,7 +726,7 @@ function sfEncodeTrial(win,dir,pass,status,label) {
    try {
       const bytes = sfJPEG(win,profile,jpg);
       console.writeln(label+' '+width+' × '+height+'  '+bytes+' bytes');
-      return {width,height,bytes,pass,jpg,jtime:new FileInfo(jpg).lastModified.getTime()};
+      return {width,height,bytes,pass,jpg,profile,jtime:new FileInfo(jpg).lastModified.getTime()};
    } catch (e) { sfRemoveTrial({jpg}); throw e; }
 }
 
@@ -727,12 +772,14 @@ function sfCheckTrial(trial,limit) {
    const file = new FileInfo(trial.jpg);
    sfRequire(file.isFile && !file.isSymbolicLink && file.size===trial.bytes && file.size<limit &&
       file.lastModified.getTime()===trial.jtime,'A temporary JPEG changed. Please preview again.');
-   // Read the encoded dimensions before moving either file to its destination.
+   // Check the encoded image and embedded profile before publishing either file.
    const reader = new FileFormatInstance(new FileFormat('.jpg',true,false));
    try {
       const d = reader.open(trial.jpg,'verbosity 0');
       sfRequire(d && d.length===1 && d[0].width===trial.width && d[0].height===trial.height,
          'JPEG dimensions do not match the preview. Please preview again.');
+      sfRequire(d[0].numberOfChannels===3 && d[0].colorSpace===ColorSpace.RGB &&
+         sfSameProfile(reader.iccProfile,trial.profile), 'The JPEG must contain RGB pixels and the matching sRGB profile.');
    } finally { reader.close(); }
 }
 

@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.12.2 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.12.3 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.12.2';
+const SCM_VERSION = '0.12.3';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -278,13 +278,22 @@ function scmStarlessGain(ref,goal,progress) {
    return Math.round(100*best)/100;
 }
 
+// Match Image.assign's native conversion for both RGB restoration and
+// comparison. Reading 8/16-bit samples as doubles and then rounding them
+// to single precision can differ from the working copy by one float step.
+function scmOriginalRGB(image,bits) {
+   const Samples=bits===32 ? Float32Array : Float64Array;
+   return [0,1,2].map(channel=>[image,channel,Samples]);
+}
+
 // Only a fixed number of rows and a reservoir of representative star pixels
 // are retained in JavaScript, even for very large frames.
 function scmStrips(view,extra,progress,process) {
    const width=view.image.width, height=view.image.height;
    const rows=Math.min(height,Math.max(1,Math.floor(196608/width)));
    const channels=view.image.numberOfChannels;
-   const buf=Array.from({length:channels+extra.length},()=>new Float64Array(width*rows));
+   const buf=Array.from({length:channels},()=>new Float64Array(width*rows));
+   for (const [,,Samples=Float64Array] of extra) buf.push(new Samples(width*rows));
    view.beginProcess(UndoFlag.NoSwapFile);
    try {
       const im=view.image;
@@ -351,7 +360,7 @@ function scmDetail(view,source,o,progress) {
          // Even a round trip through an identical Y can change RGB by a
          // few low bits. Restore such pixels before measuring saturation.
          if (changed<total)
-            scmStrips(view,[[before,0],[y.image,0],[source,0],[source,1],[source,2]],progress,
+            scmStrips(view,[[before,0],[y.image,0],...scmOriginalRGB(source,bits)],progress,
                ([r,g,b,a,z,R,G,B],n)=>{
                   for (let i=0;i<n;++i) if (a[i]===z[i]) { r[i]=R[i]; g[i]=G[i]; b[i]=B[i]; }
                });
@@ -496,7 +505,7 @@ function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null)
    const delta=review ? new Float32Array(total) : null;
    let offset=0, changed=0, peakChange=0, sumBefore=0, sumAfter=0, sumAbs=0, peakAbs=0;
    let increased=0, decreased=0, protectedCount=0, highBefore=0, highAfter=0;
-   const sources=original ? [[original,0],[original,1],[original,2]] : [];
+   const sources=original ? scmOriginalRGB(original,im.bitsPerSample) : [];
    if (mask) sources.push([mask,0]);
    scmStrips(view,sources,progress,(buf,n)=>{
       const [r,g,b]=buf, m=mask ? buf[buf.length-1] : null;

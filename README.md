@@ -70,9 +70,9 @@ Recreate saved process icons that reference an old script filename from the corr
 | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.3.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;21 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
-| [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.11.0 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | 2026&#8209;12&#8209;22 (source) |
+| [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.11.2 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | 2026&#8209;12&#8209;22 (source) |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.12.2 | Adjusts star brightness and matches saturation after Screen. Optionally enhances starless color, contrast and sharpness. | 2026&#8209;12&#8209;22 |
+| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.12.3 | Adjusts star brightness and matches saturation after Screen. Optionally enhances starless color, contrast and sharpness. | 2026&#8209;12&#8209;22 |
 | [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.0.4 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
 | [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
 | [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
@@ -281,13 +281,13 @@ Matches a target’s **intensity scale to a reference** using a selected region 
 
 ### Skyframe Export
 
-**Version 0.11.0** · Source update 2026-12-22
+**Version 0.11.2** · Source update 2026-12-22
 
-Select a finished nonlinear image from the Source image list. The selector defaults to the active image. Its width is set once to fit the widest open main view name. Skyframe Export uses its plate solution to orient north up and east left. Drag the frame, rotate it, set exact dimensions or lock an aspect ratio. The arrows beside Width and Height maximize either dimension at the current angle. With the aspect ratio locked, both dimensions grow together. If the script detects diffraction spikes, use the gears to align them automatically or the brush to trace one. Choose the closest multiple of 45° or select 0°, 45° or 90°. The spike controls stay disabled when the image has no reliable pattern.
+Select a finished nonlinear image from the Source image list. The selector defaults to the active image. Its width is set once to fit the widest open main view name. Skyframe Export uses its plate solution to orient north up and east left. Drag the frame, rotate it, set exact dimensions or lock an aspect ratio. At multiples of 90°, framing preserves the edge pixels without interpolation. The arrows beside Width and Height maximize either dimension at the current angle. With the aspect ratio locked, both dimensions grow together. If the script detects diffraction spikes, use the gears to align them automatically or the brush to trace one. Choose the closest multiple of 45° or select 0°, 45° or 90°. The spike controls stay disabled when the image has no reliable pattern.
 
 Use the picture button to see the final dimensions, aspect ratio, sky orientation, scale, uncompressed pixel data size and measured JPEG size. In the brush and output preview, scroll over a detail to zoom up to 16:1. Right-drag to pan in either mode. Left-drag to trace a spike or pan the output preview.
 
-The script transforms a copy to sRGB and measures the quality-100 JPEG. It resizes the clean crop as needed to stay below your JPEG limit, which defaults to 25 MB. It verifies the plate solution at 81 positions, saves the JPEG in the source folder or another folder you choose, and opens the matching image as an unsaved PixInsight view. Spaces in the object name become underscores. The script suggests a name from image metadata or the filename. If neither provides a name, enter one in **Object**.
+The script transforms a copy to sRGB and measures the quality-100 JPEG. For grayscale sources, the clean view stays grayscale and the JPEG uses three equal RGB channels with the embedded sRGB profile. It resizes the clean crop as needed to stay below your JPEG limit, which defaults to 25 MB. It verifies the plate solution at 81 positions, saves the JPEG in the source folder or another folder you choose, and opens the matching image as an unsaved PixInsight view. Spaces in the object name become underscores. The script suggests a name from image metadata or the filename. If neither provides a name, enter one in **Object**.
 
 Use the gears beside **Create annotated view** to select the coordinate grid, constellation layers, reference lines and eight local catalogs. Set marker and label colors, opacity, line widths and font sizes for each layer. Save a New Instance to reuse your settings.
 
@@ -316,7 +316,7 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Stellar Color Match
 
-**Version:** 0.12.2 · **Last update:** 2026-12-22
+**Version:** 0.12.3 · **Last update:** 2026-12-22
 
 Recombine a stretched starless RGB image and its aligned stars layer with Screen. Select **Starless** and **Stars** yourself. Only saved process icons can preselect views. Start with **Automatic** to measure bright structure across the image. Choose **Reference → Background** to find a dark, even patch without creating a PixInsight preview. Turn off **Screen stars** to inspect the yellow rectangle.
 
