@@ -40,6 +40,7 @@ To run a script manually, download or clone this repository. Keep the script wit
 - **PixInsight** 1.9.5 or later with the V8 scripting engine. **Astro Bucket List** requires **PixInsight 1.9.6 build 1725 or later**. **Subframe Quality Review** requires **PixInsight 1.9.6 build 1723 or later** and ImageAnalysis.
 - **LRGB Deconvolution Match:** requires an installed, licensed **BlurXTerminator** with its AI model.
 - **LRGB Stretch Balance** uses the native **MultiscaleAdaptiveStretch** and **LRGBCombination** processes. Start with registered, linear L and RGB images of the same dimensions.
+- **Skyframe Export** requires PixInsight 1.9.6 build 1725 or later. Open a plate-solved image or configure Gaia's local astrometric index for BlindSolver.
 - **BBStarReduction:** [StarXTerminator](https://www.rc-astro.com/resources/StarXTerminator/) for automatic star removal, or an existing matching starless image.
 
 The current updater package requires PixInsight 1.9.6 build 1725 or later. Check the script requirements above when running the repository source.
@@ -69,8 +70,9 @@ Recreate saved process icons that reference an old script filename from the corr
 | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.15.1 | Matches L/RGB stellar sharpness and halos with BlurXTerminator, blink previews, and output to new images or the inputs with Undo. | 2026&#8209;11&#8209;29 |
 | [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.3.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;21 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
+| [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.11.3 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | 2026&#8209;12&#8209;22 (source) |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.6.5 | Adjusts star color to match the starless reference after Screen, with optional masked starless optimization. | 2026&#8209;12&#8209;21 (source) |
+| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.12.3 | Adjusts star brightness and matches saturation after Screen. Optionally enhances starless color, contrast and sharpness. | 2026&#8209;12&#8209;22 |
 | [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.0.4 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;19 |
 | [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
 | [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
@@ -277,6 +279,24 @@ Matches a target’s **intensity scale to a reference** using a selected region 
 
 </details>
 
+### Skyframe Export
+
+**Version 0.11.3** · Source update 2026-12-22
+
+Select a finished nonlinear image from the Source image list. The selector defaults to the active image. Its width is set once to fit the widest open main view name. If the selected image lacks a plate solution, choose a different image or click the magnifying glass beside the selector to run BlindSolver on a private copy. Skyframe Export uses its plate solution to orient north up and east left. Drag the frame, rotate it, set exact dimensions or lock an aspect ratio. At multiples of 90°, framing preserves the edge pixels without interpolation. The arrows beside Width and Height maximize either dimension at the current angle. With the aspect ratio locked, both dimensions grow together. If the script detects diffraction spikes, use the gears to align them automatically or the brush to trace one. Choose the closest multiple of 45° or select 0°, 45° or 90°. The spike controls stay disabled when the image has no reliable pattern.
+
+Use the picture button to see the final dimensions, aspect ratio, sky orientation, scale, uncompressed pixel data size and measured JPEG size. In the brush and output preview, scroll over a detail to zoom up to 16:1. Right-drag to pan in either mode. Left-drag to trace a spike or pan the output preview.
+
+The script transforms a copy to sRGB and measures the quality-100 JPEG. For grayscale sources, the clean view stays grayscale and the JPEG uses three equal RGB channels with the embedded sRGB profile. It resizes the clean crop as needed to stay below your JPEG limit, which defaults to 25 MB. It verifies the plate solution at 81 positions, saves the JPEG in the source folder or another folder you choose, and opens the matching image as an unsaved PixInsight view. Spaces in the object name become underscores. The script suggests a name from image metadata or the filename. If neither provides a name, enter one in **Object**.
+
+Use the gears beside **Create annotated view** to select the coordinate grid, constellation layers, reference lines and eight local catalogs. Set marker and label colors, opacity, line widths and font sizes for each layer. Save a New Instance to reuse your settings.
+
+Enable **Create annotated view** for a second unsaved view. Skyframe Export uses the PixInsight AnnotateImage engine on a copy of the final crop. In preview, press **Space** or click the **blue tag** immediately left of the picture button to show or hide annotations. This keeps your zoom, pan and export settings unchanged. You can compare the images even with **Create annotated view** off. The source, clean view and main JPEG stay free of annotations. Choose **File > Save As** for each view you want to keep.
+
+Enable **Save annotated JPEG** to write a second file ending in `_annotated.jpg` in the same folder. The limit applies to each JPEG separately. The preview shows both measured sizes and their shared pixel dimensions. If either JPEG reaches the limit, Skyframe Export resizes both views and both JPEGs together. It verifies the plate solution at 81 positions on each final view and checks that all four outputs have identical pixel dimensions. If a selected JPEG exists, review the listed paths and choose **Yes** to replace it. The default **No** keeps the files and returns you to the dialog.
+
+[Source](TGScripts_repository/src/scripts/TGScripts/SkyframeExport.js) · [Guide](TGScripts_repository/doc/scripts/SkyframeExport/SkyframeExport.html) · [PiDoc source](TGScripts_docu/pidoc/SkyframeExport/SkyframeExport.pidoc)
+
 ### Star Spike Protection Mask
 
 **Version:** 1.13.1 · **Last update:** 2026-11-30
@@ -296,13 +316,13 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Stellar Color Match
 
-**Version:** 0.6.5 · **Source update:** 2026-12-21
+**Version:** 0.12.3 · **Last update:** 2026-12-22
 
-Recombine a stretched starless RGB image and its aligned stars layer with Screen. Start with **Automatic** to measure bright structure across the image.
+Recombine a stretched starless RGB image and its aligned stars layer with Screen. Select **Starless** and **Stars** yourself. Only saved process icons can preselect views. Start with **Automatic** to measure bright structure across the image. Choose **Reference → Background** to find a dark, even patch without creating a PixInsight preview. Turn off **Screen stars** to inspect the yellow rectangle.
 
-- **Adjust the starless image.** Leave **Optimize** off to preserve the existing color or use a luminance mask to limit the adjustment to selected areas. **Build preview** runs the enabled optimization automatically.
-- **Match the stars.** **Target ×** scales the reference median. The script adjusts saturation only in the stars layer and measures stellar P90 saturation after screening the stars into the starless image.
-- **Review the result.** Blink the original and adjusted layers or inspect the starless difference. The green check mark creates a new composite by default. Choose **Apply result to starless image** to replace the starless pixels in one undoable step.
+- **Adjust the starless image.** On **Starless detail**, apply LocalHistogramEqualization and UnsharpMask to luminance only. **Optimize** controls saturation separately. Without a mask, **Optimize** offers **Off** and **Full image**. Both detail filters use the full image when enabled. Select a grayscale mask to reveal **Starless image with mask** for saturation and detail separately. The mask remains unchanged. Switch **Screen stars** off to inspect the starless image alone or on to preview the composite.
+- **Match the stars.** Set **MTF** below 0.50 to brighten stars or above 0.50 to dim them before SCNR and saturation matching. At 0.50 brightness stays unchanged. **Target ×** scales the reference median. The script adjusts saturation only in the stars layer and measures stellar P90 saturation after Screen.
+- **Review the result.** **Auto preview** refreshes the image after a 0.6-second pause in editing. Turn it off to refresh manually. Blink the original and adjusted layers or inspect the starless difference. The green check mark creates a new composite by default. Choose **Apply result to starless image** to replace the starless pixels in one undoable step.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/StellarColorMatch.js) · [Guide](TGScripts_repository/doc/scripts/StellarColorMatch/StellarColorMatch.html) · [PiDoc source](TGScripts_docu/pidoc/StellarColorMatch/StellarColorMatch.pidoc)
 

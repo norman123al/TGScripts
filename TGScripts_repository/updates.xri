@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1725:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="b1a10a6b04fb4ed2dd6248f8afb4c5614417a0f9" type="script" releaseDate="20261221230347">
+      <package fileName="TGScripts_repository.tar.gz" sha1="3b60f9cf2092f1f57414410dfe39c7e9fe63f485" type="script" releaseDate="20261222221445">
          <title>
-            TGScripts - Stellar Color Match 0.6.5 and LRGB Stretch Balance 0.3.2
+            TGScripts - Stellar Color Match 0.12.3 and Skyframe Export 0.11.3
          </title>
          <remove>
             src/scripts/TGScripts
@@ -25,6 +25,7 @@
             doc/scripts/LRGBDeconvolutionMatch
             doc/scripts/LRGBStretchBalance
             doc/scripts/ROILinearFit
+            doc/scripts/SkyframeExport
             doc/scripts/StarSpikeProtectionMask
             doc/scripts/StellarColorMatch
             doc/scripts/SubframeQualityReview
@@ -38,10 +39,10 @@
          </remove>
          <description>
             <p>
-               Stellar Color Match 0.6.5 recombines a stretched starless RGB image and its stars with Screen. It adjusts star saturation based on how the stars appear in the composite. Optionally optimize the starless image with a luminance mask, correct green and magenta in the stars, and blink between the original and adjusted previews.
+               Stellar Color Match 0.12.3 lets you adjust star brightness before matching saturation and combining the layers with Screen. Enhance starless luminance with LocalHistogramEqualization and UnsharpMask, choose a background reference and compare changes with automatic previews. The difference view now keeps protected pixels black on 8-bit and 16-bit integer images.
             </p>
             <p>
-               LRGB Stretch Balance 0.3.2 lets you save settings as a process icon and maximize the window. Apply to RGB now stays available while you switch previews or blink and always applies the protected LRGB result.
+               Skyframe Export 0.11.3 prepares images for AstroBin. Crop and rotate a plate-solved image, preview annotations and export size-limited sRGB JPEGs with matching dimensions. If the active image is an unsolved mask, you can immediately choose another source. To solve an image, click the magnifying glass beside the source selector. BlindSolver works on a private copy.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -50,4 +51,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-21T23:05:21.550Z" encoding="Base64">jLN1PYVwV39rtj8tpd6eA0nqJVAx1Vc5Jans3jbN8zwOVFpkMkfEKJJXv489/kUqfEbmg1fOKDOO1/gef/7NAQ==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-22T22:16:07.458Z" encoding="Base64">rpo0+I43Uxn7DPuQUfNgMr3VGxP/GJOOzwswkCNN/11zN7JFS84+EmUNSoXvsJ26/QMjepinjIyozfUERV8bCw==</Signature>
