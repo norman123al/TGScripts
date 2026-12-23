@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.0.4 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.0.6 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.0.4';
+const SQR_VERSION='1.0.6';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -3584,7 +3584,7 @@ function sqrMeasureRecovered(g,o,active,notify,rows=g.recoveredRows||[]){
 function sqrPickRecoveryMaster(path){
    const d=new OpenFileDialog;d.caption='Locate WBPP master — '+sqrFileName(path);
    d.filters=[['WBPP master','*.xisf','*.fit','*.fits']];d.multipleSelections=false;d.initialPath=path;
-   return d.execute()?d.fileName:null;
+   return d.execute()?d.filePath:null;
 }
 function sqrIntegrationMembership(images,rows){
    let retained=new Map,enabled=[],disabled=0;
@@ -7222,7 +7222,7 @@ class SQRWBPPImportDialog extends Dialog {
       let label=new Label(this);label.text='WBPP instance:';
       this.instances=new ComboBox(this);this.instances.setScaledMinWidth(360);this.instances.onItemSelected=()=>this.select();
       this.file=sqrButton(this,'Open .xpsm…',()=>{let d=new OpenFileDialog;d.caption='Select saved WBPP process icons';d.filters=[['PixInsight process icons','*.xpsm']];d.multipleSelections=false;
-         if(d.execute())try{this.addFile(d.fileName);}catch(e){this.fail(e);}});
+         if(d.execute())try{this.addFile(d.filePath);}catch(e){this.fail(e);}});
       this.file.toolTip='Add WBPP instances from a saved .xpsm file to the selector. Loaded icons and entries from other files stay available. Opening the same file again refreshes its entries.';
       this.description=new Label(this);this.description.wordWrapping=true;this.description.useRichText=false;this.description.setScaledFixedSize(560,150);
       this.importButton=sqrButton(this,'Import',()=>{if(this.data)this.ok();});this.importButton.defaultButton=true;
@@ -9001,7 +9001,7 @@ class SQRDialog extends Dialog {
       return {zoom:scale>=1?Math.round(scale):-Math.round(1/scale),x:this.viewer.scrollbox.horizontalScrollPosition,y:this.viewer.scrollbox.verticalScrollPosition,fitOnShow:this.fitPreviewOnShow};}
    // Release the old group's pixels and reference even if the next group has
    // no preview. The next successful load restores the saved zoom and pan.
-   clearPreviewKeepingView(){let view=this.previewTransform();this.clearFrames();this.savedPreviewView=view;}
+   clearPreviewKeepingView(){let view=this.previewTransform();this.clearFrames();this.savedPreviewView=view;this.frameLabel.text='No frame loaded';}
    setPreviewImage(bitmap,keepView){
       if(keepView&&this.viewer.isValid)this.viewer.regenerate(bitmap);
       else{this.viewer.setImage(bitmap);let saved=keepView?this.savedPreviewView:null;
@@ -9026,7 +9026,7 @@ class SQRDialog extends Dialog {
          }
          return;
       }
-      if((this.options().reference==='trail'&&this.current?.trailBands?.length)||(this.group()?.regions&&(this.isRotating()?this.rotationRows().length:this.current?.metrics[0])))this.inspect(false);
+      if((this.current&&SQR_BLINK_MODES[this.reference.currentItem]==='trail')||(this.group()?.regions&&(this.isRotating()?this.rotationRows().length:this.current?.metrics[0])))this.inspect(false);
    }
    // Compare the data behind an existing preview before/after measurement.
    // A new ROI, changed file signature, selected row or best reference makes
@@ -9507,13 +9507,20 @@ class SQRDialog extends Dialog {
    // synchronous reads, just as in rotation: do not disable controls or pump
    // events midway through a preview replacement. Retain zoom/pan on navigation.
    inspect(openBlink=true,preserveView=true,preservePlayback=false){
+      if(this.running)return false;
+      // Resolve the mode before loading either a single pair or rotating regions.
+      // Only a saved mask allows a light to be compared with its own original.
+      if(this.current&&!this.current.trailBands?.length&&SQR_BLINK_MODES[this.reference.currentItem]==='trail'){
+         this.reference.currentItem=SQR_BLINK_MODES.indexOf('best');
+         this.syncOptions();
+      }
       if(this.isRegionRotating())return this.inspectRegions(openBlink,preserveView,preservePlayback);
       if(this.isRotating())return this.inspectRotation(openBlink,preserveView,preservePlayback);
-      let r=this.current,g=this.group();if(!r||!g||this.running)return false;
+      let r=this.current,g=this.group();if(!r||!g)return false;
       let keepView=preserveView&&(this.viewer.isValid||!!this.savedPreviewView);
       this.running=true;try{
          this.clearFrames(!keepView,false,preservePlayback);let reference=sqrReference(g,this.options().reference,this.current);
-         if(!reference.path){this.clearPreviewKeepingView();if(openBlink&&this.tabs.currentPageIndex!==1)this.tabs.currentPageIndex=1;this.status.text=this.options().reference==='trail'?'Select a light with a saved trail mask to compare it with its original.':this.reference.currentItem===1||this.reference.currentItem===4?'No scored, kept subframe is available. Measure the group or choose Filter master.':'No unique master matches this filter in WBPP/master. Check master filenames or choose Best scoring subframe.';return false;}
+         if(!reference.path){this.clearPreviewKeepingView();if(openBlink&&this.tabs.currentPageIndex!==1)this.tabs.currentPageIndex=1;this.status.text=this.reference.currentItem===1||this.reference.currentItem===4?'No scored, kept subframe is available. Measure the group or choose Filter master.':'No unique master matches this filter in WBPP/master. Check master filenames or choose Best scoring subframe.';return false;}
          if(!g.regions&&this.options().reference!=='trail'){this.clearPreviewKeepingView();this.status.text='Measure this group before using the registered comparison regions.';return false;}
          let rect=this.isCornerMosaic()?sqrRegions(g.regions[0],this.mosaicSize.value).slice(2):g.regions?.[this.region.currentItem]||[0,0,g.width,g.height];
          let display=this.options(),path=r.registered.path;
