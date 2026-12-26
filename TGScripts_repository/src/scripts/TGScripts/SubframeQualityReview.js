@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.12 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.13 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.12';
+const SQR_VERSION='1.1.13';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2753,14 +2753,48 @@ function sqrMergeAircraft(lines,bands,field){
       };
       const offset=i=>(value(p,u,v,i*bin+mid)-mid)/bin;
       for(let i=first;i<=last;++i)signal.push(profile(i,Math.round(offset(i)),0,1));
+      const {raw,tileSky,tileNoise,tileColumns}=field;
+      // Use sky-subtracted intensities for shape. Changes in tile noise
+      // along the path must not move the peak or change its width.
+      const excess=(i,j)=>{
+         const x=u==='x'?i:j,y=u==='x'?j:i;
+         return raw[y*w+x]-tileSky[Math.floor(y/32)*tileColumns+Math.floor(x/32)];
+      };
+      const compactPeak=(start,end)=>{
+         // A flash can fade at both ends. Measure its equivalent width
+         // (area divided by peak height) after smoothing single-pixel noise.
+         const light=[];
+         for(let i=start;i<=end;++i)light.push(excess(i,Math.round(offset(i))));
+         const last=light.length-1;
+         let peak=0,k=0,total=0,left=0;
+         for(let i=0;i<=last;++i){
+            const v=Math.max(0,(light[Math.max(0,i-1)]+2*light[i]+light[Math.min(i+1,last)])/4);
+            if(v>peak){peak=v;k=i;left=total;}
+            total+=v;
+         }
+         if(!(peak>0))return true;
+         // Mirror the weaker wing so a second star cannot inflate the
+         // width. A core spanning 40% of the run is already sustained.
+         const width=1+2*Math.min(left,total-left-peak)/peak;
+         if(width>=0.4*light.length)return false;
+         // For a narrower core, compare against the perpendicular cut
+         // through this peak, not the valley between a pair of stars.
+         const a=start+k,b=offset(a),radius=Math.floor(last/2);
+         let across=0,n=0;
+         for(let d=-radius;d<=radius;++d){
+            const i=Math.round(a+b-offset(a+d)),j=Math.round(b+d);
+            if(!Number.isFinite(sample(i,j)))continue;
+            across+=Math.max(0,excess(i,j));++n;
+         }
+         return n<radius+1||width<=1.5*across/peak;
+      };
       const elongated=(start,end)=>{
          const a=(start+end)/2,b=offset(a),levels=[];
-         const {raw,tileSky,tileNoise,tileColumns}=field;
          let along=0,across=0,n=0;
          for(let i=start;i<=end;++i){
             const j=offset(i),x=u==='x'?i:Math.round(j),y=u==='x'?Math.round(j):i;
             const tile=Math.floor(y/32)*tileColumns+Math.floor(x/32);
-            levels.push((raw[y*w+x]-tileSky[tile])/tileNoise[tile]);
+            levels.push(excess(i,Math.round(j))/tileNoise[tile]);
             const cross=profile(Math.round(a+b-j),Math.round(b+i-a),1,0);
             if(!Number.isFinite(cross))continue;
             along+=signal[i-first];across+=cross;++n;
@@ -2773,7 +2807,7 @@ function sqrMergeAircraft(lines,bands,field){
          const quarter=Math.floor(length/4);
          const halfPeak=levels.slice().sort((x,y)=>y-x)[quarter]/2;
          if(halfPeak>3&&sqrMedian(levels.slice(0,quarter))<halfPeak&&
-            sqrMedian(levels.slice(-quarter))<halfPeak)return false;
+            sqrMedian(levels.slice(-quarter))<halfPeak&&compactPeak(start,end))return false;
          if(along>1.5*across)return true;
          // Clipping at 3 sigma can make a short, wide flash look round.
          // Check for sustained directional signal at both ends.
