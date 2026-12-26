@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.0.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.2.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -101,13 +101,13 @@ Recovery requires a matching monochrome master, the latest WBPP process log and 
 Approvals and prepared copies last for the current file list. Refreshing the list, replacing the run, changing the rejection folder or closing the script clears them. You can make several reviewed masters before then.
 }
 \section{Repair a trail and create a reviewed master light}{
-Select a retained registered light with at least one entry in the Trails column. Open the brush and click \e{Analyze trails}. The editor highlights the selected detection in yellow and the others in cyan. Choose a detection by its number, width and starting coordinates. Clear \e{Show detections} to inspect the original pixels. Analyzing the image leaves the masks, Trails count, score and ranks unchanged.
+Select a retained registered light with at least one entry in the Trails column. Open the brush and click \e{Analyze trails}. The selected trail is yellow and the others are cyan. Solid lines mark detected stretches. Dashed lines show where the mask will extend beyond the detected endpoints. Choose a detection by its number, width and starting coordinates. Clear \e{Show detections} to inspect the original pixels. Analyzing the image leaves the masks, Trails count, score and ranks unchanged.
 
 Click \e{Remove selected} to mask just the highlighted trail and advance to the next detection. Click \e{Remove all} to mask every remaining detection together. Both actions preserve existing masks and manual edits. Black bands show which pixels will be set to zero in every channel. Toggle \e{Show masked pixels} to compare with the registered image.
 
-For aircraft lights, start with \e{Automatic extent} and \e{Auto width}. Each detected flash gets its own mask, including short streaks next to a brighter trail. Automatic extent follows thin satellite trails to the edges. Choose \e{Visible segment} to keep only the detected stretch, or \e{Edge to edge} to extend a line deliberately across gaps. The extent applies when you remove a trail. Changing it leaves the detection list and applied masks intact.
+For aircraft lights, start with \e{Automatic extent} and \e{Auto width}. Each detected flash gets its own mask, including short streaks next to a brighter trail. Automatic extent follows thin satellite trails to the edges. Choose \e{Visible segment} to keep only the detected stretch, or \e{Edge to edge} to extend a line deliberately across gaps. Change \e{Extent} to preview the proposed extensions immediately. Only \e{Remove selected} and \e{Remove all} apply them. Changing the extent leaves the detection list and existing masks intact.
 
-\e{Auto width} measures individual streaks. If a width cannot be measured, the editor uses \e{New width} and reports this in the window. Clear \e{Auto width} to specify the width for new masks. To adjust an existing mask, select it under \e{Applied} and change \e{Width}. Click \e{Unmask} to restore that area and make the detection available again. \e{Undo} reverses the last change, including an entire \e{Remove all} operation. Cancel discards unsaved edits.
+\e{Auto width} measures individual streaks. For a faint, straight trail, it can combine measurements along the trail to estimate its width. If a width cannot be measured, the editor uses \e{New width} and reports this in the window. Clear \e{Auto width} to specify the width for new masks. To adjust an existing mask, select it under \e{Applied} and change \e{Width}. Click \e{Unmask} to restore that area and make the detection available again. \e{Undo} reverses the last change, including an entire \e{Remove all} operation. Cancel discards unsaved edits.
 
 On PixInsight build 1725 or later, analysis also searches for faint streaks with the Ridgelet transform. Use \e{Ridgelet preview} to inspect supporting lines in violet. These guides do not change the mask. Earlier supported builds use standard detection.
 
@@ -283,7 +283,7 @@ Analyze leaves existing marks in place. Mark recommended rejects adds the propos
 
 Applying the recommendation, or making all proposed changes manually, completes the score review for the group. If all frames are already marked as recommended and the proposal keeps every frame, choose Complete review to confirm it. If inputs or settings change after Analyze, run the analysis again before applying. You can inspect the decisions in Review or Blink and move rejected originals separately with \e{Move rejected originals}.
 
-The Trails column shows how many linear trails ImageAnalysis detected in the common usable field of each registered subframe. Zero means none detected. A dash means the count is unavailable. Satellite, aircraft and meteor trails can all contribute to the count. Short, faint or interrupted trails can escape detection.
+The Trails column reports linear trails in the common usable field. On PixInsight build 1725 or later, if ImageAnalysis reports zero or no count, Subframe Quality Review uses any trails confirmed by Ridgelet analysis. Hover over the count to see when this check found a trail. The two counts are never added together. Zero means no trail was detected. A dash means the count is unavailable. Satellite, aircraft and meteor trails can all contribute to the count. Short, faint or interrupted trails can escape detection.
 
 If fewer than 40 subframes remain in a group, REVIEW flags retained lights with detected trails and no saved mask. The recommendation counts how many proposed retained lights still need inspection. Double-click a flagged row to inspect the light in Blink. Use the brush to mask the trails or the rejection toggle to exclude the light.
 
