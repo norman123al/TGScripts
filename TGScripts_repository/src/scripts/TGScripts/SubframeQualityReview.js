@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.10 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.11 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.10';
+const SQR_VERSION='1.1.11';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2759,7 +2759,23 @@ function sqrMergeAircraft(lines,bands,field){
             if(!Number.isFinite(cross))continue;
             along+=signal[i-first];across+=cross;++n;
          }
-         return n>=(end-start+1)/2&&along>1.5*across;
+         const length=end-start+1;
+         if(n<length/2)return false;
+         if(along>1.5*across)return true;
+         // Clipping at 3 sigma can make a short, wide flash look round.
+         // Check the normalized signal before clipping in both outer
+         // quarters. A star or an offset peak cannot qualify on one end alone.
+         const quarter=Math.floor(length/4);
+         const brightEnd=(tip,step)=>{
+            let supported=0;
+            for(let k=0;k<quarter;++k){
+               const i=tip+k*step,j=offset(i);
+               const on=sample(i,Math.round(j)),off=sample(Math.round(a+b-j),Math.round(b+i-a));
+               if(on>3&&on>1.5*off)++supported;
+            }
+            return supported>quarter/2;
+         };
+         return brightEnd(start,1)&&brightEnd(end,-1);
       };
       const point=i=>{
          const x=Math.round(i*bin+mid);
