@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.8 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.9 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.8';
+const SQR_VERSION='1.1.9';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2703,7 +2703,7 @@ function sqrMergeAircraft(lines,bands,field){
    // Keep the preferred centerline on the overlap and all supported
    // extensions on either side. Disjoint flashes remain separate masks.
    const flights=[];
-   for(const line of lines){
+   const add=line=>{
       let merged=line;
       for(let i=flights.length-1;i>=0;--i){
          const earlier=flights[i];
@@ -2715,34 +2715,59 @@ function sqrMergeAircraft(lines,bands,field){
          flights.splice(i,1);
       }
       flights.push(merged);
-   }
-   // A thin vote can arrive before the flight is recognized. Keep the
-   // aircraft classification and follow any extra faint support only while
-   // the line remains lit. Ridgelet block boundaries can extend into a gap.
-   const extend=(line,band)=>{
-      const u=axis(line),v=u==='x'?'y':'x',p=path(band,u);
-      const {bin,pixels,w,h}=field;
-      for(const dir of [-1,1]){
-         const tip=dir<0?line.start:line.end;
-         const limit=(dir<0?p[0]:p[p.length-1])[u];
-         if(dir*(limit-tip[u])<=0)continue;
-         let end=tip;
-         for(let x=tip[u]+dir*bin;dir*(limit-x)>=-2*bin;x+=dir*bin){
-            const y=Math.round(value(p,u,v,x));
-            const a=Math.floor((u==='x'?x:y)/bin),b=Math.floor((u==='x'?y:x)/bin);
-            if(a<0||a>=w||b<0||b>=h)break;
-            if(pixels[b*w+a]>=1)end={[u]:x,[v]:y};
-            else if(dir*(x-end[u])>=3*bin)break;
-         }
-         if(end===tip)continue;
-         if(dir<0){line.via.unshift(tip);line.start=end;}
-         else{line.via.push(tip);line.end=end;}
+   };
+   for(const line of lines)add(line);
+   // A thin detection can support more than one fragment of a flash.
+   // Check its full path on the normalized analysis grid. Average along
+   // the line to tolerate noisy pixels, and limit the influence of stars.
+   const addSupport=band=>{
+      const u=axis(band),v=u==='x'?'y':'x',p=path(band,u);
+      const {bin,pixels,w,h}=field,major=u==='x'?w:h,minor=u==='x'?h:w;
+      const radius=3,mid=(bin-1)/2;
+      // Look just beyond the fitted tips for a fading end. Block-based
+      // detections can also overshoot, so test the tips like the interior.
+      const first=Math.max(0,Math.floor(p[0][u]/bin)-2*radius);
+      const last=Math.min(major-1,Math.floor(p[p.length-1][u]/bin)+2*radius);
+      const signal=[];
+      const clip=x=>Number.isFinite(x)?Math.max(-3,Math.min(3,x)):0;
+      for(let i=first;i<=last;++i){
+         const j=Math.round((value(p,u,v,i*bin+mid)-mid)/bin);
+         const at=k=>k<0||k>=minor?NaN:pixels[u==='x'?k*w+i:i*w+k];
+         if(!Number.isFinite(at(j))){signal.push(NaN);continue;}
+         signal.push((clip(at(j-1))+2*clip(at(j))+clip(at(j+1)))/4);
       }
+      const point=i=>{
+         const x=Math.round(i*bin+mid);
+         return {[u]:x,[v]:Math.max(0,Math.min(minor*bin-1,Math.round(value(p,u,v,x))))};
+      };
+      let start=-1,end=-1;
+      const finish=()=>{
+         if(end-start>=2*radius){
+            const a=point(start),b=point(end);
+            const via=p.filter(q=>q[u]>a[u]&&q[u]<b[u]);
+            const part={start:a,end:b,via,width:band.width,broadBright:true,airWidth:0};
+            // Short isolated peaks can be stars. Require a full block of
+            // signal for a separate flash, or contact with a traced lamp.
+            if(end-start+1>=24||flights.some(t=>matches(t,part)))add(part);
+         }
+         start=end=-1;
+      };
+      for(let k=0;k<signal.length;++k){
+         if(!Number.isFinite(signal[k])){finish();continue;}
+         let sum=0,n=0;
+         for(let j=Math.max(0,k-radius);j<=Math.min(signal.length-1,k+radius);++j)
+            if(Number.isFinite(signal[j])){sum+=signal[j];++n;}
+         if(n>radius&&sum>=.85*n){
+            if(start<0)start=first+k;
+            end=first+k;
+         }else if(start>=0&&first+k-end>=radius)finish();
+      }
+      finish();
    };
    const separate=bands.filter(b=>{
-      const overlaps=flights.filter(line=>matches(line,b));
-      if(overlaps.length===1)extend(overlaps[0],b);
-      return !overlaps.length;
+      if(!flights.some(line=>matches(line,b)))return true;
+      addSupport(b);
+      return false;
    });
    return flights.concat(separate);
 }
