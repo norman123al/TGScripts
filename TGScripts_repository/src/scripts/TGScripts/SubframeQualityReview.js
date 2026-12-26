@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.9 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.10 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.9';
+const SQR_VERSION='1.1.10';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2443,7 +2443,15 @@ function sqrTraceAircraft(source,seed,bin){
          if(resolved.some(q=>p.lo<=q.hi+1&&p.hi>=q.lo-1))continue;
          resolved.push(p);
          let best=null,distance=Math.max(4,step*.42);
-         for(let t of active){let d=Math.abs(t.last.offset-p.offset);if(t.last.u!==u&&d<distance){best=t;distance=d;}}
+         for(const t of active){
+            const d=Math.abs(t.last.offset-p.offset);
+            if(t.last.u===u||d>=distance)continue;
+            // Do not link a flash to a much wider stellar peak across
+            // missing samples. Continuous traces can still change width.
+            const a=t.last.width,b=p.width;
+            if(u-t.last.u>step&&a&&b&&Math.max(a,b)>=2*Math.min(a,b))continue;
+            best=t;distance=d;
+         }
          if(!best){best={samples:[]};active.push(best);tracks.push(best);}
          best.last={u,offset:p.offset,v:center+p.offset,sky:p.sky,peak:p.v,noise:p.noise,width:p.width};best.samples.push(best.last);
       }
@@ -2473,8 +2481,11 @@ function sqrTraceAircraft(source,seed,bin){
       for(let i=0;i<s.length;i+=3){let a=s.slice(i,i+3),p=a[Math.floor(a.length/2)];
          pts.push(point(p.u,Math.round(intercept+slope*p.u+sqrMedian(a.map(q=>q.offset)))));}
       const endpoint=(q,dir)=>{
+         // A high-contrast flash has a well defined end. Stop before a
+         // nearby star can restart the search across intervening dark sky.
+         const maxMisses=q.peak-q.sky>=12*q.noise?2:5;
          let lastLit=q.u,misses=0;
-         for(let d=1;d<=4*step&&misses<5;++d){
+         for(let d=1;d<=4*step&&misses<maxMisses;++d){
             let u=q.u+dir*d,v=Math.round(q.v+dir*d*slope);if(u<0||u>=major||v<0||v>=minor)break;
             let top=0;for(let j=Math.max(0,v-2);j<=Math.min(minor-1,v+2);++j){
                let value=0;for(let c=0;c<channels;++c)value+=horizontal?source.sample(u,j,c):source.sample(j,u,c);
@@ -2730,12 +2741,26 @@ function sqrMergeAircraft(lines,bands,field){
       const last=Math.min(major-1,Math.floor(p[p.length-1][u]/bin)+2*radius);
       const signal=[];
       const clip=x=>Number.isFinite(x)?Math.max(-3,Math.min(3,x)):0;
-      for(let i=first;i<=last;++i){
-         const j=Math.round((value(p,u,v,i*bin+mid)-mid)/bin);
-         const at=k=>k<0||k>=minor?NaN:pixels[u==='x'?k*w+i:i*w+k];
-         if(!Number.isFinite(at(j))){signal.push(NaN);continue;}
-         signal.push((clip(at(j-1))+2*clip(at(j))+clip(at(j+1)))/4);
-      }
+      // Compare equally sampled, clipped profiles. Rotating the path by
+      // 90 degrees about its midpoint gives the same response for a round
+      // star, even if its halo is long enough to look like a short flash.
+      const sample=(i,j)=>i<0||i>=major||j<0||j>=minor?NaN:pixels[u==='x'?j*w+i:i*w+j];
+      const profile=(i,j,di,dj)=>{
+         const center=sample(i,j);
+         return Number.isFinite(center)?(clip(sample(i-di,j-dj))+2*clip(center)+clip(sample(i+di,j+dj)))/4:NaN;
+      };
+      const offset=i=>(value(p,u,v,i*bin+mid)-mid)/bin;
+      for(let i=first;i<=last;++i)signal.push(profile(i,Math.round(offset(i)),0,1));
+      const elongated=(start,end)=>{
+         const a=(start+end)/2,b=offset(a);
+         let along=0,across=0,n=0;
+         for(let i=start;i<=end;++i){
+            const cross=profile(Math.round(a+b-offset(i)),Math.round(b+i-a),1,0);
+            if(!Number.isFinite(cross))continue;
+            along+=signal[i-first];across+=cross;++n;
+         }
+         return n>=(end-start+1)/2&&along>1.5*across;
+      };
       const point=i=>{
          const x=Math.round(i*bin+mid);
          return {[u]:x,[v]:Math.max(0,Math.min(minor*bin-1,Math.round(value(p,u,v,x))))};
@@ -2746,9 +2771,9 @@ function sqrMergeAircraft(lines,bands,field){
             const a=point(start),b=point(end);
             const via=p.filter(q=>q[u]>a[u]&&q[u]<b[u]);
             const part={start:a,end:b,via,width:band.width,broadBright:true,airWidth:0};
-            // Short isolated peaks can be stars. Require a full block of
-            // signal for a separate flash, or contact with a traced lamp.
-            if(end-start+1>=24||flights.some(t=>matches(t,part)))add(part);
+            // Keep support for existing traces. A separate flash must
+            // also show sustained elongation along the flight direction.
+            if(flights.some(t=>matches(t,part))||(end-start+1>=24&&elongated(start,end)))add(part);
          }
          start=end=-1;
       };

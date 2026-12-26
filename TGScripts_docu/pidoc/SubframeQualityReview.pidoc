@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.9.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.10.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -105,7 +105,7 @@ Select a retained registered light with at least one entry in the Trails column.
 
 Click \e{Remove selected} to mask just the highlighted trail and advance to the next detection. Click \e{Remove all} to mask every remaining detection together. Both actions preserve existing masks and manual edits. Black bands show which pixels will be set to zero in every channel. Toggle \e{Show masked pixels} to compare with the registered image.
 
-For aircraft lights, start with \e{Automatic extent} and \e{Auto width}. Both \e{Automatic extent} and \e{Visible segment} follow a flash through faint stretches where the light remains visible. Separate flashes keep their own masks so the dark gaps between them stay clear. Automatic extent follows thin satellite trails to the edges while preserving the measured path. You can select each detection separately even when two extensions follow the same line. Choose \e{Visible segment} to keep only the detected stretch, or \e{Edge to edge} to extend a line deliberately across gaps. Change \e{Extent} to preview the proposed extensions immediately. Only \e{Remove selected} and \e{Remove all} apply them. Changing the extent leaves the detection list and existing masks intact.
+For aircraft lights, start with \e{Automatic extent} and \e{Auto width}. Both \e{Automatic extent} and \e{Visible segment} follow a flash through faint stretches where the light remains visible. Separate flashes keep their own masks. The editor checks the shape of isolated bright spots to avoid masking stars between flashes. Automatic extent follows thin satellite trails to the edges while preserving the measured path. You can select each detection separately even when two extensions follow the same line. Choose \e{Visible segment} to keep only the detected stretch, or \e{Edge to edge} to extend a line deliberately across gaps. Change \e{Extent} to preview the proposed extensions immediately. Only \e{Remove selected} and \e{Remove all} apply them. Changing the extent leaves the detection list and existing masks intact.
 
 \e{Auto width} measures individual streaks. For a faint, straight trail, it can combine measurements along the trail to estimate its width. If a width cannot be measured, the editor uses \e{New width} and reports this in the window. Clear \e{Auto width} to specify the width for new masks. To adjust an existing mask, select it under \e{Applied} and change \e{Width}. Click \e{Unmask} to restore that area and make the detection available again. \e{Undo} reverses the last change, including an entire \e{Remove all} operation. Cancel discards unsaved edits.
 
