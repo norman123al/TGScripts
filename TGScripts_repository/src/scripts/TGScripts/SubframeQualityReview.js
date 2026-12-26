@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.11 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.12 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.11';
+const SQR_VERSION='1.1.12';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2246,6 +2246,7 @@ function sqrTrailField(source,collectPoints=true){
       }
    }finally{small.free();}
    let points=[],raw=new Float32Array(pixels),tileColumns=Math.ceil(w/32),tileNoise=new Float32Array(tileColumns*Math.ceil(h/32));
+   const tileSky=new Float32Array(tileNoise.length);
    // Normalize against the local sky and its MAD to allow for gradients.
    for(let y0=0;y0<h;y0+=32)for(let x0=0;x0<w;x0+=32){
       let x1=Math.min(w,x0+32),y1=Math.min(h,y0+32),sky=[],differences=[];
@@ -2253,13 +2254,14 @@ function sqrTrailField(source,collectPoints=true){
          sky.push(v);if(x+1<x1&&pixels[y*w+x+1]>0)differences.push(Math.abs(pixels[y*w+x+1]-v));}}
       let median=sqrMedian(sky),mad=1.4826*sqrMedian(sky.map(v=>Math.abs(v-median)));
       let noise=Math.max(1e-7,Math.min(mad,differences.length?sqrMedian(differences)/.954:mad));
-      tileNoise[(y0/32)*tileColumns+x0/32]=noise;
+      const tile=(y0/32)*tileColumns+x0/32;
+      tileNoise[tile]=noise;tileSky[tile]=median;
       for(let y=y0;y<y1;++y)for(let x=x0;x<x1;++x){let i=y*w+x,v=pixels[i];
          pixels[i]=v>0&&Number.isFinite(median+noise+v)?Math.max(-8,Math.min(24,(v-median)/noise)):NaN;
          if(collectPoints&&pixels[i]>2.5)points.push(i);
       }
    }
-   return {bin,w,h,pixels,points,raw,tileNoise,tileColumns};
+   return {bin,w,h,pixels,points,raw,tileNoise,tileSky,tileColumns};
 }
 function sqrTrailCandidates(field){
    let {w,h,points}=field,step=Math.max(1,points.length/24000),xs=[],ys=[];
@@ -2752,20 +2754,29 @@ function sqrMergeAircraft(lines,bands,field){
       const offset=i=>(value(p,u,v,i*bin+mid)-mid)/bin;
       for(let i=first;i<=last;++i)signal.push(profile(i,Math.round(offset(i)),0,1));
       const elongated=(start,end)=>{
-         const a=(start+end)/2,b=offset(a);
+         const a=(start+end)/2,b=offset(a),levels=[];
+         const {raw,tileSky,tileNoise,tileColumns}=field;
          let along=0,across=0,n=0;
          for(let i=start;i<=end;++i){
-            const cross=profile(Math.round(a+b-offset(i)),Math.round(b+i-a),1,0);
+            const j=offset(i),x=u==='x'?i:Math.round(j),y=u==='x'?Math.round(j):i;
+            const tile=Math.floor(y/32)*tileColumns+Math.floor(x/32);
+            levels.push((raw[y*w+x]-tileSky[tile])/tileNoise[tile]);
+            const cross=profile(Math.round(a+b-j),Math.round(b+i-a),1,0);
             if(!Number.isFinite(cross))continue;
             along+=signal[i-first];across+=cross;++n;
          }
          const length=end-start+1;
          if(n<length/2)return false;
+         // A compact star or pair can look elongated after clipping.
+         // Use the unclipped upper quartile as a robust peak. Only test
+         // half height above the 3-sigma floor, and allow a one-sided fade.
+         const quarter=Math.floor(length/4);
+         const halfPeak=levels.slice().sort((x,y)=>y-x)[quarter]/2;
+         if(halfPeak>3&&sqrMedian(levels.slice(0,quarter))<halfPeak&&
+            sqrMedian(levels.slice(-quarter))<halfPeak)return false;
          if(along>1.5*across)return true;
          // Clipping at 3 sigma can make a short, wide flash look round.
-         // Check the normalized signal before clipping in both outer
-         // quarters. A star or an offset peak cannot qualify on one end alone.
-         const quarter=Math.floor(length/4);
+         // Check for sustained directional signal at both ends.
          const brightEnd=(tip,step)=>{
             let supported=0;
             for(let k=0;k<quarter;++k){
