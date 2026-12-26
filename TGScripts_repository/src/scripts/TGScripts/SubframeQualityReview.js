@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.2 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.8 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.2';
+const SQR_VERSION='1.1.8';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2552,7 +2552,7 @@ function sqrRidgeletCandidates(field,minLength){
 // A faint trail can stand out in projection while falling below the point
 // threshold. Check consecutive stretches against BOTH flanks in the image.
 // Limit the influence of stars and never bridge missing image coverage.
-function sqrFaintTrailRuns(field,candidate,side,minLength){
+function sqrFaintTrailRuns(field,candidate,side,minLength,peers=[]){
    const {w,h,pixels,raw,tileNoise,tileColumns}=field,nx=Math.cos(candidate.angle),ny=Math.sin(candidate.angle);
    const horizontal=Math.abs(ny)>=Math.abs(nx),major=horizontal?w:h,minor=horizontal?h:w;
    const slope=horizontal?-nx/ny:-ny/nx,normal=horizontal?ny:nx;
@@ -2595,6 +2595,13 @@ function sqrFaintTrailRuns(field,candidate,side,minLength){
       last=Math.min(major-1,start+block-1);mass+=signal;supported+=n;++good;misses=0;
    }
    finish();
+   // A parallel lamp can land on one of the two comparison strips.
+   // In that case retry closer to the center, still checking both sides.
+   if(!runs.length&&peers.some(p=>{
+      const d=Math.abs(candidate.angle-p.angle);
+      const separation=Math.abs(candidate.rho-(d>Math.PI/2?-p.rho:p.rho));
+      return Math.min(d,Math.PI-d)<.006&&Math.abs(separation-side)<=2;
+   }))return sqrFaintTrailRuns(field,candidate,Math.ceil(side*.6),minLength);
    return runs;
 }
 // Extend only across one confirmed faint run. Keep each preferred trace as
@@ -2626,24 +2633,118 @@ function sqrFieldRidgeletCount(source,rect){
    if(!sqrHasRidgelets())return 0;
    const field=sqrTrailField(source,false),{bin}=field;
    const {minLength,side}=sqrTrailSearchScale(field),mid=(bin-1)/2;
-   let count=0;
-   for(const candidate of sqrRidgeletCandidates(field,minLength)){
-      const runs=sqrFaintTrailRuns(field,candidate,side,minLength);
-      if(runs.some(r=>{
-         let inside=0;
+   const lines=[],candidates=sqrRidgeletCandidates(field,minLength);
+   for(const candidate of candidates){
+      const runs=[];
+      for(const r of sqrFaintTrailRuns(field,candidate,side,minLength,candidates)){
+         let first=-1,last=-1;
          for(let u=r.first;u<=r.last;++u){
             const a=u*bin+mid,b=(r.intercept+r.slope*u)*bin+mid;
             const x=r.horizontal?a:b,y=r.horizontal?b:a;
-            if(x>=rect[0]&&x<rect[2]&&y>=rect[1]&&y<rect[3])++inside;
+            if(x>=rect[0]&&x<rect[2]&&y>=rect[1]&&y<rect[3]){
+               if(first<0)first=u;
+               last=u;
+            }
          }
-         return inside*Math.hypot(1,r.slope)>=minLength;
-      }))++count;
+         const scale=Math.hypot(1,r.slope);
+         if(first>=0&&(last-first+1)*scale>=minLength){
+            const v=r.intercept+r.slope*first;
+            runs.push({x:r.horizontal?first:v,y:r.horizontal?v:first,
+               dx:(r.horizontal?1:r.slope)/scale,dy:(r.horizontal?r.slope:1)/scale,length:(last-first)*scale});
+         }
+      }
+      if(runs.length)lines.push(runs);
    }
-   return count;
+   // Prefer long confirmations. Compare perpendicular separation over the
+   // shared stretch in analysis pixels, before refinement can blend lamps.
+   const same=(a,b)=>{
+      const x=b.x-a.x,y=b.y-a.y,along=x*a.dx+y*a.dy;
+      const cos=a.dx*b.dx+a.dy*b.dy,sin=a.dx*b.dy-a.dy*b.dx;
+      const to=along+b.length*cos;
+      const lo=Math.max(0,Math.min(along,to)),hi=Math.min(a.length,Math.max(along,to));
+      if(hi-lo<.5*Math.min(a.length,b.length))return false;
+      const distance=u=>y*a.dx-x*a.dy+(u-along)*sin/cos;
+      const d0=distance(lo),d1=distance(hi);
+      // Exact mean squared distance between straight lines. An intersection
+      // alone is insufficient and a noisy tip need not match exactly.
+      return (d0*d0+d0*d1+d1*d1)/3<=3*3;
+   };
+   // Preserve peak strength order at equal pixel lengths.
+   const length=line=>Math.round(Math.max(...line.map(r=>r.length)));
+   const unique=[];
+   for(const line of lines.sort((a,b)=>length(b)-length(a)))
+      if(!unique.some(prev=>prev.some(a=>line.some(b=>same(a,b)))))unique.push(line);
+   return unique.length;
 }
 function sqrTrailSearchScale(field){
    const width=9;
    return {width,minLength:Math.max(32,Math.min(field.w,field.h)*.22),side:Math.max(5,Math.min(24,Math.ceil(.65*width/field.bin)+2))};
+}
+
+// Match only where both paths were observed. A short lamp trace can
+// deviate substantially if its slope is extrapolated to a distant endpoint.
+function sqrMergeAircraft(lines,bands,field){
+   if(!lines.length)return bands;
+   const axis=b=>Math.abs(b.end.x-b.start.x)>=Math.abs(b.end.y-b.start.y)?'x':'y';
+   const path=(b,u)=>[b.start,...(b.via||[]),b.end].sort((a,b)=>a[u]-b[u]);
+   const value=(p,u,v,x)=>{
+      let i=1;
+      while(i<p.length-1&&p[i][u]<x)++i;
+      const a=p[i-1],b=p[i];
+      return a[v]+(b[v]-a[v])*(x-a[u])/(b[u]-a[u]);
+   };
+   const matches=(a,b)=>{
+      const u=axis(a),v=u==='x'?'y':'x',p=path(a,u),q=path(b,u);
+      const lo=Math.max(p[0][u],q[0][u]),hi=Math.min(p[p.length-1][u],q[q.length-1][u]);
+      if(hi<=lo)return false;
+      const close=x=>Math.abs(value(p,u,v,x)-value(q,u,v,x))<=4;
+      return close(lo)&&close(hi)&&close((lo+hi)/2);
+   };
+   // Keep the preferred centerline on the overlap and all supported
+   // extensions on either side. Disjoint flashes remain separate masks.
+   const flights=[];
+   for(const line of lines){
+      let merged=line;
+      for(let i=flights.length-1;i>=0;--i){
+         const earlier=flights[i];
+         if(!matches(earlier,merged))continue;
+         const u=axis(earlier),p=path(earlier,u);
+         const extra=path(merged,u).filter(pt=>pt[u]<p[0][u]||pt[u]>p[p.length-1][u]);
+         const all=p.concat(extra).sort((a,b)=>a[u]-b[u]);
+         merged={...earlier,start:all.shift(),end:all.pop(),via:all,airWidth:Math.max(earlier.airWidth,merged.airWidth)};
+         flights.splice(i,1);
+      }
+      flights.push(merged);
+   }
+   // A thin vote can arrive before the flight is recognized. Keep the
+   // aircraft classification and follow any extra faint support only while
+   // the line remains lit. Ridgelet block boundaries can extend into a gap.
+   const extend=(line,band)=>{
+      const u=axis(line),v=u==='x'?'y':'x',p=path(band,u);
+      const {bin,pixels,w,h}=field;
+      for(const dir of [-1,1]){
+         const tip=dir<0?line.start:line.end;
+         const limit=(dir<0?p[0]:p[p.length-1])[u];
+         if(dir*(limit-tip[u])<=0)continue;
+         let end=tip;
+         for(let x=tip[u]+dir*bin;dir*(limit-x)>=-2*bin;x+=dir*bin){
+            const y=Math.round(value(p,u,v,x));
+            const a=Math.floor((u==='x'?x:y)/bin),b=Math.floor((u==='x'?y:x)/bin);
+            if(a<0||a>=w||b<0||b>=h)break;
+            if(pixels[b*w+a]>=1)end={[u]:x,[v]:y};
+            else if(dir*(x-end[u])>=3*bin)break;
+         }
+         if(end===tip)continue;
+         if(dir<0){line.via.unshift(tip);line.start=end;}
+         else{line.via.push(tip);line.end=end;}
+      }
+   };
+   const separate=bands.filter(b=>{
+      const overlaps=flights.filter(line=>matches(line,b));
+      if(overlaps.length===1)extend(overlaps[0],b);
+      return !overlaps.length;
+   });
+   return flights.concat(separate);
 }
 
 // Detect physical stretches once, at a fixed search scale. Extent and mask
@@ -2674,7 +2775,7 @@ function sqrAnalyzeTrails(source,search={}){
       }
       // A bright segment can share a Ridgelet line with a separate faint one.
       if(candidate.strength)
-         runs.push(...sqrFaintTrailRuns(field,candidate,side,minLength));
+         runs.push(...sqrFaintTrailRuns(field,candidate,side,minLength,search.ridges));
    }
    // Match overlaps after refinement. Prefer the point vote, then a standard
    // trace on a Ridgelet candidate, before considering faint segments.
@@ -2682,16 +2783,17 @@ function sqrAnalyzeTrails(source,search={}){
       if(!run.ridgelet)return 0;
       return run.faint?2:1;
    };
-   let bands=[],seeds=[];
+   let bands=[],seeds=[],flights=[];
    runs.sort((a,b)=>priority(a)-priority(b)||b.score-a.score);
    for(let run of runs){
       let band=sqrRefineTrail(source,run,field,width,side);
-      const sameTrack=(b,target=band,tolerance=Math.max(3,(b.broadBright?4:2)*field.bin))=>{
+      const sameTrack=b=>{
+         const tolerance=Math.max(3,(b.broadBright?4:2)*field.bin);
          let dx=b.end.x-b.start.x,dy=b.end.y-b.start.y,length=Math.hypot(dx,dy);
          let near=p=>Math.abs((p.x-b.start.x)*dy-(p.y-b.start.y)*dx)/length<=tolerance;
          let along=p=>((p.x-b.start.x)*dx+(p.y-b.start.y)*dy)/length;
          const overlaps=(p,q)=>near(p)&&near(q)&&Math.max(along(p),along(q))>=0&&Math.min(along(p),along(q))<=length;
-         return overlaps(target.start,target.end);
+         return overlaps(band.start,band.end);
       };
       const segments=run.faint?seeds.filter(b=>sameTrack(b)):null;
       const match=segments?segments[0]:seeds.find(b=>sameTrack(b));
@@ -2709,15 +2811,13 @@ function sqrAnalyzeTrails(source,search={}){
       seeds.push(band);
       // Several seeds can describe the same flight. Search a given strip
       // only once, and keep parallel lamps and disjoint flashes separate.
-      if(bands.some(b=>sameTrack(b)))continue;
-      let traced=band.broadBright?sqrTraceAircraft(source,band,field.bin):[];
-      if(traced.length){
-         for(const line of traced){
-            if(!bands.some(b=>sameTrack(b,line,4)))bands.push(line);
-         }
-      }else bands.push(band);
-      if(bands.length>=64)break;
+      if(band.broadBright&&flights.some(b=>sameTrack(b)))continue;
+      const traced=band.broadBright?sqrTraceAircraft(source,band,field.bin):[];
+      if(traced.length)flights.push(...traced);
+      else bands.push(band);
+      if(bands.length+flights.length>=64)break;
    }
+   bands=sqrMergeAircraft(flights,bands,field);
    return bands.slice(0,64).map(({broadBright,airWidth,...band})=>({
       band,aircraft:!!broadBright,estimatedWidth:airWidth||sqrEstimateTrailWidth(source,band)
    }));
@@ -2735,12 +2835,13 @@ function sqrTrailMaskBand(source,detection,extent,width){
       return {x:Math.round(p.x+sign*k*dx),y:Math.round(p.y+sign*k*dy)};
    };
    const start=project(b.start,-1),end=project(b.end,1);
-   const result={start,end,width};
-   if(b.via?.length){
-      result.via=b.via.slice();
-      if(start.x!==b.start.x||start.y!==b.start.y)result.via.unshift(b.start);
-      if(end.x!==b.end.x||end.y!==b.end.y)result.via.push(b.end);
-   }
+   // Keep the measured endpoints even on straight traces. Rounded edge
+   // positions can shift a one-pixel mask. The knots also distinguish
+   // separate detections that project onto the same pair of edges.
+   const result={start,end,width},via=(b.via||[]).slice();
+   if(start.x!==b.start.x||start.y!==b.start.y)via.unshift(b.start);
+   if(end.x!==b.end.x||end.y!==b.end.y)via.push(b.end);
+   if(via.length)result.via=via;
    return result;
 }
 function sqrRetainedRegistered(row){return !!row?.registered?.path&&!row.isMaster&&!row.moved&&!row.reject;}
@@ -3660,6 +3761,8 @@ function sqrMeasureRecovered(g,o,active,notify,rows=g.recoveredRows||[]){
             const result=sqrPrepareCrops({path:target.registered.path,width:g.width,height:g.height,channels:1,
                regions,observation:sqrRowObservation(target,o.observingSite),exposure:sqrExposure(target),backgroundMeans:{whole:null,previews:{}},jobs:batch});
             if(result.error)throw Error(result.error);
+            if(result.ridgeletError)console.warningln('Using ImageAnalysis alone for '+row.recovery.name+'. Ridgelet analysis failed. '+result.ridgeletError);
+            for(const job of batch)if(job.region===0&&job.measureMetrics!==false)job.ridgeletCount=result.ridgeletCount;
          };
          if(jobs.length)prepare(row,jobs);
          const field=jobs.find(j=>j.region===0);
@@ -4586,7 +4689,7 @@ function sqrPrepareCrops(item){
    }
    try{
    let ridgeletCount=0,ridgeletError='';
-   if(!item.isMaster&&item.jobs.some(j=>j.region===0&&j.measureMetrics)){
+   if(!item.isMaster&&item.jobs.some(j=>j.region===0&&j.measureMetrics!==false)){
       try{ridgeletCount=sqrFieldRidgeletCount(im,item.regions[0]);}
       catch(e){sqrPreparationAbort();ridgeletError=String(e);}
    }
