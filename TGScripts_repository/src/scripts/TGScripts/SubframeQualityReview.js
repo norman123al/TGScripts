@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.19 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.20 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.19';
+const SQR_VERSION='1.1.20';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2828,10 +2828,28 @@ function sqrMergeAircraft(lines,bands,field){
          const x=Math.round(i*bin+mid);
          return {[u]:x,[v]:Math.max(0,Math.min(minor*bin-1,Math.round(value(p,u,v,x))))};
       };
-      const fragments=[];
+      const fragments=[],threshold=.85;
+      // A bright star elsewhere on a faint native trace cannot establish a gap.
+      // Between extended stretches, check the centerline itself. The wider
+      // profile can fall below threshold even when the narrow core continues.
+      const supportedGap=(lo,hi)=>{
+         let sum=0,above=0;
+         for(let i=lo;i<=hi;++i){
+            const s=sample(i,Math.round(offset(i)));
+            if(!Number.isFinite(s))return false;
+            sum+=clip(s);
+            if(s>=threshold)++above;
+         }
+         const n=hi-lo+1;
+         return above>n/2&&sum>=threshold*n;
+      };
+      const extended=(lo,hi)=>(hi-lo+1)*bin>=40;
       let start=-1,end=-1;
       const finish=()=>{
          if(end-start>=2*radius){
+            const prev=fragments[fragments.length-1];
+            if(native&&prev&&extended(prev.start,prev.end)&&extended(start,end)&&supportedGap(prev.end+1,start-1))
+               start=fragments.pop().start;
             const a=point(start),b=point(end);
             const via=p.filter(q=>q[u]>a[u]&&q[u]<b[u]);
             const part={start:a,end:b,via,width:band.width,broadBright:true,airWidth:0};
@@ -2847,7 +2865,7 @@ function sqrMergeAircraft(lines,bands,field){
          let sum=0,n=0;
          for(let j=Math.max(0,k-radius);j<=Math.min(signal.length-1,k+radius);++j)
             if(Number.isFinite(signal[j])){sum+=signal[j];++n;}
-         if(n>radius&&sum>=.85*n){
+         if(n>radius&&sum>=threshold*n){
             if(start<0)start=first+k;
             end=first+k;
          }else if(start>=0&&first+k-end>=radius)finish();
@@ -2863,7 +2881,7 @@ function sqrMergeAircraft(lines,bands,field){
          }
          for(const {part,start,end} of fragments){
             const length=end-start+1;
-            if(length*bin>=40||(length>=24&&elongated(start,end)))
+            if(extended(start,end)||(length>=24&&elongated(start,end)))
                add({...part,airWidth:band.airWidth});
          }
       }
