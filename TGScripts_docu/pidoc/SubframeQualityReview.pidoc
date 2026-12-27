@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.4.0.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.5.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -140,7 +140,7 @@ Use \e{Remove linear gradient} to flatten each preview's background with or with
 
 Click \e{Draw ROI} below the preview to open the full-resolution original master. With the rectangle tool selected, drag around the object inside the outlined usable field. On PixInsight build 1725 or later, you can also click opposite corners separately. Between clicks, use the mouse wheel to zoom or hold Space and drag to pan. Press Escape in the image to cancel an unfinished rectangle.
 
-Use \e{Zoom to ROI} to inspect the selection, then click \e{Use ROI}. The yellow outline marks the same pixels on both images. At the far right of the preview toolbar, the highlighted Object SNR box shows both estimates and the percentage change relative to the original. When space is tight, the arrow points from the original SNR to the reviewed SNR. Hover for the aperture coordinates or an explanation if SNR is unavailable. After measurement, if the ROI extends outside the usable field, redraw it inside the field to restore the SNR comparison. Reset clears the ROI and the readout.
+Use \e{Zoom to ROI} to inspect the selection, then click \e{Use ROI}. The yellow outline marks the same pixels on both images. At the far right of the preview toolbar, the highlighted Object SNR box shows both estimates and the percentage change relative to the original. When space is tight, the arrow points from the original SNR to the reviewed SNR. Hover for the aperture coordinates, details of the optional multiscale sky mask or an explanation if SNR is unavailable. After measurement, if the ROI extends outside the usable field, redraw it inside the field to restore the SNR comparison. Reset clears the ROI and the readout.
 
 Click \e{Compare SNR} beside \e{Clear ROI} to compare all reviewed versions of this master. The original stays at the top as the baseline. Use \e{Sort by} and the direction button to order versions by creation time, frames kept, excluded or masked, Object SNR or percentage change. A dash means the file lacks that value. Hover over an unavailable measurement for its cause. Double-click a reviewed row or choose \e{Blink selected} to load it. Close keeps the current selection.
 
@@ -207,6 +207,7 @@ Click the gear beside Reset in the bottom toolbar. OK applies your changes. Canc
    {{Minimum stars} {10} {Minimum star count for a usable region. Field measurements also require enough PSF fits.}}
    {{Edge guard (\%)} {2} {Minimum inset from each image edge when finding the common usable field. Changing it clears field and regional measurements.}}
    {{Corner size (\%)} {Auto per group} {Width and height of each center and corner region, relative to the common usable field. Auto starts at 22\% and shows the accepted size for the selected group. Clear Auto per group to set a fixed size from 10\% to 40\% for all groups.}}
+   {{Multiscale sky mask} {Off} {In PixInsight build 1727 or later, exclude faint stars and compact structures from the sky used to estimate Object SNR. Applies to rejection recommendations with an object ROI, Blink masters and Compare SNR.}}
 }
 
 Observing site shows the location used for this run and its source. Choose Edit sites to select a fallback, manage profiles, or set a default for runs without site coordinates.
@@ -276,6 +277,12 @@ Stars counts detections made independently in each trial stack; it does not trac
 The dashed blue line is your SNR preservation limit; the green line is the recommended count. Hover over a plotted point for its values, including the unrounded selected KPI. The table reports tested counts, proposed rejects, SNR retention, the selected KPI and exposure time. Hover over a row for its effective weighted frame count, measured star count, or failure reason. Missing KPI measurements remain unavailable rather than appearing as zero.
 
 The recommended count gives the highest mean retained Score among tested stacks that satisfy the SNR and minimum-count limits. Equal mean scores favour more retained frames. FWHM does not determine the rejection decision. The all-frame baseline is tested too. The search tests several cutoffs and neighbouring counts around the best result; it does not guarantee a global optimum over every possible subset. Failed trials remain visible. If the all-frame baseline fails, no recommendation is issued.
+
+If faint stars or small bright patches contaminate the surrounding sky, open the bottom gear and select \e{Review configuration} > \e{Object SNR} > \e{Multiscale sky mask}. The setting is off by default. It uses a second-generation starlet transform at scales of 2, 4 and 8 pixels to identify additional sky samples to exclude. The target aperture stays intact. The estimate still accounts for correlations between neighboring pixels in the original image.
+
+The highest-ranked eligible subframe supplies a fixed sky mask for all trial stacks. In Blink masters and Compare SNR, the original WBPP master supplies the mask for every reviewed version. The analysis result and the master SNR tooltip report how much additional sky was excluded. If the transform is unavailable or too few sky samples would remain, the standard mask is used. Even with this option enabled, choose a region with nearby clear sky. Diffuse emission can still bias the estimate.
+
+Switching this setting can change which stacks meet the SNR limit. Run Analyze again for an object ROI. Existing scores, rejection marks and recommendations without an object ROI are unaffected. Saved process instances remember the setting.
 
 Object SNR is a background-limited aperture estimate above the surrounding sky, with allowance for nearby correlated pixels and uncertainty in the background estimate. A faint object's measured signal may be zero or negative in individual subframes; these frames remain eligible. Each successful trial stack must have positive background-subtracted object signal. The estimate does not include source shot noise, shared calibration errors or long-range correlations. Nebulosity filling the surrounding sky, gradients not represented by a plane, and foreground stars inside the aperture can bias it. For bright targets or very faint outskirts, inspect the images and treat small differences cautiously. Without an ROI, the native PSF power ratio is converted to an amplitude ratio so the percentage limit has the same interpretation.
 

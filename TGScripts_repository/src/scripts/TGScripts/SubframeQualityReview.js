@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.4.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.5.0 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.4.0';
+const SQR_VERSION='1.5.0';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -69,7 +69,7 @@ const SQR_TRAIL_REVIEW_LIMIT=40;
 /** Defaults shared by the UI and saved process instances. Weights are relative;
  * corner measurement is opt-in, and no rejection flag is an option. */
 function sqrDefaults(){return {wbpp:'',originals:'',destination:'',wbppImport:null,observingSite:null,siteHeadersOnly:false,percent:10,measureCorners:false,reference:'best',trailWidth:9,
-   patch:22,autoCornerSize:true,margin:2,minStars:10,signalWeight:40,starsWeight:15,fwhmWeight:100,eccentricityWeight:40,cornerWeight:20,backgroundWeight:20,skyScoreKPI:'skyQuality',belowMeanWeight:20,guideWeight:25,correlationOnly:false,rankOfRanks:false,
+   patch:22,autoCornerSize:true,multiscaleSky:false,margin:2,minStars:10,signalWeight:40,starsWeight:15,fwhmWeight:100,eccentricityWeight:40,cornerWeight:20,backgroundWeight:20,skyScoreKPI:'skyQuality',belowMeanWeight:20,guideWeight:25,correlationOnly:false,rankOfRanks:false,
    maxFits:2000,displaySTF:true,blinkView:'normal',splitPosition:0.5,alignBrightness:true,localContrast:false,removeGradient:false,removeMasterGradient:false,removeRecoveryGradient:false,
    blinkInterval:.75,mosaicCornerPercent:10,regionRotation:'off',reviewOrder:0,reviewReverse:false,histogramOrder:'value',scatterX:'0:fwhm',scatterY:'0:signal',logFolder:'',logTimeZone:'auto',logUTCOffset:0,guidingMode:'available',qualityCollapsed:false,inputsCollapsed:false,reviewInfoCollapsed:false,messagesCollapsed:false,
    fwhmEnabled:true,fwhmAperture:0,fwhmSeeing:0,fwhmGoodPercent:115,fwhmMediumPercent:135,fwhmSeeingGood:1.5,fwhmSeeingMedium:2.5,fwhmAltitude:45,fwhmOptics:0,fwhmWavelengths:{},
@@ -6247,7 +6247,7 @@ function sqrRecommendationKey(group,o,config,guideAvailable,fingerprint=sqrFinge
          regions,r.relativeTransparency,sqrExposure(r),r[sky],guides?[r.guiding?.scorable,r.guideQuality]:null];
    }).sort((a,b)=>a[0].localeCompare(b[0]));
    return JSON.stringify([SQR_VERSION,group.width,group.height,group.channels,group.roi,
-      config.snrPercent,config.minFrames,!!config.includeRejected,config.useROI?config.roi:null,
+      config.snrPercent,config.minFrames,!!config.includeRejected,config.useROI?config.roi:null,!!(config.useROI&&o.multiscaleSky),
       o.minStars,o.maxFits,o.margin,o.measureCorners?(group.cornerPatch??o.patch):null,!!o.measureCorners,guides,sky,
       !!o.correlationOnly,!!o.rankOfRanks,[...SQR_SCORE_COMPONENTS,...SQR_CORNER_COMPONENTS].map(c=>o[c.weight]),rows]);
 }
@@ -6283,7 +6283,7 @@ function sqrRecommendationGeometry(group,options){
       photometryCrop=[sky[0]-field[0],sky[1]-field[1],sky[2]-field[0],sky[3]-field[1]];
       aperture=[r[0]-sky[0],r[1]-sky[1],r[2]-sky[0],r[3]-sky[1]];
    }
-   return {crop,photometryCrop,aperture};
+   return {crop,photometryCrop,aperture,multiscaleSky:!!(aperture&&options.multiscaleSky)};
 }
 /** Measure only Object SNR on a temporary local crop. Do not change the field
  * image or its selection: the same pixels must reach integration/ImageAnalysis
@@ -6293,7 +6293,7 @@ function sqrRecommendationPhotometry(image,geometry,maskRadius,requirePositive=t
    let local=new Image;
    try{
       local.assign(image,new Rect(...geometry.photometryCrop));
-      if(!geometry.skyMask)geometry.skyMask=sqrRecommendationSkyMask(local,maskRadius);
+      if(!geometry.skyMask)geometry.skyMask=sqrRecommendationSkyMask(local,maskRadius,geometry);
       return sqrRecommendationAperture(local,geometry.aperture,geometry.skyMask,requirePositive);
    }finally{local.free();}
 }
@@ -6302,9 +6302,9 @@ function sqrRecommendationMedian(values){let a=values.slice().sort((a,b)=>a-b),n
  * the background-limited flux variance including short-range covariance (up
  * to three pixels) and uncertainty of the fitted background at the aperture.
  * Do not confuse this with absolute photometry or source-shot-noise modeling. */
-function sqrRecommendationSkyMask(image,radius){
+function sqrRecommendationSkyMask(image,radius,geometry=null){
    let w=image.width,h=image.height,pixels=new Float32Array(w*h),mask=new Uint8Array(w*h);
-   image.getSamples(pixels);let threshold=image.median()+8*sqrRecommendationNoise(image);
+   image.getSamples(pixels);const sigma=sqrRecommendationNoise(image),threshold=image.median()+8*sigma;
    // Freeze a mask beyond bright stellar cores. Clipping cores alone leaves
    // smooth wings that can be mistaken for correlated background noise.
    radius=Math.max(8,Math.min(40,Math.ceil(radius)));
@@ -6313,15 +6313,57 @@ function sqrRecommendationSkyMask(image,radius){
       for(let yy=Math.max(0,y-radius);yy<=Math.min(h-1,y+radius);++yy){let dx=Math.floor(Math.sqrt(radius*radius-(yy-y)*(yy-y)));
          mask.fill(1,yy*w+Math.max(0,x-dx),yy*w+Math.min(w,x+dx+1));}
    }
-   return mask;
+   return geometry?.multiscaleSky?sqrMultiscaleSkyMask(image,geometry,mask,sigma,pixels):mask;
+}
+// Use exactly the same guard band and sampling grid for the mask and sky fit.
+function sqrRecommendationSkyGrid(w,h,rect){
+   const guard=Math.max(8,Math.round(.25*Math.min(rect[2]-rect[0],rect[3]-rect[1])));
+   const inROI=(x,y)=>x>=rect[0]-guard&&x<rect[2]+guard&&y>=rect[1]-guard&&y<rect[3]+guard;
+   return {inROI,stride:Math.max(1,Math.ceil(Math.sqrt(w*h/60000)))};
+}
+// Identify coherent positive structure in the sky, once per comparison.
+// Registration correlates pixels. A layer's white-noise factor is a floor
+// for detection only. The final variance still uses the native pixel grid.
+function sqrMultiscaleSkyMask(image,geometry,mask,sigma,buffer){
+   const w=image.width,h=image.height,{inROI,stride}=sqrRecommendationSkyGrid(w,h,geometry.aperture);
+   const fallback=reason=>{geometry.skyNote='Standard sky mask ('+reason+').';return mask;};
+   if(typeof image.secondGenerationStarletTransform!=='function'||typeof Image.starletLayerNoise!=='function')
+      return fallback('multiscale requires build 1727');
+   const sky=[];
+   for(let y=0;y<h;y+=stride)for(let x=0;x<w;x+=stride)
+      if(!inROI(x,y)&&!mask[y*w+x]&&Number.isFinite(buffer[y*w+x]))sky.push(y*w+x);
+   // Reserve twice the required 512 samples for the subsequent clipped fit.
+   if(sky.length<1024)return fallback('limited sky');
+   const kernel=[1/16,4/16,6/16,4/16,1/16],extra=mask.slice();
+   const layers=image.secondGenerationStarletTransform(kernel,kernel,4,0,[false,true,true,true,false]);
+   try{
+      for(let j=1;j<=3;++j){
+         layers[j].getSamples(buffer);
+         const center=sqrRecommendationMedian(sky.map(i=>buffer[i]));
+         const spread=1.4826*sqrRecommendationMedian(sky.map(i=>Math.abs(buffer[i]-center)));
+         const floor=sigma*Image.starletLayerNoise(kernel,kernel,j,0,true);
+         const threshold=center+4.5*Math.max(spread,floor),radius=1<<j;
+         if(!Number.isFinite(threshold))return fallback('invalid layer noise');
+         for(let y=0;y<h;++y)for(let x=0;x<w;++x){
+            const i=y*w+x;
+            if(!(buffer[i]>threshold)||mask[i]||inROI(x,y))continue;
+            // Expand by one layer scale to include faint wings. The largest
+            // radius is no larger than the minimum guard around the aperture.
+            for(let yy=Math.max(0,y-radius);yy<=Math.min(h-1,y+radius);++yy)
+               extra.fill(1,yy*w+Math.max(0,x-radius),yy*w+Math.min(w,x+radius+1));
+         }
+      }
+   }finally{for(const layer of layers)if(layer)layer.free();}
+   const removed=sky.reduce((sum,i)=>sum+extra[i],0);
+   if(sky.length-removed<Math.max(1024,sky.length/2))return fallback('too little sky after masking');
+   geometry.skyNote='Multiscale sky mask excluded '+(100*removed/sky.length).toFixed(1)+'% of remaining sky samples.';
+   return extra;
 }
 function sqrRecommendationAperture(image,rect,skyMask=null,requirePositive=true){
    let w=image.width,h=image.height,pixels=new Float32Array(w*h);image.getSamples(pixels);
    // A sky guard band reduces contamination by the target's faint outskirts.
    // It changes only the background samples, never the fixed object aperture.
-   let guard=Math.max(8,Math.round(.25*Math.min(rect[2]-rect[0],rect[3]-rect[1])));
-   let inROI=(x,y)=>x>=rect[0]-guard&&x<rect[2]+guard&&y>=rect[1]-guard&&y<rect[3]+guard,samples=[];
-   let stride=Math.max(1,Math.ceil(Math.sqrt(w*h/60000)));
+   const {inROI,stride}=sqrRecommendationSkyGrid(w,h,rect),samples=[];
    for(let y=0;y<h;y+=stride)for(let x=0;x<w;x+=stride)if(!inROI(x,y)&&!skyMask?.[y*w+x]){
       let v=pixels[y*w+x];if(Number.isFinite(v))samples.push({x:(x-w/2)/w,y:(y-h/2)/h,v});}
    if(samples.length<512)throw Error('Too few surrounding-sky samples for the object ROI.');
@@ -6571,7 +6613,7 @@ function sqrRecommendationTrial(frames,keep,geometry,scratch,o){
    }finally{if(window&&!window.isNull)window.forceClose();if(File.exists(path))TGFileProtection.removeFile(path,"Temporary image");}
 }
 function sqrRecommendationAnalyze(group,o,options,guideAvailable,notify){
-   let ranking=sqrRecommendationRanking(group,o,options.includeRejected),geometry=sqrRecommendationGeometry(group,options);
+   let ranking=sqrRecommendationRanking(group,o,options.includeRejected),geometry=sqrRecommendationGeometry(group,{...options,multiscaleSky:o.multiscaleSky});
    if(ranking.rows.length<options.minFrames)throw Error('Only '+ranking.rows.length+' eligible frames remain; the minimum is '+options.minFrames+'.');
    let scratch=sqrPath(File.systemTempDirectory)+'/.sqr-recommendation-'+sqrStamp();
    TGFileProtection.assertOutsideInstallation(scratch,'Temporary recommendations');
@@ -6593,7 +6635,7 @@ function sqrRecommendationAnalyze(group,o,options,guideAvailable,notify){
       // not promise preservation relative to a baseline we could not measure.
       if(trials.find(p=>p.keep===frames.length)?.error)throw Error('The all-frame baseline failed. No reliable recommendation. '+trials.find(p=>p.keep===frames.length).error);
       let peak=Math.max(...trials.filter(p=>!p.error).map(p=>p.snr));
-      return {options:{...options},geometry:{crop:geometry.crop,photometryCrop:geometry.photometryCrop,aperture:geometry.aperture},rows:ranking.rows,scoreMode:ranking.scoreMode,
+      return {options:{...options},geometry:{crop:geometry.crop,photometryCrop:geometry.photometryCrop,aperture:geometry.aperture,skyNote:geometry.skyNote},rows:ranking.rows,scoreMode:ranking.scoreMode,
          curve,trials:trials.sort((a,b)=>a.keep-b.keep),best,peak,baseline:trials.find(p=>p.keep===frames.length),
          rejected:ranking.rows.slice(best.keep),reinstate:ranking.rows.slice(0,best.keep).filter(r=>r.reject),
          matchedScaleCount:frames.filter(f=>f.matched).length,created:new Date().toISOString(),incomplete:trials.some(p=>p.error)};
@@ -6857,7 +6899,7 @@ class SQRRecommendationDialog extends Dialog {
       this.includeRejected.visible=group.rows.some(r=>r.reject&&!r.moved&&!r.isMaster);
       this.includeRejected.toolTip='Analyze marked subframes alongside the others. Applying the recommendation clears the marks on frames it keeps. Originals already moved remain excluded.';
       this.includeRejected.onCheck=()=>this.changed();
-      this.useROI=new CheckBox(this);this.useROI.text='Use object ROI';this.useROI.checked=config.useROI&&geometryMatches;
+      this.useROI=new CheckBox(this);this.useROI.text=o.multiscaleSky&&typeof Image.starletLayerNoise==='function'?'Use object ROI (multiscale sky)':'Use object ROI';this.useROI.checked=config.useROI&&geometryMatches;
       this.preview=new ViewList(this);this.preview.getPreviews();this.preview.setScaledMinWidth(200);
       this.preview.toolTip='Optional: copy coordinates from a preview on an aligned image with the same dimensions. All ROI content contributes to aperture signal; avoid unrelated bright stars and leave clean sky outside.';
       this.drawROI=sqrButton(this,'Draw on master…',()=>{
@@ -6883,7 +6925,7 @@ class SQRRecommendationDialog extends Dialog {
       this.analyzeButton=sqrButton(this,'Analyze',()=>this.analyze());this.applyButton=sqrButton(this,'Mark recommended rejects',()=>this.applyRecommendation());this.applyButton.enabled=false;
       this.cancelButton=sqrButton(this,'Close',()=>{if(this.running){this.abortRequested=true;this.status.text='Stopping after the current operation…';}else this.cancel();});this.cancelButton.escapeButton=true;
       this.cancelButton.toolTip='During analysis, request cancellation after the current native operation. The PixInsight console can also abort a running process.';
-      this.infoButton=sqrTool(this,':/process-interface/browse-documentation.png','How the recommendation is measured',()=>new SQRPlotInfoDialog({title:'Rejection recommendation',html:"<p>Frames are ordered by the current Review Score, highest first. The selected R1, R2, R3 or R4 mode and its weights apply. Select R3 in Review to use its strongly correlated KPI score. Scores and their order stay fixed during analysis; table sorting has no effect.</p><p>Test integrations verify several retained counts and the adjacent counts around the best one. The highest mean retained Score meeting your SNR limit and minimum count is recommended. Equal means prefer more frames. FWHM and the other plotted image KPIs are comparisons, not separate decision criteria. This is the best tested cutoff, not a guaranteed global optimum.</p><p>With an object ROI, only Object SNR uses the selected aperture and a surrounding-sky margin. Its background-limited estimate includes short-range pixel covariance and background-fit uncertainty. It does not model source shot noise, shared calibration errors or longer-range correlated noise. Avoid unrelated bright stars in the aperture and leave clean surrounding sky. Without an ROI, native PSF SNR is a stellar proxy.</p><p>Every trial stack and all other image KPIs use the same common usable field, independent of the ROI. Tests use fixed PSF signal integration weights, field-based global normalization and Winsorized rejection (low 4, high 3); RGB uses green. They do not reproduce local normalization or drizzle. The default minimum is 20; seven is a statistical floor, not a guarantee.</p><p>Plot KPI changes only the graph and table. Score is the arithmetic mean of retained subframes’ Review scores at analysis time, not a score for the integrated image. Closing this dialog keeps results per group while the main review stays open. Changes to scores, scoring settings, calculation settings, measurements or inputs require new analysis; display changes reuse results.</p><p>Include rejected subframes also tests marked frames whose originals are still in place. Analyze leaves marks untouched. Applying the proposal marks new rejects and clears any rejection marks on frames the inclusive analysis keeps. The summary shows how many marks would be cleared. Applying or manually matching the proposed decisions completes score review. In groups retaining fewer than 40 subframes, inspect any remaining trail flags in Blink. Use Complete review to confirm a keep-all result with no changes. Changing relevant settings, measurements or decisions reopens it. File movement remains a separate action.</p>"}).execute());
+      this.infoButton=sqrTool(this,':/process-interface/browse-documentation.png','How the recommendation is measured',()=>new SQRPlotInfoDialog({title:'Rejection recommendation',html:"<p>Frames are ordered by the current Review Score, highest first. The selected R1, R2, R3 or R4 mode and its weights apply. Select R3 in Review to use its strongly correlated KPI score. Scores and their order stay fixed during analysis; table sorting has no effect.</p><p>Test integrations verify several retained counts and the adjacent counts around the best one. The highest mean retained Score meeting your SNR limit and minimum count is recommended. Equal means prefer more frames. FWHM and the other plotted image KPIs are comparisons, not separate decision criteria. This is the best tested cutoff, not a guaranteed global optimum.</p><p>With an object ROI, only Object SNR uses the selected aperture and a surrounding-sky margin. Its background-limited estimate includes short-range pixel covariance and background-fit uncertainty. It does not model source shot noise, shared calibration errors or longer-range correlated noise. Avoid unrelated bright stars in the aperture and leave clean surrounding sky. Enable Multiscale sky mask in Review configuration to exclude faint structures from the sky estimate. Without an ROI, native PSF SNR is a stellar proxy.</p><p>Every trial stack and all other image KPIs use the same common usable field, independent of the ROI. Tests use fixed PSF signal integration weights, field-based global normalization and Winsorized rejection (low 4, high 3); RGB uses green. They do not reproduce local normalization or drizzle. The default minimum is 20; seven is a statistical floor, not a guarantee.</p><p>Plot KPI changes only the graph and table. Score is the arithmetic mean of retained subframes’ Review scores at analysis time, not a score for the integrated image. Closing this dialog keeps results per group while the main review stays open. Changes to scores, scoring settings, calculation settings, measurements or inputs require new analysis; display changes reuse results.</p><p>Include rejected subframes also tests marked frames whose originals are still in place. Analyze leaves marks untouched. Applying the proposal marks new rejects and clears any rejection marks on frames the inclusive analysis keeps. The summary shows how many marks would be cleared. Applying or manually matching the proposed decisions completes score review. In groups retaining fewer than 40 subframes, inspect any remaining trail flags in Blink. Use Complete review to confirm a keep-all result with no changes. Changing relevant settings, measurements or decisions reopens it. File movement remains a separate action.</p>"}).execute());
       let top=new HorizontalSizer;top.spacing=14;top.add(this.snr);top.add(this.minimum);top.add(this.includeRejected);top.addStretch();top.add(this.infoButton);
       let roiRow=new HorizontalSizer;roiRow.spacing=10;roiRow.add(this.useROI);roiRow.add(this.preview,100);roiRow.add(this.drawROI);
       let coordinates=new HorizontalSizer;coordinates.spacing=14;for(let c of this.coords)coordinates.add(c);coordinates.addStretch();
@@ -6948,7 +6990,7 @@ class SQRRecommendationDialog extends Dialog {
          let detail=p.error||'Effective weighted frame count: '+p.effective.toFixed(1)+'; measured stars: '+p.stars;
          for(let i=0;i<6;++i)node.setToolTip(i,detail);node.setToolTip(3,p.error||kpi.description+'\nValue: '+(value===null?'unavailable':String(value)));}
       for(let i=0;i<6;++i)this.table.adjustColumnWidthToContents(i);
-      this.status.text='Keep '+r.best.keep+' / '+r.rows.length+'; reject '+r.rejected.length+'. Mean Score '+r.best.score.toFixed(3)+' ('+r.scoreMode+'; all frames '+r.baseline.score.toFixed(3)+'). SNR '+(100*r.best.snr/r.peak).toFixed(1)+'% of best tested. '+(r.options.useROI?'Background-limited object aperture estimate.':'Stellar SNR proxy.')+
+      this.status.text='Keep '+r.best.keep+' / '+r.rows.length+'; reject '+r.rejected.length+'. Mean Score '+r.best.score.toFixed(3)+' ('+r.scoreMode+'; all frames '+r.baseline.score.toFixed(3)+'). SNR '+(100*r.best.snr/r.peak).toFixed(1)+'% of best tested. '+(r.options.useROI?r.geometry.skyNote||'Background-limited object aperture estimate.':'Stellar SNR proxy.')+
          (r.matchedScaleCount?' Matched stars supplied the test-stack scale for '+r.matchedScaleCount+(r.matchedScaleCount===1?' frame.':' frames.'):'')+
          (r.options.includeRejected&&r.reinstate.length?' '+(r.applied?'Cleared':'Applying clears')+' '+r.reinstate.length+' existing rejection '+(r.reinstate.length===1?'mark.':'marks.'):'')+
          sqrTrailNotice(r.rows.slice(0,r.best.keep))+(r.applied?' Score recommendation applied.':'')+(r.incomplete?' Some trials failed; inspect their tooltips.':'');
@@ -7065,7 +7107,7 @@ function sqrGroup(parent,title){let g=new GroupBox(parent);g.title=title;g.sizer
 function sqrNumber(parent,label,value,low,high,precision=0){let n=new NumericEdit(parent);n.label.text=label;n.setRange(low,high);n.setPrecision(precision);n.setValue(value);return n;}
 const SQR_MEASUREMENT_LIMITS={percent:[0,100,1],minStars:[5,1000,0],margin:[0,15,1],patch:[10,SQR_MAX_CORNER_PERCENT,0]};
 function sqrMeasurementOptions(o){
-   let defaults=sqrDefaults(),result={autoCornerSize:o.autoCornerSize!==false};
+   let defaults=sqrDefaults(),result={autoCornerSize:o.autoCornerSize!==false,multiscaleSky:!!o.multiscaleSky};
    for(let [key,[low,high,precision]] of Object.entries(SQR_MEASUREMENT_LIMITS)){
       let value=Number.isFinite(o[key])?o[key]:defaults[key];
       result[key]=Math.max(low,Math.min(high,Math.roundTo(value,precision)));
@@ -7104,6 +7146,14 @@ class SQRMeasurementSettingsDialog extends Dialog {
       };
       this.patch.edit.readOnly=o.autoCornerSize;showAutoSize();
       this.margin.onValueUpdated=showAutoSize;
+      const snr=sqrGroup(this,'Object SNR');
+      this.multiscaleSky=new CheckBox(snr);this.multiscaleSky.text='Multiscale sky mask';
+      this.multiscaleSky.enabled=typeof Image.starletLayerNoise==='function';
+      this.multiscaleSky.checked=!!o.multiscaleSky;
+      this.multiscaleSky.toolTip=this.multiscaleSky.enabled?
+         'Exclude faint stars and compact structure from the sky around the object ROI. Applies to rejection recommendations and master SNR comparisons. Can change the recommended count.':
+         'Requires PixInsight 1.9.6 build 1727 or later. This build uses the standard sky mask.';
+      snr.sizer.add(this.multiscaleSky);
       let site=sqrGroup(this,'Observing site');
       this.siteStatus=new Label(site);this.siteStatus.wordWrapping=true;
       this.siteStatus.toolTip='Coordinates recorded in a WBPP run take priority over the selected fallback or default site.';
@@ -7129,11 +7179,11 @@ class SQRMeasurementSettingsDialog extends Dialog {
       this.okButton=sqrButton(this,'OK',()=>this.ok());this.okButton.defaultButton=true;
       this.cancelButton=sqrButton(this,'Cancel',()=>this.cancel());this.cancelButton.escapeButton=true;
       let buttons=new HorizontalSizer;buttons.spacing=8;buttons.addStretch();buttons.add(this.okButton);buttons.add(this.cancelButton);
-      this.sizer=new VerticalSizer;this.sizer.margin=14;this.sizer.spacing=12;this.sizer.add(review);this.sizer.add(regions);this.sizer.add(site);this.sizer.add(buttons);
+      this.sizer=new VerticalSizer;this.sizer.margin=14;this.sizer.spacing=12;this.sizer.add(review);this.sizer.add(regions);this.sizer.add(snr);this.sizer.add(site);this.sizer.add(buttons);
       this.setScaledFixedWidth(425);this.adjustToContents();
    }
    options(){return {percent:this.percent.value,minStars:this.minStars.value,margin:this.margin.value,
-      autoCornerSize:this.autoSize.checked,patch:this.autoSize.checked?this.autoStart:this.patch.value};}
+      multiscaleSky:this.multiscaleSky.checked,autoCornerSize:this.autoSize.checked,patch:this.autoSize.checked?this.autoStart:this.patch.value};}
 }
 class SQRAperturePresetsDialog extends Dialog {
    constructor(presets){
@@ -8165,7 +8215,7 @@ function sqrMasterObjectSNR(path,geometry,radius){
          ++count;
       }
       if(zeros>0.01*count)throw Error('Too many black pixels. Move the ROI and its sky margin away from registration borders.');
-      if(!geometry.skyMask)geometry.skyMask=sqrRecommendationSkyMask(local,radius);
+      if(!geometry.skyMask)geometry.skyMask=sqrRecommendationSkyMask(local,radius,geometry);
       return sqrRecommendationAperture(local,geometry.aperture,geometry.skyMask).snr;
    }finally{local.free();if(image)image.free();}
 }
@@ -8309,7 +8359,7 @@ class SQRMasterSNRDialog extends Dialog {
          if(index<versions.length)status.text='Measured '+index+' of '+versions.length+' reviewed masters…';
          else{
             this.timer.stop();order.enabled=direction.enabled=true;sort();
-            status.text='Double-click a reviewed master to blink it.';
+            status.text=cache.geometry.skyNote||'Double-click a reviewed master to blink it.';
          }
       };
       status.text='Measuring reviewed masters…';
@@ -8928,10 +8978,11 @@ class SQRMasterBlinkPage extends Control {
       try{
          const group=this.objectField(),fwhm=group.masterRow?.metrics?.[0]?.fwhm;
          const radius=fwhm>0?6*fwhm:16;
-         const key=JSON.stringify([this.selectionKey,originalKey,group.roi,roi,radius]);
+         const multiscaleSky=!!this.ownerDialog.measurementOptions.multiscaleSky;
+         const key=JSON.stringify([this.selectionKey,originalKey,group.roi,roi,radius,multiscaleSky]);
          if(this.snrCache?.key!==key){
             this.snrCache=null;
-            const geometry=sqrRecommendationGeometry(group,{useROI:true,roi});
+            const geometry=sqrRecommendationGeometry(group,{useROI:true,roi,multiscaleSky});
             const original=sqrMasterObjectSNR(this.refPath,geometry,radius);
             this.snrCache={key,geometry,original,radius,versions:new Map};
          }
@@ -8944,7 +8995,8 @@ class SQRMasterBlinkPage extends Control {
          const compact=label.font.width('Object SNR · Original '+from+' · Reviewed '+to+' ('+change+')')>this.logicalPixelsToPhysical(270);
          label.text='<b>Object SNR</b> · '+(compact?'<b>'+from+' → '+to+'</b>':'Original <b>'+from+'</b> · Reviewed <b>'+to+'</b>')+
             ' (<b>'+change+'</b>)';
-         label.toolTip='Original → reviewed. Background-limited SNR'+(group.channels===3?' (green)':'')+' · Change relative to original.\nX '+roi[0]+'   Y '+roi[1]+'   '+(roi[2]-roi[0])+' × '+(roi[3]-roi[1])+' px';
+         label.toolTip='Original → reviewed. Background-limited SNR'+(group.channels===3?' (green)':'')+' · Change relative to original.\nX '+roi[0]+'   Y '+roi[1]+'   '+(roi[2]-roi[0])    +' × '+(roi[3]-roi[1])+' px'+
+            (this.snrCache.geometry.skyNote?'\n'+this.snrCache.geometry.skyNote:'');
       }catch(e){
          label.text=side+' object SNR unavailable · hover for details';
          label.toolTip=e.message||String(e);
@@ -9395,7 +9447,7 @@ class SQRDialog extends Dialog {
       this.recommendButton=sqrButton(this,'Recommend rejection…',()=>this.recommendRejection());
       this.rejectLowerButton=sqrTool(this,':/icons/table-arrow-down.png','Reject lower scores',()=>this.rejectLowerScores());
       this.recommendButton.toolTip='Compare SNR and sharpness for the selected group before marking recommended rejects. Optional object ROI; adjustable SNR preservation and minimum retained count.';
-      this.configurationButton=sqrTool(this,':/icons/gear.png','Review configuration: review criteria, measurement regions and observing site.',()=>this.editMeasurementSettings());
+      this.configurationButton=sqrTool(this,':/icons/gear.png','Review configuration: review criteria, measurement regions, object SNR and observing site.',()=>this.editMeasurementSettings());
       this.reset=sqrTool(this,':/process-interface/reset.png','Reset evaluation and display settings. Folder paths are retained.',()=>this.resetSettings());
       this.moveButton=sqrTool(this,':/icons/file-copy.png','Move rejected originals',()=>this.moveRejected());
       this.preferredTrailWidth=o.trailWidth;
@@ -9644,10 +9696,15 @@ class SQRDialog extends Dialog {
       let old=this.measurementOptions;
       let resize=next.patch!==old.patch||next.autoCornerSize!==old.autoCornerSize;
       let reassess=next.percent!==old.percent||next.minStars!==old.minStars;
-      if(!resize&&!reassess&&next.margin===old.margin&&!refreshSite)return;
+      const skyChanged=!!next.multiscaleSky!==!!old.multiscaleSky;
+      if(!skyChanged&&!resize&&!reassess&&next.margin===old.margin&&!refreshSite)return;
       this.measurementOptions=next;
       // Apply the strongest change once, after all settings have been accepted.
       if(next.margin!==old.margin){this.invalidateMeasurements();return;}
+      if(skyChanged){
+         this.masterBlink.snrCache=null;
+         for(const g of this.session?.groups||[])if(g.recommendationCache?.result?.options?.useROI)delete g.recommendationCache;
+      }
       let changedRegions=false;
       if(resize)for(let g of this.session?.groups||[])if(g.measureSignature&&sqrConfigureCornerSize(g,next)){
          delete g.recommendationCache;delete g.recommendationReview;delete g.recommendationPendingReview;g.reviewComplete=false;changedRegions=true;
@@ -9655,8 +9712,10 @@ class SQRDialog extends Dialog {
       if(changedRegions){this.clearFrames();this.updateCornerControls();}
       if(changedRegions||reassess)this.rerank();
       else{this.syncOptions();if(this.session)this.populateRows(false);}
+      if(skyChanged&&this.tabs.currentPageIndex===4)this.masterBlink.loadPair(true);
       if(changedRegions)this.status.text='Corner size changed. Click Measure corners to update the affected groups. Full-field measurements were retained.';
       else if(refreshSite)this.status.text='Observing site changed. Click Measure to update cloud extinction.';
+      else if(skyChanged)this.status.text='Object SNR setting changed. Analyze ROI recommendations again. Existing measurements and rejection marks were kept.';
       else if(reassess&&this.session)this.status.text='Review criteria updated. Existing measurements were reassessed.';
    }
    updateCornerControls(){let available=sqrHasCornerMeasurements(this.session);
