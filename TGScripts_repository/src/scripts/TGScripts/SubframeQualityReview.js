@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.5.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.5.1 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.5.0';
+const SQR_VERSION='1.5.1';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -7015,7 +7015,12 @@ class SQRRecommendationDialog extends Dialog {
 
 
 // UI is below. Defining SQR_LIBRARY lets read-only test harnesses use the engine.
-function sqrTool(parent,resource,tip,action){let b=new ToolButton(parent);b.icon=parent.scaledResource(resource);b.setScaledFixedSize(24,24);b.toolTip=tip;if(action)b.onClick=action;return b;}
+function sqrTool(parent,resource,tip,action){
+   const b=new ToolButton(parent);b.icon=parent.scaledResource(resource);b.setScaledFixedSize(24,24);
+   // The default icon slot follows desktop scaling, which can differ from PixInsight's.
+   b.iconWidth=b.iconHeight=b.logicalPixelsToPhysical(16);
+   b.toolTip=tip;if(action)b.onClick=action;return b;
+}
 function sqrButton(parent,text,fn){let b=new PushButton(parent);b.text=text;b.onClick=fn;return b;}
 class SQRObservingSiteDialog extends Dialog {
    constructor(site,required,profiles,headers=null,headersOnly=false){
@@ -7097,7 +7102,24 @@ class SQRPlotInfoDialog extends Dialog {
       this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=10;this.sizer.add(this.content,100);this.sizer.add(buttons);this.adjustToContents();
    }
 }
+// Build 1727 renders at the resource density and tags the bitmap for the
+// control's display. On Retina these two scales can differ.
+function sqrLogicalSVGFlags(){
+   return typeof SVGRenderOption!=='undefined'&&typeof SVGRenderOption.LogicalPixels==='number'?
+      SVGRenderOption.Default|SVGRenderOption.LogicalPixels:0;
+}
+function sqrRejectIcons(table){
+   if(typeof table.setIconSize==='function')table.setIconSize(table.logicalPixelsToPhysical(16));
+   return [sqrRejectIcon(table,false),sqrRejectIcon(table,true)];
+}
 function sqrRejectIcon(parent,checked){
+   const flags=sqrLogicalSVGFlags();
+   if(flags){
+      const tick=checked?'<path d="M4 8 L7 11 L12 5" fill="none" stroke="#a12b2b" stroke-width="2" stroke-linejoin="round"/>':'';
+      const svg='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'+
+         '<rect x="2.5" y="2.5" width="11" height="11" fill="#f8fafc" stroke="#536475"/>'+tick+'</svg>';
+      return Bitmap.fromSVGData(ByteArray.stringToUTF8(svg),16,16,1,flags,parent);
+   }
    let scale=parent.displayPixelRatio||1,size=Math.round(16*scale),bitmap=new Bitmap(size,size);bitmap.fill(0x00000000);
    let p=new Graphics(bitmap);try{p.pen=new Pen(0xff536475,scale);p.fillRect(2*scale,2*scale,14*scale,14*scale,new Brush(0xfff8fafc));p.drawRect(2*scale,2*scale,14*scale,14*scale);
       if(checked){p.pen=new Pen(0xffa12b2b,2*scale);p.drawLine(4*scale,8*scale,7*scale,11*scale);p.drawLine(7*scale,11*scale,12*scale,5*scale);}
@@ -7375,7 +7397,7 @@ class SQRRestoreDialog extends Dialog {
       this.browse=sqrTool(this,':/icons/select-file.png','Choose an SQR-moves journal from a rejection folder.',()=>this.chooseJournal());
       let files=new HorizontalSizer;files.spacing=8;files.add(this.path,100);files.add(this.browse);
       this.table=new TreeBox(this);this.table.numberOfColumns=4;this.table.headerVisible=true;this.table.alternateRowColor=true;this.table.rootDecoration=false;this.table.setScaledMinSize(850,280);
-      ['Restore','Original file','Restore to','Status'].forEach((text,i)=>this.table.setHeaderText(i,text));this.icons=[sqrRejectIcon(this,false),sqrRejectIcon(this,true)];
+      ['Restore','Original file','Restore to','Status'].forEach((text,i)=>this.table.setHeaderText(i,text));this.icons=sqrRejectIcons(this.table);
       this.table.onNodeClicked=(node,column)=>{if(column===0&&node?.entry&&!node.entry.problem){node.restore=!node.restore;this.refreshSelection();}};
       this.table.onKeyPress=key=>{if(key!==Key_Space)return false;let node=this.table.currentNode;if(node?.entry&&!node.entry.problem){node.restore=!node.restore;this.refreshSelection();}return true;};
       this.all=sqrButton(this,'Select available',()=>this.selectAll(true));this.none=sqrButton(this,'Clear selection',()=>this.selectAll(false));
@@ -7400,7 +7422,7 @@ class SQRRestoreDialog extends Dialog {
          node.setToolTip(1,'Moved file: '+entry.target);node.setToolTip(2,copy?entry.withdrawn:entry.source);node.setToolTip(3,entry.problem||(copy?
             'Set aside the trail copy. The original stays in place.':recovery?
             'Restore the untouched exposure from '+entry.backup+'\nKeep the returned copy at '+entry.withdrawn:'Return this unchanged light file to its unoccupied original path.'));}
-      for(let i=0;i<4;++i)this.table.adjustColumnWidthToContents(i);this.table.setColumnWidth(0,65);this.refreshSelection();
+      for(let i=0;i<4;++i)this.table.adjustColumnWidthToContents(i);this.table.setColumnWidth(0,this.table.logicalPixelsToPhysical(65));this.refreshSelection();
    }
    indices(){let indices=[];for(let i=0;i<this.table.numberOfChildren;++i){let node=this.table.child(i);if(node.restore)indices.push(node.entry.index);}return indices;}
    selectAll(value){for(let i=0;i<this.table.numberOfChildren;++i){let node=this.table.child(i);node.restore=value&&!node.entry.problem;}this.refreshSelection();}
@@ -9260,7 +9282,7 @@ class SQRDialog extends Dialog {
       let headers=['R1','R2','R3','R4','Reject','Review','Image','Acquisition time (UTC)','Score','PSF weight','FWHM (px)','Stars','Main issue','Field eccentricity','Corner quality','Below-mean Quality','Guiding quality (″)','Guide avg (″)','Guide min (″)','Guide max (″)','Worst corner','Original association','Sky brightness','Transparency','Sky quality','Cloud extinction (mag)','Trails'];
       this.baseReviewColumnCount=headers.length;
       for(let i=0;i<headers.length;++i)this.table.setHeaderText(i,headers[i]);
-      this.rejectIcons=[sqrRejectIcon(this,false),sqrRejectIcon(this,true)];
+      this.rejectIcons=sqrRejectIcons(this.table);
       // Native mouse focus changes precede onMousePress/onNodeClicked. Mouse selection
       // is committed by the click handler; keyboard navigation is synchronized separately.
       this.table.onMousePress=()=>{this.keyboardNavigation=false;return false;};
@@ -9456,8 +9478,12 @@ class SQRDialog extends Dialog {
       this.masterButton=sqrTool(this,':/icons/documents-add.png','Integrate retained lights',()=>this.createReviewedMaster());
       const integrationIcon=CoreApplication.rscDirPath+'/icons/module/ImageIntegration/ImageIntegration.svg';
       if(File.exists(integrationIcon)){
-         let size=Math.round(18*this.resourcePixelRatio);
-         this.masterButton.icon=Bitmap.fromSVGFile(integrationIcon,size,size);
+         const flags=sqrLogicalSVGFlags(),button=this.masterButton;
+         if(flags)button.icon=Bitmap.fromSVGFile(integrationIcon,16,16,1,flags,button);
+         else{
+            const size=Math.round(18*button.resourcePixelRatio);
+            button.icon=Bitmap.fromSVGFile(integrationIcon,size,size);
+         }
       }
       this.undoMoveButton=sqrTool(this,':/icons/undo.png','Undo moved originals. Select a moved row to restore that file, or choose a move journal to restore several files, including after reopening the script.',()=>this.restoreRejected());
       this.closeButton=sqrTool(this,':/process-interface/cancel.png','Close the review. Measurements and pending decisions are kept only while this dialog is open.',()=>this.cancel());
