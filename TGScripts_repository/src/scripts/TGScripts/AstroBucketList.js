@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.2.4 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.3.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.2.4. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.3.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.2.4 — portable data model and astronomy functions.
+/* Astro Bucket List 1.3.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.2.4', EXT = '_astroBucketList';
+   const VERSION = '1.3.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2138,7 +2138,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.2.4 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.3.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2146,7 +2146,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.2.4"
+#define VERSION "1.3.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3093,7 +3093,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.2.4';
+const ABL_VERSION='1.3.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -8725,10 +8725,10 @@ class ABLPlateSolvePanel extends Control { constructor(parent,manager){
 
 // Average small blocks in strips so a large master never needs a second
 // full-resolution RGB buffer. Keep fractional edge blocks in the preview.
-function ablReviewReduction(image){return Math.max(1,Math.ceil(Math.max(image.width,image.height)/2400));}
-function ablReviewImage(image){
+function ablReviewReduction(image,maxSide=2400){return Math.max(1,Math.ceil(Math.max(image.width,image.height)/maxSide));}
+function ablReviewImage(image,maxSide){
    const w=image.width,h=image.height,n=image.numberOfNominalChannels;
-   const k=ablReviewReduction(image),width=Math.ceil(w/k),height=Math.ceil(h/k);
+   const k=ablReviewReduction(image,maxSide),width=Math.ceil(w/k),height=Math.ceil(h/k);
    const preview=new Image(width,height,n,image.colorSpace);
    try{
       const stripHeight=k*Math.max(1,Math.floor(1048576/(k*w)));
@@ -8757,8 +8757,8 @@ function ablReviewImage(image){
 }
 // Apply at most one screen transfer to a disposable copy. ImageSolver always
 // receives the original main view, including when its pixels are linear.
-function ablReviewBitmap(view,mode){
-   const image=ablReviewImage(view.image);
+function ablReviewBitmap(view,mode,maxSide){
+   const image=ablReviewImage(view.image,maxSide);
    try{
       let caption='Original pixels';
       const stf=view.stf;
@@ -9801,7 +9801,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    };
    this.updateCubeButton=()=>{
       this.cubeButton.enabled=!!this.cubeTargetId();
-      this.cubeButton.toolTip=this.cubeButton.enabled?'Export a process cube (.xpsm) for the current target. Choose charts, open images and a process icon.':
+      this.cubeButton.toolTip=this.cubeButton.enabled?'Export a process cube (.xpsm) for the current target. Choose charts, open images and a process icon or report.':
          'Select a single collection target to export a process cube.';
    };
    this.exportCube=()=>{
@@ -10333,7 +10333,8 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.resize(Math.max(this.minWidth,this.logicalPixelsToPhysical(1560)),Math.max(this.minHeight,this.logicalPixelsToPhysical(820)));
 }}
 
-// Process polyhedrons use the documented XPSM 1.0 container. Delegate
+// Use XPSM 1.1 for reference faces and keep self-contained images compatible
+// with the XPSM 1.0 reader on earlier builds. Delegate
 // instance serialization to PixInsight, including the script's file identity.
 // A normal New Instance still opens just the collection.
 function ablCubeId(record){
@@ -10438,6 +10439,10 @@ function ablCubeHeader(id,unfolded,title,faces){
          if(!/^<instance\b[^>]*\sid="[^"]*"/.test(xml))throw Error('Cannot serialize the process on face '+(i+1)+'.');
          instances.push(xml.replace(/^(<instance\b[^>]*?\sid=")[^"]*"/,'$1'+instanceId+'"'));
          attrs+=' instance="'+instanceId+'"';
+      }else if(face.reference){
+         // Reference faces carry a URI and an optional thumbnail inline.
+         // An image attribute would instead require an XISF attachment.
+         content+=face.reference;
       }else if(a){
          attrs+=' image="'+face.id+'"';
          content+='<image location="attachment:'+a.offset+':'+a.size+'" checksum="sha256:'+a.digest+'"/>';
@@ -10445,7 +10450,7 @@ function ablCubeHeader(id,unfolded,title,faces){
       entries.push('<face '+attrs+'>'+content+'</face>');
    }
    return ByteArray.stringToUTF8(['<?xml version="1.0" encoding="UTF-8"?>',
-      '<xpsm version="1.0" xmlns="http://www.pixinsight.com/xpsm">',...instances,
+      '<xpsm version="'+(faces.some(face=>face.reference)?'1.1':'1.0')+'" xmlns="http://www.pixinsight.com/xpsm">',...instances,
       '<polyhedron id="'+id+'" faces="6" xpos="160" ypos="160" workspace="Workspace01" orientation="1,0,0,0" unfolded="'+unfolded+'">',
       description(title),...entries,'</polyhedron>','</xpsm>'].join('\n')+'\n');
 }
@@ -10550,17 +10555,62 @@ function ablCubePreview(manager,record,sky,keepGoing=null){
       return bitmap.toImage(false);
    }finally{bitmap.clear();}
 }
-function ablValidateCubeOptions(options,record){
+// PixInsight Libraries, Reference and Document Icons, section 17. A link
+// always names the saved file. Never link a download cache or an unsaved view.
+function ablCubeLinkFile(path,label){
+   if(!path||!/^([A-Za-z]:)?\/(?!\/)/.test(path.replace(/\\/g,'/')))
+      throw Error('Choose a local file for '+label+'.');
+   const file=new FileInfo(path);
+   if(!file.isFile||!file.isReadable||!file.size)throw Error('Missing, empty or unreadable '+label+': '+path);
+   return {path,size:file.size,time:file.lastModified.toISOString(),url:ABL.html(File.fileURI(path))};
+}
+function ablCubeWindow(name){
+   const window=ImageWindow.windowById(name);
+   if(!window||window.isNull)throw Error('Image '+name+' is no longer open.');
+   return window;
+}
+function ablCubeImageFile(name){
+   const window=ablCubeWindow(name);
+   if(window.isNew||!window.filePath||window.fileURL||window.isModified)
+      throw Error('Save '+name+' locally before linking it, or clear Link file to embed the open image.');
+   return ablCubeLinkFile(window.filePath,'image '+name);
+}
+function ablCubeImageReference(window,source,png){
+   // Share the bounded, display-stretched Image review path. The file time
+   // lets PixInsight flag a changed source without embedding its pixel data.
+   const {bitmap}=ablReviewBitmap(window.mainView,0,256);
+   try{
+      bitmap.save(png);
+      return '<imageReference url="'+source.url+'"><thumbnail format="png" encoding="base64" width="'+
+         bitmap.width+'" height="'+bitmap.height+'" fileTime="'+source.time+'">'+
+         File.readFile(png).toBase64()+'</thumbnail></imageReference>';
+   }finally{bitmap.clear();}
+}
+function ablValidateCubeOptions(options,record,build=CoreApplication.versionBuild){
    const {master,final}=options;
    if(typeof options.id!=='string'||!/^[A-Za-z_][A-Za-z_0-9]{0,62}$/.test(options.id))throw Error('Use up to 63 letters, digits or underscores for the cube identifier. Start with a letter or underscore.');
    if(master&&master===final)throw Error('Choose different images for the master and final faces.');
    if((options.finder||options.dss)&&!ablChartTargetPosition(record))throw Error('Set coordinates before including the Finder chart or DSS image.');
+   const {linkMaster,linkFinal,reportPath}=options;
+   if((linkMaster||linkFinal||reportPath)&&!ablLibraryAvailable(build))
+      throw Error('Linked cube faces require PixInsight 1.9.6 build 1727 or later.');
+   if((linkMaster&&!master)||(linkFinal&&!final))throw Error('Choose an image for each linked face.');
+   const links={};
+   if(linkMaster)links.master=ablCubeImageFile(master);
+   if(linkFinal)links.final=ablCubeImageFile(final);
+   if(links.master&&links.master.url===links.final?.url)throw Error('Choose different files for the linked master and final images.');
+   if(reportPath){
+      if(options.icon)throw Error('Choose either a process icon or a linked report for face 5.');
+      if(!/\.(md|markdown|pdf|txt)$/i.test(reportPath))throw Error('Choose a Markdown, PDF or text report.');
+      links.report=ablCubeLinkFile(reportPath,'report');
+   }
+   return links;
 }
 function ablExportCube(manager,record,options,path){
    if(File.extractExtension(path).toLowerCase()!=='.xpsm')throw Error('Choose a filename ending in .xpsm.');
    path=TGFileProtection.assertOutsideInstallation(path,'Process cube export');
    if(manager.dirty||!manager.path||!File.exists(manager.path))throw Error('Save your collection before exporting a process cube.');
-   ablValidateCubeOptions(options,record);
+   const links=ablValidateCubeOptions(options,record);
    const {id,master,final,icon}=options;
    const title=ABL.objectHeading(record.designation,record.name);
    const faces=['Target','Finder','DSS','Master','Processing','Final'].map(name=>({id:name,label:name}));
@@ -10571,30 +10621,49 @@ function ablExportCube(manager,record,options,path){
       if(!process)throw Error('This process icon is no longer available. Choose a different icon.');
       faces[4].process=process;faces[4].label=icon+' · '+process.processId();
    }
+   if(links.report){
+      faces[4].id='Report';
+      faces[4].label='Report · '+File.extractNameAndExtension(links.report.path);
+      faces[4].reference='<documentReference url="'+links.report.url+'"/>';
+   }
    const temps=[];
-   function attach(index,label,window=null){
-      const face=faces[index];
-      const file=TGFileProtection.assertOutsideInstallation(File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-cube-','.xisf'),'Temporary cube image');
+   function temporary(ext){
+      const file=TGFileProtection.assertOutsideInstallation(File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-cube-',ext),'Temporary cube image');
       if(File.exists(file)||File.directoryExists(file))throw Error('Temporary cube image path is occupied.');
       temps.push(file);
+      return file;
+   }
+   function attach(index,label,window=null,link=null){
+      const face=faces[index];
       face.label=label;face.id=id+'_'+face.id;
+      if(link){
+         face.reference=ablCubeImageReference(window,link,temporary('.png'));
+         return;
+      }
+      const file=temporary('.xisf');
       const image=window?window.mainView.image:ablCubePreview(manager,record,index===1);
       try{ablCubeSnapshot(file,face.id,image,window);}
       finally{if(!window)image.free();}
       face.attachment=ablCubeAttachment(file);
    }
-   function attachWindow(index,name){
-      if(!name)return;
-      const window=ImageWindow.windowById(name);
-      if(!window||window.isNull)throw Error('Image '+name+' is no longer open.');
-      attach(index,faces[index].label+' · '+name,window);
+   function attachWindow(index,name,link){
+      if(name)attach(index,faces[index].label+' · '+name,ablCubeWindow(name),link);
    }
    try{
       if(options.finder)attach(1,'Finder chart · '+title);
       if(options.dss)attach(2,'DSS2 Red · '+title);
-      attachWindow(3,master);attachWindow(5,final);
+      attachWindow(3,master,links.master);attachWindow(5,final,links.final);
       const {header,end}=ablCubeLayout(id,options.unfolded,title,faces);
-      ablPublishCube(path,header,end,faces);
+      // A chart download or an embedded master can take time. Recheck the
+      // linked files after staging, before replacing an existing cube.
+      ablPublishCube(path,header,end,faces,phase=>{
+         if(phase!=='Finishing')return;
+         for(const [key,source] of Object.entries(links)){
+            const now=key==='report'?ablCubeLinkFile(source.path,'report'):ablCubeImageFile(options[key]);
+            if(now.url!==source.url||now.time!==source.time||now.size!==source.size)
+               throw Error('A linked file changed during export. Check the source and try again: '+source.path);
+         }
+      });
    }finally{for(const file of temps)ablRemoveCubeTemp(file);}
 }
 
@@ -11002,32 +11071,76 @@ class ABLCubeDialog extends Dialog { constructor(manager,record){
    this.dss.text='Include DSS2 Red from STScI';this.dss.enabled=hasPosition;
    this.dss.toolTip='Uses a verified cached preview when available. Otherwise sends the target coordinates and field size to archive.stsci.edu.';
    if(!hasPosition)this.finder.toolTip=this.dss.toolTip='Set the target coordinates in Edit object first.';
-   const select=(name,items)=>{
-      const box=row(name,new ComboBox(group));
+   const references=ablLibraryAvailable();
+   const selected=box=>box.currentItem>0?box.itemText(box.currentItem):'';
+   const select=(name,items,extra)=>{
+      const box=new ComboBox(group);
       box.addItem('Leave empty');
       for(const item of items)box.addItem(item);
       box.currentItem=0;
       box.setFixedWidth(this.logicalPixelsToPhysical(300));
+      const line=ablRow(group,name,box);
+      if(references){extra.setFixedWidth(this.logicalPixelsToPhysical(104));line.add(extra);}
+      group.sizer.add(line);
       return box;
    };
    const images=ImageWindow.windows.map(w=>w.mainView.id).sort();
-   this.master=select('4   Integrated master',images);
-   this.icon=select('5   Process icon',ProcessInstance.icons().sort());
-   this.finalImage=select('6   Final image',images);
-   this.master.toolTip=this.finalImage.toolTip='Embed a copy of the selected open image, including its storable properties.';
-   this.icon.toolTip='Copy an existing process icon from the current workspace without running it.';
+   const imageChoice=(name,link)=>{
+      const box=select(name,images,link);
+      link.text='Link file';link.enabled=false;
+      link.toolTip='Store the saved image path and a thumbnail. Clear to embed a copy of the open image.';
+      box.toolTip='Embed a copy of the selected open image, including its storable properties.';
+      if(references)box.onItemSelected=()=>{
+         const id=selected(box);
+         link.enabled=false;
+         box.toolTip='Select an open image. Link file is available for saved, unchanged local images.';
+         if(id)try{
+            const source=ablCubeImageFile(id);
+            link.enabled=true;box.toolTip=source.path;
+         }catch(e){box.toolTip=String(e.message||e);}
+         if(!link.enabled)link.checked=false;
+      };
+      return box;
+   };
+   this.linkMaster=new CheckBox(group);
+   this.linkFinal=new CheckBox(group);
+   this.master=imageChoice('4   Integrated master',this.linkMaster);
+   // A report and a process instance are alternatives on the same face.
+   // Keep the report in the selector so switching back needs no file dialog.
+   let reportPath='',reportIndex=-1;
+   this.reportButton=ablButton(group,'Link report…',()=>manager.safe(()=>{
+      const file=new OpenFileDialog;
+      file.caption='Link an observing report';file.multipleSelections=false;
+      file.filters=[['Observing reports','*.md','*.markdown','*.pdf','*.txt']];
+      if(manager.executeDialog(file))this.setReportPath(file.filePath);
+   }),'Choose a saved Markdown, PDF or text file for face 5 instead of a process icon.');
+   this.icon=select(references?'5   Process or report':'5   Process icon',ProcessInstance.icons().sort(),this.reportButton);
+   const reportSelected=()=>reportIndex>=0&&this.icon.currentItem===reportIndex;
+   this.icon.onItemSelected=()=>{
+      this.icon.toolTip=reportSelected()?reportPath:'Copy an existing process icon from the current workspace without running it.';
+   };
+   this.icon.onItemSelected();
+   this.setReportPath=path=>{
+      const label='Report · '+File.extractNameAndExtension(path);
+      if(reportIndex<0){reportIndex=this.icon.numberOfItems;this.icon.addItem(label);}
+      else this.icon.setItemText(reportIndex,label);
+      reportPath=path;this.icon.currentItem=reportIndex;this.icon.onItemSelected();
+   };
+   this.finalImage=imageChoice('6   Final image',this.linkFinal);
+   if(!references)this.linkMaster.visible=this.linkFinal.visible=this.reportButton.visible=false;
    this.sizer.add(group);
    this.unfolded=new CheckBox(this);this.unfolded.text='Show all six faces when loaded';this.unfolded.checked=true;
    this.sizer.add(this.unfolded);
    const note=new Label(this);note.wordWrapping=true;note.useRichText=false;
-   note.setFixedWidth(this.logicalPixelsToPhysical(500));
-   note.text='The file includes the script and collection paths. Selected images, metadata and process settings are copied into the cube. Review them before sharing.';
+   note.setFixedWidth(this.logicalPixelsToPhysical(references?600:500));
+   note.text=(references?'Images are embedded by default. Link file requires a saved image with no unsaved changes. Keep linked files at their original paths.\n\n':'')+
+      'Review paths, image data and process settings before sharing. The cube includes the script and collection paths.';
    this.sizer.add(note);
-   this.values=()=>{
-      const selected=box=>box.currentItem>0?box.itemText(box.currentItem):'';
-      return {id:this.nameEdit.text.trim(),finder:this.finder.checked,dss:this.dss.checked,master:selected(this.master),
-         icon:selected(this.icon),final:selected(this.finalImage),unfolded:this.unfolded.checked};
-   };
+   this.values=()=>({
+      id:this.nameEdit.text.trim(),finder:this.finder.checked,dss:this.dss.checked,master:selected(this.master),
+      icon:reportSelected()?'':selected(this.icon),final:selected(this.finalImage),unfolded:this.unfolded.checked,
+      linkMaster:this.linkMaster.checked,linkFinal:this.linkFinal.checked,reportPath:reportSelected()?reportPath:''
+   });
    const buttons=new HorizontalSizer;buttons.spacing=6;buttons.addStretch();
    this.exportButton=ablButton(this,'Export…',()=>manager.safe(()=>{
       const options=this.values();ablValidateCubeOptions(options,record);
