@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.20.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.2.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -36,7 +36,9 @@ To reuse a review setup, drag the New Instance triangle onto the workspace. Run 
 }
 
 \section{Import a WBPP setup}{
-With WBPP output empty, click Import WBPP in Input files and observing conditions. Loaded WBPP process icons appear automatically in the WBPP instance selector. Click Open .xpsm to add setups from a saved process-icon file to the same selector. You can open more than one file; loaded icons and entries from other files remain available. Entries identify their source, and hovering over the selector shows the full source path. Opening the same file again refreshes its entries without adding duplicates. Choose the setup for the completed run, check the output folder and number of enabled lights, then click Import.
+With WBPP output empty, click Import WBPP in Input files and observing conditions. Loaded WBPP process icons appear automatically in the WBPP instance selector. Click \e{Open .xpsm} to add WBPP setups from a saved process-icon file or library to the same selector. You can open more than one file; loaded icons and entries from other files remain available. Entries identify their source, and hovering over the selector shows the full source path. Opening the same file again refreshes its entries without adding duplicates. Choose the setup for the completed run, check the output folder and number of enabled lights, then click Import.
+
+For a WBPP setup stored in a PixInsight library, open the saved \c{.xpsm} file. The selector shows the path to each process, including nested libraries and polyhedron faces. For example, \e{Field / Night1 / Session} and \e{Field / Night2 / Session} are separate choices. The importer reads up to 64 MiB of XML and ignores appended images and documents.
 
 Import fills WBPP output and Original-light root and populates the review list automatically. It includes only enabled original light frames from the saved setup. Duplicate entries in WBPP groups are counted once. Calibration frames and disabled lights are excluded. The original-light root is the common parent folder of the imported lights.
 
@@ -46,7 +48,7 @@ Import replaces the current review, measurements and rejection selections after 
 
 Refresh file list rechecks the lights in the selected WBPP setup. To switch an imported setup, click WBPP report and choose Import setup. If there is no run log, the button still reads Import WBPP. A saved process icon retains the imported list and folder settings. The first measurement or Undo checks that list when the icon is reopened. Editing an input path keeps the current review if the path still points to the same folder, including a change in capitalization on a case-insensitive volume. Entering a different folder or using the folder button switches to manual folder discovery. To switch from manual folders to Import WBPP, clear WBPP output.
 
-You can import WBPP 2.x through 3.4.x setups from a loaded script icon or a saved \c{.xpsm} file. Select the WBPP script icon itself. The ProcessContainer in WBPP's logs contains the processing history. The imported lights must share a common folder below the drive root and belong to one camera/setup. Existing original-file verification and master compatibility requirements also apply to imports.
+You can import WBPP 2.x through 3.4.x setups from a loaded script icon or a saved \c{.xpsm} file. Select the WBPP script entry for the completed run. The ProcessContainer in WBPP's logs contains the processing history. The imported lights must share a common folder below the drive root and belong to one camera/setup. Existing original-file verification and master compatibility requirements also apply to imports.
 }
 
 \section{WBPP run log}{
@@ -110,6 +112,8 @@ For aircraft lights, start with \e{Automatic extent} and \e{Auto width}. Both \e
 \e{Auto width} measures individual streaks. For a faint, straight trail, it can combine measurements along the trail to estimate its width. If a width cannot be measured, the editor uses \e{New width} and reports this in the window. Clear \e{Auto width} to specify the width for new masks. To adjust an existing mask, select it under \e{Applied} and change \e{Width}. Click \e{Unmask} to restore that area and make the detection available again. \e{Undo} reverses the last change, including an entire \e{Remove all} operation. Cancel discards unsaved edits.
 
 On PixInsight build 1725 or later, analysis also searches for faint streaks with the Ridgelet transform. Use \e{Ridgelet preview} to inspect supporting lines in violet. These guides do not change the mask. Earlier supported builds use standard detection.
+
+On build 1727 or later, \e{Curvelet assist} is enabled when you open the trail editor. It looks for additional faint streaks and checks each candidate against the unfiltered data on both sides of the trail. The selector labels these extra detections \e{Curvelet}. In \e{Automatic extent} they cover only the detected stretch. Choose \e{Edge to edge} to extend them across the image. Clear \e{Curvelet assist} for faster analysis. Changing the option after analysis refreshes the detections and preserves applied masks. This extra search runs only in the editor. It leaves field measurements, the Trails count and scores unchanged.
 
 To trace a missed streak, select the \e{Draw manually} brush above the image and drag along the trail. Auto width also estimates the width of a hand-drawn band. On PixInsight build 1725 or later, you can click the two endpoints separately. Between clicks, use the mouse wheel to zoom or hold Space and drag to pan. Press Escape in the image to cancel an unfinished band.
 

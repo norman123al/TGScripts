@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.20 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.2.0 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.20';
+const SQR_VERSION='1.2.0';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2114,28 +2114,81 @@ function sqrWBPPFromIcon(id){let instance=ProcessInstance.fromIcon(id);
 function sqrWBPPIcons(){let records=[];
    for(let id of ProcessInstance.iconsByProcessId('Script')){let r=sqrWBPPFromIcon(id);if(sqrWBPPIdentity(r))records.push(r);}
    return records;}
+const SQR_MAX_WBPP_XML=64*1024*1024;
 function sqrWBPPFromXML(text){
-   if(text.length>64*1024*1024)throw new Error('The process-icon file exceeds the 64 MiB import limit. Save just the WBPP icon.');
+   if(text.length>SQR_MAX_WBPP_XML)throw new Error('The process-icon XML exceeds 64 MiB. Save just the WBPP icon.');
    if(/<!DOCTYPE|<!ENTITY/i.test(text))throw new Error('Document type and entity declarations are not supported in process-icon files.');
    let doc=new XMLDocument;doc.parse(text);let root=doc.rootElement;
    if(!root||!['xpsm','instance'].includes(root.name))throw new Error('Select a PixInsight .xpsm process-icon file.');
-   let instances=root.name==='instance'?[root,...root.childElementsByName('instance',true)]:root.childElementsByName('instance',true),records=[];
-   for(let instance of instances)if(instance.attributeValue('class')==='Script'){
+   const records=[];
+   const read=(instance,label)=>{
+      if(instance.attributeValue('class')!=='Script')return;
       let path=instance.childElementsByName('parameter').find(p=>p.attributeValue('id')==='filePath')?.text||'';
       let table=instance.childElementsByName('table').find(p=>p.attributeValue('id')==='parameters'),pairs=[];
       if(table)for(let row of table.childElementsByName('tr')){
          let cells=row.childElementsByName('td'),cell=id=>{let c=cells.find(c=>c.attributeValue('id')===id);return c?(c.text||c.attributeValue('value')):'';};
          pairs.push([cell('id'),cell('value')]);}
-      let id=instance.attributeValue('id'),icon=root.childElementsByName('icon').find(e=>e.attributeValue('instance')===id);
-      let r=sqrWBPPRecord(icon?.attributeValue('id')||id||'WBPP',path,pairs);if(sqrWBPPIdentity(r))records.push(r);
+      let r=sqrWBPPRecord(label||instance.attributeValue('id')||'WBPP',path,pairs);if(sqrWBPPIdentity(r))records.push(r);
+   };
+   // XPSM 1.1: process identifiers are scoped to a library. Only inspect
+   // stored process items and faces, never an embedded image's history.
+   const library=(node,name,depth)=>{
+      if(depth>64)throw new Error('WBPP library nesting exceeds 64 levels.');
+      for(const item of node.childElementsByName('item')){
+         const label=name+' / '+item.attributeValue('id'),type=item.attributeValue('type');
+         if(type==='process'){
+            for(const instance of item.childElementsByName('instance'))read(instance,label);
+         }else if(type==='library'){
+            for(const inner of item.childElementsByName('library'))library(inner,label,depth+1);
+         }else if(type==='polyhedron'){
+            for(const poly of item.childElementsByName('polyhedron'))for(const face of poly.childElementsByName('face'))
+               for(const instance of face.childElementsByName('instance'))read(instance,label+' / '+(face.attributeValue('id')||face.attributeValue('index')));
+         }
+      }
+   };
+   if(root.name==='instance')read(root);
+   else{
+      const icons=new Map(root.childElementsByName('icon').map(icon=>[icon.attributeValue('instance'),icon.attributeValue('id')]));
+      for(const instance of root.childElementsByName('instance'))read(instance,icons.get(instance.attributeValue('id')));
+      for(const node of root.childElementsByName('library'))library(node,node.attributeValue('id'),1);
    }
-   if(!records.length)throw new Error('No WBPP setup found. Choose a saved WBPP script icon, not the processing-history ProcessContainer.');
+   if(!records.length)throw new Error('No WBPP setup found. Choose a WBPP process icon or library, not the processing-history ProcessContainer.');
    return records;
 }
-function sqrWBPPFile(path){let info=new FileInfo(path);
-   if(!info.exists||!info.isFile)throw new Error('Process-icon file not found: '+path);
-   if(info.size>64*1024*1024)throw new Error('Save the WBPP icon separately; this file exceeds 64 MiB.');
-   return sqrWBPPFromXML(File.readTextFile(path));}
+// XPSM libraries can append gigabytes of binary attachments to a small
+// UTF-8 document. Bound the XML, stop at its closing tag and decode once.
+// Scan one byte per character to retain offsets across UTF-8 boundaries.
+function sqrWBPPFile(path){
+   const file=new File,bytes=new ByteArray;
+   try{
+      file.openForReading(path);
+      let pos=0,terminator='';
+      while(bytes.length<file.size){
+         const count=Math.min(65536,file.size-bytes.length,SQR_MAX_WBPP_XML-bytes.length);
+         if(!count)throw new Error('The process-icon XML exceeds 64 MiB. Save just the WBPP icon.');
+         bytes.add(file.read(DataType.ByteArray,count));
+         const chunk=bytes.toString(pos),base=pos;
+         let i=0;
+         while(i<chunk.length){
+            if(terminator){
+               const end=chunk.indexOf(terminator,i);
+               if(end<0){i=Math.max(i,chunk.length-terminator.length+1);break;}
+               i=end+terminator.length;terminator='';continue;
+            }
+            i=chunk.indexOf('<',i);
+            if(i<0){i=chunk.length;break;}
+            if(chunk.length-i<9&&bytes.length<file.size&&!chunk.startsWith('</xpsm>',i))break;
+            if(chunk.startsWith('</xpsm>',i))return sqrWBPPFromXML(bytes.utf8ToString(0,base+i+7));
+            if(chunk.startsWith('<!--',i)){terminator='-->';i+=4;}
+            else if(chunk.startsWith('<![CDATA[',i)){terminator=']]>';i+=9;}
+            else if(chunk.startsWith('<?',i)){terminator='?>';i+=2;}
+            else ++i;
+         }
+         pos=base+i;
+      }
+      return sqrWBPPFromXML(bytes.utf8ToString());
+   }finally{if(file.isOpen)file.close();}
+}
 function sqrWBPPDecode(text){return ByteArray.fromBase64(text).utf8ToString();}
 function sqrWBPPAbsolute(path){
    if(typeof path!=='string'||!path.trim()||/[\x00-\x1f]/.test(path)||!(/^[A-Za-z]:[/\\]/.test(path)||/^[/\\]/.test(path)))
@@ -2895,6 +2948,67 @@ function sqrMergeAircraft(lines,bands,field){
    return flights.concat(separate);
 }
 
+// On build 1727+, use directional detail at two scales to nominate weak
+// streaks for the editor. No filtered pixels go into measurement or repair.
+function sqrHasCurvelets(){
+   return typeof Image.curveletBandNoise==='function';
+}
+function sqrCurveletTrails(source,field,known){
+   const {w,h,bin,pixels}=field,{width,minLength,side}=sqrTrailSearchScale(field);
+   if(Math.min(w,h)<32||known.length>=64)return [];
+   const input=new Image(w,h),a=new Float32Array(w*h),points=[];
+   try{
+      // The analysis grid has unit noise. Clip stellar peaks at three
+      // sigma and omit the coarse residual, keeping only directional detail.
+      for(let i=0;i<a.length;++i)a[i]=Number.isFinite(pixels[i])?Math.max(0,Math.min(1,.5+pixels[i]/6)):.5;
+      input.setSamples(a,new Rect(0,0,w,h),0);
+      input.curveletFilter([[2.35],[2.35],[0,1,0]],1/6,16);
+      // Keep bright, already identified paths from dominating the directional
+      // votes. Suppress them only on this private copy of the detail image.
+      const grid=p=>({x:Math.floor(p.x/bin),y:Math.floor(p.y/bin)});
+      sqrApplyTrailBands(input,known.map(d=>({
+         start:grid(d.band.start),end:grid(d.band.end),via:d.band.via?.map(grid),
+         width:Math.min(200,Math.ceil((d.estimatedWidth||width)/bin)+6)
+      })));
+      input.getSamples(a,new Rect(0,0,w,h),0);
+      for(let i=0;i<a.length;++i)if(a[i]*6>.22&&pixels[i]>0)points.push(i);
+   }finally{input.free();}
+   if(points.length<minLength*.25)return [];
+   const runs=[];
+   // A vote on filtered data is only a direction hint. Check continuous
+   // support and both flanks on the unfiltered grid, including real gaps.
+   for(const peak of sqrTrailCandidates({points,w,h}).slice(0,12)){
+      let best=[],score=0;
+      for(const da of [0,-.2,.2])for(const dr of [0,-1,1]){
+         const hint={angle:peak.angle+da*Math.PI/180,rho:peak.rho+dr};
+         const parts=sqrFaintTrailRuns(field,hint,side,minLength);
+         const sum=parts.reduce((s,p)=>s+p.score,0);
+         if(sum>score){best=parts;score=sum;}
+      }
+      runs.push(...best);
+   }
+   const extra=[];
+   // Never replace, join or move existing detections. Check the overlap
+   // on the longer axis, even if a candidate covers just part of a path.
+   for(const run of runs.sort((a,b)=>b.score-a.score)){
+      const band=sqrRefineTrail(source,run,field,width,side);
+      const u=run.horizontal?'x':'y',v=run.horizontal?'y':'x';
+      const along=(b,x)=>b.start[v]+(x-b.start[u])*(b.end[v]-b.start[v])/(b.end[u]-b.start[u]);
+      const overlaps=d=>{
+         const b=d.band,lo=Math.max(band.start[u],Math.min(b.start[u],b.end[u]));
+         const hi=Math.min(band.end[u],Math.max(b.start[u],b.end[u]));
+         if(hi<=lo)return false;
+         const radius=Math.max(3*bin,(d.estimatedWidth||width)/2);
+         return Math.abs(along(band,lo)-along(b,lo))<=radius&&Math.abs(along(band,hi)-along(b,hi))<=radius;
+      };
+      if(known.some(overlaps)||extra.some(overlaps))continue;
+      const {broadBright,...path}=band;
+      extra.push({band:path,curvelet:true,aircraft:!!broadBright,estimatedWidth:sqrEstimateTrailWidth(source,path)});
+      if(known.length+extra.length>=64)break;
+   }
+   return extra;
+}
+
 // Detect physical stretches once, at a fixed search scale. Extent and mask
 // width are editing choices and must not change the list of detections.
 function sqrAnalyzeTrails(source,search={}){
@@ -2966,16 +3080,25 @@ function sqrAnalyzeTrails(source,search={}){
       if(bands.length+flights.length>=64)break;
    }
    bands=sqrMergeAircraft(flights,bands,field);
-   return bands.slice(0,64).map(({broadBright,airWidth,...band})=>({
+   const detections=bands.slice(0,64).map(({broadBright,airWidth,...band})=>({
       band,aircraft:!!broadBright,estimatedWidth:airWidth||sqrEstimateTrailWidth(source,band)
    }));
+   search.curveletError='';
+   if(search.curvelets!==false&&sqrHasCurvelets()){
+      try{return detections.concat(sqrCurveletTrails(source,field,detections));}
+      catch(e){
+         if(console.abortRequested)throw e;
+         search.curveletError=String(e);
+      }
+   }
+   return detections;
 }
 // Preview and apply the same mask geometry. Preserve the measured
 // path and append extrapolated endpoints for explicit edge-to-edge masks
 // and automatic thin satellite trails. Never extend flashes by default.
 function sqrTrailMaskBand(source,detection,extent,width){
    const b=detection.band;
-   if(extent==='segment'||(extent==='auto'&&detection.aircraft))return {...b,width};
+   if(extent==='segment'||(extent==='auto'&&(detection.aircraft||detection.curvelet)))return {...b,width};
    const dx=b.end.x-b.start.x,dy=b.end.y-b.start.y;
    const limit=(v,d,size)=>d>0?(size-1-v)/d:d<0?-v/d:Infinity;
    const project=(p,sign)=>{
@@ -7603,9 +7726,9 @@ class SQRWBPPImportDialog extends Dialog {
    constructor(savedData=null){super();this.windowTitle='Import WBPP setup';this.data=null;this.records=[];
       let label=new Label(this);label.text='WBPP instance:';
       this.instances=new ComboBox(this);this.instances.setScaledMinWidth(360);this.instances.onItemSelected=()=>this.select();
-      this.file=sqrButton(this,'Open .xpsm…',()=>{let d=new OpenFileDialog;d.caption='Select saved WBPP process icons';d.filters=[['PixInsight process icons','*.xpsm']];d.multipleSelections=false;
+      this.file=sqrButton(this,'Open .xpsm…',()=>{let d=new OpenFileDialog;d.caption='Select saved WBPP process icons or library';d.filters=[['PixInsight process icons','*.xpsm']];d.multipleSelections=false;
          if(d.execute())try{this.addFile(d.filePath);}catch(e){this.fail(e);}});
-      this.file.toolTip='Add WBPP instances from a saved .xpsm file to the selector. Loaded icons and entries from other files stay available. Opening the same file again refreshes its entries.';
+      this.file.toolTip='Add WBPP setups from a saved .xpsm file, including its libraries and sublibraries. Loaded icons and entries from other files stay available. Opening the same file again refreshes its entries.';
       this.description=new Label(this);this.description.wordWrapping=true;this.description.useRichText=false;this.description.setScaledFixedSize(560,150);
       this.importButton=sqrButton(this,'Import',()=>{if(this.data)this.ok();});this.importButton.defaultButton=true;
       let cancel=sqrButton(this,'Cancel',()=>this.cancel());
@@ -7660,11 +7783,14 @@ class SQRTrailRepairDialog extends Dialog {
       autoWidth.toolTip='Measure each trail separately. Clear to use the same width for new masks.';
       autoWidth.onCheck=on=>{width.enabled=!on;sync();};
       const extent=new ComboBox(this);for(let t of ['Automatic extent','Edge to edge','Visible segment'])extent.addItem(t);
-      extent.toolTip='Automatic extends thin trails to the edges and keeps aircraft flashes separate. Edge to edge extends every detection. Visible segment masks only the detected stretch. Applies to new masks.';
+      extent.toolTip='Automatic extends thin trails to the edges and keeps aircraft flashes and Curvelet additions at their detected length. Edge to edge extends every detection. Visible segment masks only the detected stretch. Applies to new masks.';
       const found=new ComboBox(this);found.setScaledMinWidth(190);
       found.toolTip='The selected trail is yellow. Other detections are cyan. Dashed lines show proposed extensions.';
       const guides=check('Show detections',false),ridges=check('Ridgelet preview',false);
       ridges.visible=sqrHasRidgelets();ridges.toolTip='Show the supporting Ridgelet lines in violet.';
+      const curvelets=check('Curvelet assist',sqrHasCurvelets());
+      curvelets.visible=sqrHasCurvelets();
+      curvelets.toolTip='Search for extra faint streaks. Automatic extent keeps these at their detected length. Existing masks stay unchanged.';
       const show=check('Show masked pixels',!!bands.length);
       const list=new ComboBox(this);list.setScaledMinWidth(110);
       list.toolTip='Choose an applied mask to adjust its width or restore the pixels.';
@@ -7710,7 +7836,7 @@ class SQRTrailRepairDialog extends Dialog {
          found.clear();
          for(const d of pending){
             const b=d.band,w=autoWidth.checked&&d.estimatedWidth?d.estimatedWidth:width.value;
-            found.addItem('Trail '+d.id+' · '+w+' px · ('+b.start.x+', '+b.start.y+')');
+            found.addItem((d.curvelet?'Curvelet ':'Trail ')+d.id+' · '+w+' px · ('+b.start.x+', '+b.start.y+')');
          }
          if(pending.length)found.currentItem=pending.includes(pick)?pending.indexOf(pick):Math.max(0,Math.min(index,pending.length-1));
          found.enabled=guides.enabled=one.enabled=all.enabled=extent.enabled=!!pending.length;
@@ -7765,16 +7891,20 @@ class SQRTrailRepairDialog extends Dialog {
          g.pen=new Pen(0x907edee2,width.value);g.drawLine(start.x,start.y,end.x,end.y);
          g.pen=new Pen(0xffffdc64,0);g.drawLine(start.x,start.y,end.x,end.y);
       };
-      const analyze=sqrButton(this,'Analyze trails',()=>{
+      const analyzeTrails=()=>{
          draw.select(false);
-         if(!detections){
+         if(!detections||search.curvelets!==curvelets.checked){
+            search.curvelets=curvelets.checked;
             detections=sqrAnalyzeTrails(source,search);
             detections.forEach((d,i)=>{d.id=i+1;d.full=sqrTrailMaskBand(source,d,'full',d.band.width);});
          }
          guides.checked=true;sync();
-         if(search.ridgeError)status.text+=' Ridgelet search unavailable. Used standard detection only.';
+         if(search.ridgeError)status.text+=' Ridgelet search unavailable.';
+         if(search.curvelets&&search.curveletError)status.text+=' Curvelet assist unavailable. Other detections are still available.';
          if(!detections.length)draw.select(true);
-      });
+      };
+      const analyze=sqrButton(this,'Analyze trails',analyzeTrails);
+      curvelets.onCheck=()=>{if(detections)analyzeTrails();};
       analyze.toolTip='Find visible trails on the original image without changing any masks.';
       const refreshGuides=()=>{status.text=instructions();viewport.update();};
       guides.onCheck=extent.onItemSelected=refreshGuides;
@@ -7811,7 +7941,7 @@ class SQRTrailRepairDialog extends Dialog {
       const save=sqrButton(this,'Save repaired image',()=>{this.bands=bands;this.preferredWidth=width.value;this.ok();});
       const cancel=sqrButton(this,'Cancel',()=>this.cancel());cancel.escapeButton=true;
       const actions=new HorizontalSizer;actions.spacing=8;
-      actions.add(analyze);actions.add(found,100);for(const c of [guides,one,all])actions.add(c);
+      actions.add(analyze);actions.add(curvelets);actions.add(found,100);for(const c of [guides,one,all])actions.add(c);
       const settings=new HorizontalSizer;settings.spacing=8;
       for(const c of [label('Extent:'),extent,autoWidth,width])settings.add(c);
       settings.addStretch();settings.add(ridges);settings.add(show);
