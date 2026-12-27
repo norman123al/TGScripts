@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1725:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="3b60f9cf2092f1f57414410dfe39c7e9fe63f485" type="script" releaseDate="20261222221445">
+      <package fileName="TGScripts_repository.tar.gz" sha1="b7c5bd67bbafadf8d8ce353b12d9c1ae708ceaee" type="script" releaseDate="20261227142706">
          <title>
-            TGScripts - Stellar Color Match 0.12.3 and Skyframe Export 0.11.3
+            TGScripts - SubframeQualityReview 1.1.20
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,10 +39,7 @@
          </remove>
          <description>
             <p>
-               Stellar Color Match 0.12.3 lets you adjust star brightness before matching saturation and combining the layers with Screen. Enhance starless luminance with LocalHistogramEqualization and UnsharpMask, choose a background reference and compare changes with automatic previews. The difference view now keeps protected pixels black on 8-bit and 16-bit integer images.
-            </p>
-            <p>
-               Skyframe Export 0.11.3 prepares images for AstroBin. Crop and rotate a plate-solved image, preview annotations and export size-limited sRGB JPEGs with matching dimensions. If the active image is an unsolved mask, you can immediately choose another source. To solve an image, click the magnifying glass beside the source selector. BlindSolver works on a private copy.
+               SubframeQualityReview 1.1.20 lets you preview detected trails and their extensions before masking them individually or all at once. Improved detection follows faint satellite trails and intermittent aircraft lights while protecting stars and gaps between flashes. In Trail mask / original mode, Blink switches to Best scoring subframe when you navigate to an image without a saved mask.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -51,4 +48,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-22T22:16:07.458Z" encoding="Base64">rpo0+I43Uxn7DPuQUfNgMr3VGxP/GJOOzwswkCNN/11zN7JFS84+EmUNSoXvsJ26/QMjepinjIyozfUERV8bCw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-27T14:29:21.483Z" encoding="Base64">qZLwJewbP/OExFO5F5dpOFfeKc9smOxVcNoLzYKOyxKVGe5PuQa844sxu8k1aX3QM0+ch7Fh7YeUGFTtkUNcBA==</Signature>
