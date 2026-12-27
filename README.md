@@ -61,7 +61,7 @@ Recreate saved process icons that reference an old script filename from the corr
 
 | Script | Task | Version | What it does | Last&nbsp;update |
 | --- | --- | --- | --- | --- |
-| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.2.0 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | 2026&#8209;12&#8209;27 |
+| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.2.4 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | 2026&#8209;12&#8209;27 |
 | [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
 | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
@@ -89,15 +89,15 @@ Expand an example to see the interface, or open the guide for instructions. Some
 
 ### Astro Bucket List
 
-**Version:** 1.2.0 · **Last update:** 2026-12-27
+**Version:** 1.2.4 · **Last update:** 2026-12-27
 
 Plan an imaging night and use your images to keep your target lists up to date.
 
 - **Manage targets.** Import, merge and export Stellarium lists. Check for duplicates, update targets from local catalogs or SIMBAD, and track imaging dates and filters.
 - **Explore the sky.** Show target sizes and orientations on finder charts with local Gaia stars (including DR4), nebula outlines and editable labels. Inspect DSS previews and export charts as SVG or PDF.
 - **Review images.** Plate-solve with local Gaia data, adding a saved observing site and acquisition time when missing. Measure object sizes and position angles, inspect nebula contours and apply image dates to targets.
-- **Choose a target.** Rank targets by usable time using site profiles, custom horizons and Moon limits. Focus on one target to inspect transit and airmass on its altitude plot. Export results as Markdown, CSV or PDF.
-- **Take a report to the telescope.** Save charts, exposure checklists and timing alerts as Markdown or a single PixInsight document icon.
+- **Choose a target.** Rank targets by usable time using site profiles, custom horizons and Moon limits. Focus on one target to inspect transit and airmass on its altitude plot. Export highlighted targets as soon as they appear, or save the full ranking as Markdown, CSV or PDF.
+- **Take a report to the telescope.** Markdown reports and PixInsight documents include altitude plots and Finder charts by default, plus exposure checklists and timing alerts.
 - **Export an observing library.** Group reports, charts and process cubes by target in one .xpsm file.
 - **Schedule exposures.** Set broadband or narrowband filter ratios and twilight priorities. Review filter blocks, waits and estimated meridian flips in the schedule or on the **Altitude + filters** timeline.
 

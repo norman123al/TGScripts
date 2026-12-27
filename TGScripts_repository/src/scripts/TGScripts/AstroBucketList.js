@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.2.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.2.4 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.2.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.2.4. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.2.0 — portable data model and astronomy functions.
+/* Astro Bucket List 1.2.4 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.2.0', EXT = '_astroBucketList';
+   const VERSION = '1.2.4', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2138,7 +2138,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.2.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.2.4 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2146,7 +2146,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.2.0"
+#define VERSION "1.2.4"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3093,7 +3093,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.2.0';
+const ABL_VERSION='1.2.4';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -4437,6 +4437,14 @@ const ABL_PLANNING_VIEWS=[
    {key:'altitude',label:'Altitude plot'},
    {key:'sequence',label:'Imaging sequence'},
    {key:'filters',label:'Altitude + filters'}
+];
+// The first choice is the default for both linked Markdown images and
+// embedded PixInsight document images. The choice lasts for this session.
+const ABL_REPORT_IMAGES=[
+   {label:'Altitude + filters and Finder chart',plot:true, finder:true},
+   {label:'None',                              plot:false,finder:false},
+   {label:'Altitude + filters',                plot:true, finder:false},
+   {label:'Finder chart',                      plot:false,finder:true}
 ];
 function ablPlanningViewCombo(parent,key='altitude'){
    const combo=new ComboBox(parent);
@@ -6479,22 +6487,34 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.siteSelect.onItemSelected=index=>manager.safe(()=>{try{let value=manager.currentConfiguration();value.observingSites.active=index;value.planning=ABL.copy(value.observingSites.sites[index]);manager.applyConfiguration(value);}finally{this.refreshSites();}});
    this.exportScope=new ComboBox(this.rankGroup);for(let text of ['All displayed rows','Usable rows','Selected rows'])this.exportScope.addItem(text);this.exportScope.adjustToContents();this.exportScope.setFixedWidth();
    this.exportScope.onItemSelected=()=>this.updateExport();
-   const resultsReady=()=>this.night&&this.completedKey===this.key&&this.nodes.length>0;
-   const scopedRows=()=>!resultsReady()?[]:this.nodes.filter(n=>this.exportScope.currentItem===0||this.exportScope.currentItem===1&&ablHasUsableTime(n.result,this.night.minimumUsableMinutes)||this.exportScope.currentItem===2&&n.selected).map(n=>n.result);
-   // Focus overrides Results for file exports only. Leave the user's scope
-   // and the hidden multi-selection intact for when the full table returns.
+   // Published rows already contain their complete observing windows. Only
+   // a selection has a known scope before the rest of the night is ranked.
+   // During a replay, wait for the old rows to go and all highlights to return.
+   const resultsReady=(scope=0)=>{
+      if(!this.night||!this.nodes.length)return false;
+      if(this.completedKey===this.key)return true;
+      const job=this.job;
+      return scope===2&&this.pendingRedraw&&job?.key===this.key&&job.night===this.night&&
+         !job.removingRows&&!job.selection.size;
+   };
+   this.exportScope.toolTip='Add to list uses Results. File exports use highlighted rows first. Click the sole highlighted row again to use Results.';
+   const scopedRows=(scope=this.exportScope.currentItem)=>!resultsReady(scope)?[]:this.nodes.filter(n=>
+      scope===0||scope===1&&ablHasUsableTime(n.result,this.night.minimumUsableMinutes)||scope===2&&n.selected).map(n=>n.result);
+   // File exports follow the visible highlights in ranking order. Keep the
+   // chosen Results scope for Add to list and for exports after deselection.
+   const exportScope=(selected=this.tree.selectedNodes.length>0)=>selected?2:this.exportScope.currentItem;
    this.exportRows=()=>{
-      if(!this.focusOnly.checked)return scopedRows();
+      if(!this.focusOnly.checked)return scopedRows(exportScope());
       if(!resultsReady()||this.nodes.length!==1)return [];
       const row=this.nodes[0].result;
       return row.record.id===displayedId?[row]:[];
    };
    this.updateExport=()=>{
-      const scope=this.exportScope.currentItem;
-      const enabled=!!resultsReady()&&(scope===0||scope===1&&this.displayedUsableCount>0||scope===2&&this.tree.selectedNodes.length>0);
-      if(this.exportButton)this.exportButton.enabled=this.focusOnly.checked?this.exportRows().length===1:enabled;
+      const selected=this.tree.selectedNodes.length>0;
+      const enabled=scope=>resultsReady(scope)&&(scope===0||scope===1&&this.displayedUsableCount>0||scope===2&&selected);
+      if(this.exportButton)this.exportButton.enabled=this.focusOnly.checked?this.exportRows().length===1:enabled(exportScope(selected));
       if(this.libraryButton)this.libraryButton.enabled=ablLibraryAvailable()&&this.exportButton.enabled;
-      if(this.planListButton)this.planListButton.enabled=enabled;
+      if(this.planListButton)this.planListButton.enabled=enabled(this.exportScope.currentItem);
    };
    this.chooseExportPath=()=>{
       const d=new SaveFileDialog;d.caption='Export observing plan';
@@ -6507,15 +6527,28 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.exportPlan=(library=false)=>{
       const focusId=()=>this.focusOnly.checked?displayedId:null,focus=focusId();
       this.refreshInput();let rows=this.exportRows();if(!rows.length||focus!==focusId())return false;
-      const scope=focus?'Current target only':this.exportScope.itemText(this.exportScope.currentItem);
-      const night=this.night,key=this.completedKey,minimum=night.minimumUsableMinutes;
+      const scope=focus?'Current target only':this.exportScope.itemText(exportScope());
+      const night=this.night,key=this.key,minimum=night.minimumUsableMinutes;
       const currentRows=()=>{
          this.refreshInput();
-         if(this.completedKey!==key||this.night!==night||night.minimumUsableMinutes!==minimum||focus!==focusId())
+         // An unfinished plan has no completedKey. Verify the actual night
+         // and the ordered results again after the destination dialog.
+         const live=this.exportRows();
+         if(this.key!==key||this.night!==night||night.minimumUsableMinutes!==minimum||focus!==focusId()||
+            live.length!==rows.length||live.some((row,i)=>row!==rows[i]))
             throw Error('The plan changed. Review the current results before exporting.');
          const current=new Map(this.records.map(r=>[r.id,r]));
          return rows.map(r=>({...r,record:current.get(r.record.id)??r.record}));
       };
+      // Confirm the actual selection before opening either destination
+      // dialog. Clearing a single highlight can expose the whole ranking.
+      if(rows.length>1){
+         const question=new MessageBox('<p>Export <b>'+rows.length+' targets</b> ('+ABL.html(scope)+')?</p>'+
+            '<p>To export just one target, choose No and click its row.</p>',
+            library?'Export observing library':'Export observing plan',StdIcon.Question,StdButton.No,StdButton.Yes);
+         question.defaultButton=question.escapeButton=0;
+         if(manager.executeDialog(question)!==StdButton.Yes)return false;
+      }
       if(library){
          const dialog=new ABLNightLibraryDialog(manager,night,rows,scope,currentRows,()=>this.sequence.reportOptions());
          if(!manager.executeDialog(dialog))return false;
@@ -6525,7 +6558,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       rows=currentRows();
       const ext=File.extractExtension(path).toLowerCase(),markdown=ext==='.md'||ext==='.xpsm';
       const options=markdown?{...this.sequence.reportOptions(),manager,
-         pictures:ablReportPictures(this.reportImages.currentItem,ext==='.xpsm')}:ablPDFOptions(manager.previewPreferences);
+         pictures:ABL_REPORT_IMAGES[this.reportImages.currentItem]}:ablPDFOptions(manager.previewPreferences);
       const write=()=>ablExportPlan(night,rows,path,scope,options);
       if(markdown&&(options.pictures.plot||options.pictures.finder)&&rows.length>1){
          const progress=new ABLReportProgress(manager,rows.length,write);
@@ -6537,9 +6570,9 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       showMessage((ext==='.xpsm'?'Document saved. Open in PixInsight: ':'Plan exported: ')+path+(options.report?' · '+options.report:''));return true;
    };
    this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),
-      'Export the focused target or chosen Results. Markdown is the default. Choose a PixInsight document (.xpsm) for a single file with charts on build 1727 or later. CSV and PDF are also available. Reports include site coordinates.');
+      'Export highlighted rows while planning continues. With no highlights, Results applies once planning finishes. Markdown saves charts next to the report by default. Choose a PixInsight document (.xpsm) for a single file with charts on build 1727 or later. CSV and PDF are also available. Reports include site coordinates.');
    this.libraryButton=ablButton(this.actionsGroup,'Export library…',()=>manager.safe(()=>this.exportPlan(true)),
-      ablLibraryAvailable()?'Save the focused target or chosen Results as a PixInsight library with one observing report per target.':'Library export requires PixInsight 1.9.6 build 1727 or later.');
+      ablLibraryAvailable()?'Save a library for highlighted targets while planning continues. With no highlights, Results applies once planning finishes.':'Library export requires PixInsight 1.9.6 build 1727 or later.');
    this.libraryButton.enabled=false;
    this.addPlanToList=()=>{
       this.refreshInput();let ids=scopedRows().map(r=>r.record.id);if(!ids.length)return false;
@@ -6569,9 +6602,9 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.view=ablPlanningViewCombo(this.actionsGroup);
    const imagesLabel=new Label(this.actionsGroup);imagesLabel.text='Report images:';
    this.reportImages=new ComboBox(this.actionsGroup);
-   for(const label of ['Automatic','None','Altitude + filters','Finder chart','Both'])this.reportImages.addItem(label);
+   for(const choice of ABL_REPORT_IMAGES)this.reportImages.addItem(choice.label);
    this.reportImages.currentItem=0;this.reportImages.adjustToContents();this.reportImages.setFixedWidth();
-   imagesLabel.toolTip=this.reportImages.toolTip='Export plan only. Automatic keeps .md text-only and includes both charts in a PixInsight document. Illustrated .md reports need the image folder saved beside them. CSV and PDF are unchanged.';
+   imagesLabel.toolTip=this.reportImages.toolTip='Markdown links to PNG files in a folder beside the report. PixInsight documents embed the images. Choose None for text only. CSV and PDF are unchanged.';
    addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view,imagesLabel,this.reportImages);
    addRow(this.actionsGroup,'',0,this.focusOnly,this.stopButton,this.retryButton);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
@@ -6585,6 +6618,14 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.tree.toolTip='Double-click a row to open its Finder chart.';
    // The target ID survives a re-ranking that replaces all TreeBox nodes.
    let displayedId='',pendingTableId='',hiddenSelections=new Set;
+   // TreeBox can change its selection before onMousePress. Remember the
+   // settled highlight from the previous click, key or table rebuild.
+   let soleHighlight='',toggleId='',selectionCleared=false;
+   const rememberHighlight=()=>{
+      const rows=this.tree.selectedNodes;
+      soleHighlight=rows.length===1?rows[0].result.record.id:'';
+   };
+   this.currentTargetId=()=>displayedId;
    const showTarget=node=>{
       displayedId=node?.result?.record.id||'';
       this.focusOnly.enabled=!this.pendingRedraw&&(!!node||this.focusOnly.checked);
@@ -6641,12 +6682,45 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const index=ABL_PLANNING_VIEWS.findIndex(view=>view.key===key);
       if(index>=0&&index!==this.view.currentItem){this.view.currentItem=index;showView();}
    };
-   this.tree.onCurrentNodeUpdated=node=>{if(!this.building){pendingTableId='';this.selectedId=node?.result?.record.id||'';showTarget(node);}};
+   const chooseTarget=node=>{
+      pendingTableId='';selectionCleared=!node;
+      this.selectedId=node?.result?.record.id||'';
+      showTarget(node);
+   };
+   const applySelection=node=>{
+      rememberHighlight();
+      const target=node?.selected?node:this.tree.selectedNodes[0];
+      // The native currentNode remains a keyboard anchor after deselection.
+      // Keep that anchor out of the plot, process cube and the next refresh.
+      chooseTarget(target);
+      if(!target&&this.focusOnly.checked){
+         setFocusOnly(false);
+         if(hiddenSelections.size){this.selectedId=hiddenSelections.values().next().value;selectionCleared=false;}
+         this.rebuild();
+      }
+      this.updateExport();
+      this.queueRedraw();
+   };
+   this.tree.onCurrentNodeUpdated=node=>{if(!this.building&&node)chooseTarget(node);};
+   this.tree.onMousePress=(x,y,button,buttons,modifiers)=>{
+      toggleId=button===MouseButton.Left&&!modifiers?soleHighlight:'';
+      return false;
+   };
+   this.tree.onNodeClicked=node=>{
+      if(this.building||!node?.result)return;
+      if(toggleId===node.result.record.id)node.selected=false;
+      toggleId='';
+      applySelection(node);
+   };
+   this.tree.onKeyRelease=()=>{
+      if(!this.building)applySelection(this.tree.currentNode);
+      return false;
+   };
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
    this.refreshInput=(entering=false)=>{this.refreshSites();this.setRecords((manager.nodes||[]).map(n=>n.record),manager.selected?.()?.id||'',entering);this.updateExport();};
    this.clearResults=()=>{
       this.resetCursor();
-      displayedId='';hiddenSelections.clear();this.focusOnly.enabled=false;
+      displayedId=soleHighlight=toggleId='';hiddenSelections.clear();this.focusOnly.enabled=false;
       if(this.focusOnly.checked)setFocusOnly(false);
       this.night=null;this.results=[];this.plotResult=null;this.completedKey='';
       if(this.view.currentItem!==0)this.sequence.showTarget();
@@ -6660,7 +6734,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       // Ordinary refreshes (including export) respect a choice made in this tab.
       const syncTable=selection!==this.inputSelection||entering&&!!selection;
       const changedTarget=syncTable&&selection!==this.selectedId;
-      if(syncTable){this.inputSelection=selection;this.selectedId=selection;pendingTableId=selection;}
+      if(syncTable){this.inputSelection=selection;this.selectedId=selection;pendingTableId=selection;selectionCleared=false;}
       // Display and sequence options reuse the calculated night and ranked results.
       const {plotRange,beforeDuskHours,afterDawnHours,showAirmass,flipEnabled,flipDurationMinutes,...observingLimits}=manager.planningPreferences;
       let key=JSON.stringify([this.date,observingLimits,records.map(r=>[r.id,r.designation,r.name,r.band,ABL.position(r.object)])]);
@@ -6677,7 +6751,12 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          else if(!this.job?.removingRows)this.selectCurrent();
       }
    };
-   this.queueRedraw=()=>{this.redrawTimer.stop();if(this.pendingRedraw&&!this.disposed&&manager.tabs.currentPageIndex===3&&manager.visible){this.redrawTimer.interval=.001;this.redrawTimer.start();}};
+   const planningVisible=()=>this.pendingRedraw&&!this.disposed&&manager.tabs.currentPageIndex===3&&manager.visible;
+   this.queueRedraw=()=>{
+      if(planningVisible()&&!manager.chartPauseDepth&&!this.redrawTimer.isRunning){
+         this.redrawTimer.interval=.01;this.redrawTimer.start();
+      }
+   };
    this.activate=()=>{this.refreshInput(true);this.syncDefaultView();this.syncClock();this.queueRedraw();};
    this.step=(budget=25)=>{
       if(!this.pendingRedraw||this.disposed)return;
@@ -6700,10 +6779,18 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          }
       }catch(e){this.job=null;this.pendingRedraw=false;this.clearResults();showPlanningAction(this.retryButton);showPlanStatus('Planning unavailable: '+String(e.message||e));}
    };
-   this.redrawTimer=new Timer(.001,false,this);this.redrawTimer.onTimeout=()=>{
-      if(!this.pendingRedraw||this.disposed||!manager.visible||manager.tabs.currentPageIndex!==3)return;
-      if(manager.chartPauseDepth||!manager.enabled||!manager.isActiveWindow){this.redrawTimer.interval=.1;this.redrawTimer.start();return;}
-      this.step();this.queueRedraw();
+   // A periodic timer keeps the remaining batches moving even if a click or
+   // a focus change interrupts a tick. Yield between slices and during dialogs.
+   this.redrawTimer=new Timer(.01,true,this);
+   this.redrawTimer.onTimeout=()=>{
+      if(!planningVisible()){this.redrawTimer.stop();return;}
+      if(manager.chartPauseDepth||!manager.enabled)return;
+      // The visible script dialog can lose active-window status while its
+      // tab stays open. Slow down in the background without blocking completion.
+      const interval=manager.isActiveWindow ? .01 : .1;
+      if(this.redrawTimer.interval!==interval)this.redrawTimer.interval=interval;
+      this.step();
+      if(!this.pendingRedraw)this.redrawTimer.stop();
    };
    this.selectCurrent=()=>{
       const current=this.tree.currentNode,id=pendingTableId||this.selectedId;
@@ -6713,7 +6800,10 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       // the observing limits. Keep it separate from the fallback graph row.
       if(!node&&!this.pendingRedraw&&id&&id===this.inputSelection)pendingTableId=id;
       const fromTable=!!node&&!!pendingTableId;
-      if(!node&&(!this.pendingRedraw||!id))node=this.nodes?.[0];
+      // A new leader can be inserted between batches. Refreshing for export
+      // must not move an existing highlight onto that different target.
+      if(!id&&this.pendingRedraw&&current?.selected&&current.result.record.id===displayedId)node=current;
+      if(!node&&!selectionCleared&&(!this.pendingRedraw||!id))node=this.nodes?.[0];
       const changed=node&&node.result.record.id!==displayedId;
       if(node&&(node!==current||changed||fromTable)){
          // Use the same native row highlight as Table. Move a single highlight
@@ -6737,6 +6827,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       }
       // An explicitly chosen target may still be waiting for its calculation.
       if(fromTable||!this.pendingRedraw)this.selectedId=node?.result.record.id||'';
+      rememberHighlight();
       showTarget(node);
    };
    const altitudeHeading=p=>p.horizonEnabled?'Clear horizon':'Above '+p.minAltitude+'°';
@@ -6818,12 +6909,13 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       }else if(job.removingRows)planText='Updating table…';
       else planText=job.index===job.total?'Updating table: '+job.published+' / '+job.index+' targets…':'Planning '+job.index+' / '+job.total+' objects…';
       if(caughtUp){
-         this.selectCurrent();this.updateExport();
+         this.selectCurrent();
          // Later batches can move a previously plotted target off screen.
          if(!this.pendingRedraw&&this.tree.currentNode)this.tree.setNodeIntoViewport(this.tree.currentNode);
          job.nextUpdate=Date.now()+750;
       }
       else showMessage();
+      this.updateExport();
    };
    this.rebuild=()=>{
       if(!this.night)return;
@@ -6840,8 +6932,9 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          this.job={key:this.key,night:this.night,results:this.results,total:count,index:count,selection:hiddenSelections};
       }
       const job=this.job;
-      this.pendingRedraw=true;this.completedKey='';this.updateExport();
+      this.pendingRedraw=true;this.completedKey='';
       job.removingRows=this.nodes.length>0;this.tree.enabled=!job.removingRows;
+      this.updateExport();
       this.initPublication(job);this.publishRows(job,Date.now()+25);
       this.queueRedraw();
    };
@@ -9694,7 +9787,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.cubeButton=ablTool(this,':/icons/polyhedron-cube.png','Export a PixInsight process cube for the current target.',()=>this.safe(()=>this.exportCube()));
    this.cubeTargetId=()=>{
       const tab=this.tabs.currentPageIndex;
-      if(tab===3)return this.planningPage?.tree.currentNode?.result?.record.id;
+      if(tab===3)return this.planningPage?.currentTargetId();
       if(tab===4){
          const rows=this.imagePage?.selection();
          return rows?.length===1&&rows[0].existing?rows[0].record.id:null;
@@ -10556,12 +10649,6 @@ function ablLibraryImage(image,id,temporary){
    }finally{if(preview)preview.clear();bitmap.clear();}
 }
 
-// Automatic keeps the usual .md export a single text file. A document
-// icon can carry both charts without an external image directory.
-function ablReportPictures(index,document){
-   const both=index===4||index===0&&document;
-   return {plot:both||index===2,finder:both||index===3};
-}
 function ablReportTemp(files,ext){
    const file=TGFileProtection.assertOutsideInstallation(
       File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-night-',ext),'Temporary observing report file');
@@ -10618,7 +10705,7 @@ function ablReportIllustrations(manager,night,result,site,schedule,pictures,tick
 
 function ablExportReport(night,rows,path,scope,options,native){
    if(native&&!ablLibraryAvailable())throw Error('Document icons require PixInsight 1.9.6 build 1727 or later.');
-   const pictures=options.pictures??ablReportPictures(0,native);
+   const pictures=options.pictures??ABL_REPORT_IMAGES[0];
    const temps=[],resources=[],created=[];
    const temporary=ext=>ablReportTemp(temps,ext);
    const update=(label,fraction)=>{
