@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.4.1 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.5.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.4.1. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.5.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.4.1 — portable data model and astronomy functions.
+/* Astro Bucket List 1.5.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.4.1', EXT = '_astroBucketList';
+   const VERSION = '1.5.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2159,7 +2159,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.4.1 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.5.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2167,7 +2167,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.4.1"
+#define VERSION "1.5.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3194,7 +3194,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.4.1';
+const ABL_VERSION='1.5.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -8864,7 +8864,7 @@ function ablReviewImage(image,maxSide){
 }
 // Apply at most one screen transfer to a disposable copy. ImageSolver always
 // receives the original main view, including when its pixels are linear.
-function ablReviewBitmap(view,mode,maxSide){
+function ablReviewBitmap(view,mode,{maxSide,localContrast=false}={}){
    const image=ablReviewImage(view.image,maxSide);
    try{
       let caption='Original pixels';
@@ -8886,6 +8886,16 @@ function ablReviewBitmap(view,mode,maxSide){
             image.applyDisplayFunction(image.computeAutoStretch(center,sigma,-2.8,.25,true));
             caption='Auto stretch';
          }
+      }
+      if(localContrast&&(mode===0||mode===1)){
+         // The reduced copy is already in display space, even for a linear
+         // master. Do not apply a second stretch. Scale the detail sizes
+         // with the preview reduction, protect bright stars and limit
+         // amplification of noise.
+         const k=ablReviewReduction(view.image,maxSide);
+         image.localLaplacianFilter({amount:.9,minScale:8,maxScale:192,scaleFactor:1/k,
+            highlightProtection:true,noiseThreshold:1.5});
+         caption=caption==='Original pixels'?'Local contrast':caption+' · Local contrast';
       }
       return {bitmap:image.render(),caption};
    }finally{image.free();}
@@ -9236,6 +9246,12 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       this.map.zoomToRect((p.x-dx)*k,(p.y-dy)*k,(p.x+dx)*k,(p.y+dy)*k);
    };
    this.previewMode=combo(['Automatic','Auto stretch','Original pixels','Positions only']);
+   this.localContrast=new CheckBox(this);this.localContrast.text='Local contrast';
+   this.localContrast.checked=false;this.localContrast.enabled=false;
+   const supportsContrast=CoreApplication.versionBuild>=1727;
+   this.localContrast.toolTip=supportsContrast?
+      'Bring out faint structures in Automatic or Auto stretch. Only the preview changes. Clear to compare.':
+      'Local contrast requires PixInsight 1.9.6 build 1727 or later.';
    this.previewMode.toolTip='Automatic uses the view STF if set, or stretches a dark preview. Display changes leave the image and plate solving untouched.';
    this.preview=null;
    this.clearPreview=()=>{
@@ -9248,15 +9264,28 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    };
    this.loadPreview=(keepView=false)=>{
       const window=this.windows[this.image.currentItem];
+      const mode=this.previewMode.currentItem;
       this.previewMode.enabled=!!window&&!window.isNull;
+      this.localContrast.enabled=supportsContrast&&this.previewMode.enabled&&(mode===0||mode===1);
       if(!this.previewMode.enabled||!keepView||window.mainView.id!==this.preview?.id)this.clearPreview();
       if(this.previewMode.enabled){
          const view=window.mainView;
          const replace=!!this.preview&&this.map.isValid;
          if(this.preview?.bitmap)this.preview.bitmap.clear();
          this.preview={id:view.id,width:view.image.width,height:view.image.height,caption:'Positions only'};
-         if(this.previewMode.currentItem!==3)try{
-            Object.assign(this.preview,ablReviewBitmap(view,this.previewMode.currentItem));
+         if(mode!==3)try{
+            const localContrast=this.localContrast.enabled&&this.localContrast.checked;
+            try{
+               Object.assign(this.preview,ablReviewBitmap(view,mode,{localContrast}));
+            }catch(e){
+               if(!localContrast)throw e;
+               // Discard the failed copy. Keep the normal preview available
+               // without changing the current zoom, overlay or ellipse.
+               this.localContrast.checked=false;
+               console.warningln('Image review local contrast: '+String(e.message||e));
+               Object.assign(this.preview,ablReviewBitmap(view,mode));
+               this.preview.caption+=' · Local contrast unavailable';
+            }
          }catch(e){
             // A rendering problem must not prevent a solution or position review.
             this.preview.caption='Preview unavailable';
@@ -9280,6 +9309,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
       this.map.forceRedraw();
    };
    this.previewMode.onItemSelected=()=>this.loadPreview(true);
+   this.localContrast.onCheck=()=>this.loadPreview(true);
    this.objectButton=ablButton(this,'Add object…',()=>manager.safe(()=>this.openObject()));
    this.tableButton=ablButton(this,'Show in table',()=>manager.safe(()=>{
       let row=this.selection()[0];if(row?.existing)manager.openExistingObject(row.record.id,false);
@@ -9312,7 +9342,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    buttons.add(this.measureButton);
    this.measureControls=[this.redrawButton,this.resetMeasureButton,this.applyMeasureButton,this.cancelMeasureButton];
    for(const c of this.measureControls){buttons.add(c);c.hide();}
-   buttons.addStretch();buttons.add(label('Preview'));buttons.add(this.previewMode);buttons.add(this.chartButton);
+   buttons.addStretch();buttons.add(label('Preview'));buttons.add(this.previewMode);buttons.add(this.localContrast);buttons.add(this.chartButton);
    const status=new HorizontalSizer;status.spacing=10;status.add(this.summary,100);
    status.add(this.measureReadout,100);this.measureReadout.hide();
    status.add(this.labels);status.add(this.sizes);status.add(this.contours);
@@ -10685,7 +10715,7 @@ function ablCubeImageFile(name){
 function ablCubeImageReference(window,source,png){
    // Share the bounded, display-stretched Image review path. The file time
    // lets PixInsight flag a changed source without embedding its pixel data.
-   const {bitmap}=ablReviewBitmap(window.mainView,0,256);
+   const {bitmap}=ablReviewBitmap(window.mainView,0,{maxSide:256});
    try{
       bitmap.save(png);
       return '<imageReference url="'+source.url+'"><thumbnail format="png" encoding="base64" width="'+
