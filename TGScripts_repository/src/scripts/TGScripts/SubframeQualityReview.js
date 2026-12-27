@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.0.4 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.20 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.0.4';
+const SQR_VERSION='1.1.20';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2233,7 +2233,7 @@ function sqrMaskTrail(image,start,end,width,region,ox,oy){
 }
 // Find straight ridges on a bounded analysis grid. The saved mask always uses
 // registered-image coordinates and the width chosen by the observer.
-function sqrTrailField(source){
+function sqrTrailField(source,collectPoints=true){
    const bin=Math.max(1,Math.ceil(Math.max(source.width,source.height)/1024)),small=new Image;
    let w,h,pixels;
    try{
@@ -2246,6 +2246,7 @@ function sqrTrailField(source){
       }
    }finally{small.free();}
    let points=[],raw=new Float32Array(pixels),tileColumns=Math.ceil(w/32),tileNoise=new Float32Array(tileColumns*Math.ceil(h/32));
+   const tileSky=new Float32Array(tileNoise.length);
    // Normalize against the local sky and its MAD to allow for gradients.
    for(let y0=0;y0<h;y0+=32)for(let x0=0;x0<w;x0+=32){
       let x1=Math.min(w,x0+32),y1=Math.min(h,y0+32),sky=[],differences=[];
@@ -2253,13 +2254,14 @@ function sqrTrailField(source){
          sky.push(v);if(x+1<x1&&pixels[y*w+x+1]>0)differences.push(Math.abs(pixels[y*w+x+1]-v));}}
       let median=sqrMedian(sky),mad=1.4826*sqrMedian(sky.map(v=>Math.abs(v-median)));
       let noise=Math.max(1e-7,Math.min(mad,differences.length?sqrMedian(differences)/.954:mad));
-      tileNoise[(y0/32)*tileColumns+x0/32]=noise;
+      const tile=(y0/32)*tileColumns+x0/32;
+      tileNoise[tile]=noise;tileSky[tile]=median;
       for(let y=y0;y<y1;++y)for(let x=x0;x<x1;++x){let i=y*w+x,v=pixels[i];
          pixels[i]=v>0&&Number.isFinite(median+noise+v)?Math.max(-8,Math.min(24,(v-median)/noise)):NaN;
-         if(pixels[i]>2.5)points.push(i);
+         if(collectPoints&&pixels[i]>2.5)points.push(i);
       }
    }
-   return {bin,w,h,pixels,points,raw,tileNoise,tileColumns};
+   return {bin,w,h,pixels,points,raw,tileNoise,tileSky,tileColumns};
 }
 function sqrTrailCandidates(field){
    let {w,h,points}=field,step=Math.max(1,points.length/24000),xs=[],ys=[];
@@ -2310,7 +2312,7 @@ function sqrTrailRun(field,angle,rho,side,minLength){
 }
 // Estimate the center at native resolution. Median residual clipping keeps
 // occasional stars crossing the line out of the fitted slope and intercept.
-function sqrRefineTrail(source,run,field,width,side,extent){
+function sqrRefineTrail(source,run,field,width,side){
    let {bin}=field;
    let {horizontal,slope}=run,major=horizontal?source.width:source.height,minor=horizontal?source.height:source.width;
    let mid=(bin-1)/2,intercept=run.intercept*bin+mid*(1-slope);
@@ -2360,98 +2362,150 @@ function sqrRefineTrail(source,run,field,width,side,extent){
       return edge;
    };
    first=extend(run.first,-1)*bin;last=Math.min(major-1,(extend(run.last,1)+1)*bin-1);
-   // Thin tracks often fade or pass through stars. Intersect the fitted line
-   // with the rectangle, rather than clamping two extrapolated endpoints.
-   // Bright, resolved broad tracks keep the measured run in automatic mode.
    const broadBright=sqrMedian(profileWidths)>=7&&sqrMedian(contrasts)>=8;
-   if(extent==='full'||(extent==='auto'&&!broadBright)){
-      let lo=0,hi=major-1;
-      if(Math.abs(slope)>1e-10){let a=-intercept/slope,b=(minor-1-intercept)/slope;
-         lo=Math.max(lo,Math.min(a,b));hi=Math.min(hi,Math.max(a,b));}
-      if(hi>lo){first=Math.round(lo);last=Math.round(hi);}
-   }
    const point=u=>{let v=Math.max(0,Math.min(minor-1,Math.round(intercept+slope*u)));return horizontal?{x:u,y:v}:{x:v,y:u};};
    return {start:point(first),end:point(last),width,broadBright};
 }
-// Follow bright aircraft lights at native resolution. Several parallel lights
-// can blend into one ridge on the detection grid. Median cross-sections resolve
-// them and prevent an isolated star from starting or extending a track.
-function sqrTraceAircraft(source,seed,bin,extent){
-   let dx=seed.end.x-seed.start.x,dy=seed.end.y-seed.start.y,horizontal=Math.abs(dx)>=Math.abs(dy);
-   let slope=horizontal?dy/dx:dx/dy,major=horizontal?source.width:source.height,minor=horizontal?source.height:source.width;
-   let intercept=horizontal?seed.start.y-slope*seed.start.x:seed.start.x-slope*seed.start.y;
-   let radius=Math.max(24,Math.min(96,6*bin)),step=Math.max(4,Math.min(24,Math.ceil(major/260))),tracks=[],active=[];
+// Follow parallel aircraft lights at native resolution. Sample across a wide
+// strip around the strongest line, using a median ALONG the flight direction
+// to suppress stars. A faint lamp must stand out against its own local sky,
+// even when another light on the same cross-section is saturated.
+function sqrTraceAircraft(source,seed,bin){
+   const dx=seed.end.x-seed.start.x,dy=seed.end.y-seed.start.y,horizontal=Math.abs(dx)>=Math.abs(dy);
+   const slope=horizontal?dy/dx:dx/dy,major=horizontal?source.width:source.height,minor=horizontal?source.height:source.width;
+   const intercept=horizontal?seed.start.y-slope*seed.start.x:seed.start.x-slope*seed.start.y;
+   const radius=Math.min(1200,Math.max(48,Math.ceil(minor*.16))),step=Math.max(5,Math.min(16,2*bin));
+   const span=2*radius+1,unit=Math.hypot(1,slope),channels=source.numberOfNominalChannels;
    const point=(u,v)=>horizontal?{x:u,y:v}:{x:v,y:u};
+   const tracks=[],profile=new Float32Array(span),samples=new Float32Array(17);
+   let active=[];
    for(let u=0;u<major;u+=step){
-      let center=Math.round(intercept+slope*u);if(center+radius<0||center-radius>=minor)continue;
+      const center=Math.round(intercept+slope*u);
+      if(center+radius<0||center-radius>=minor)continue;
       let slices=[];
-      for(let t=-3;t<=3;++t){
-         let a=Math.max(0,Math.min(major-1,u+t)),v0=Math.round(intercept+slope*a)-radius;
-         let v1=Math.max(0,v0),v2=Math.min(minor,v0+2*radius+1);if(v2<=v1)continue;
-         let data=new Float32Array(v2-v1),rect=horizontal?new Rect(a,v1,a+1,v2):new Rect(v1,a,v2,a+1);
-         source.getSamples(data,rect,0);
-         if(source.numberOfNominalChannels>1){let ch=new Float32Array(data.length);
-            for(let c=1;c<source.numberOfNominalChannels;++c){source.getSamples(ch,rect,c);for(let j=0;j<data.length;++j)data[j]+=ch[j];}}
-         slices.push({data,offset:v1-v0});
+      for(let t=-8;t<=8;++t){
+         const a=u+t;if(a<0||a>=major)continue;
+         const start=Math.round(intercept+slope*a)-radius,lo=Math.max(0,start),hi=Math.min(minor,start+span);
+         if(hi<=lo)continue;
+         const rect=horizontal?new Rect(a,lo,a+1,hi):new Rect(lo,a,hi,a+1);
+         let data=new Float32Array(hi-lo);source.getSamples(data,rect,0);
+         if(channels>1){let ch=new Float32Array(data.length);
+            for(let c=1;c<channels;++c){source.getSamples(ch,rect,c);for(let j=0;j<data.length;++j)data[j]+=ch[j];}}
+         slices.push({data,offset:lo-start});
       }
-      let profile=[];
-      for(let i=0;i<=2*radius;++i){let samples=[];for(let s of slices){let v=s.data[i-s.offset];if(v>0)samples.push(v);}
-         profile.push(samples.length>=4?sqrMedian(samples):NaN);}
-      let valid=profile.filter(Number.isFinite).sort((a,b)=>a-b);if(valid.length<12)continue;
-      let sky=valid[Math.floor(valid.length*.25)],noise=Math.max(1e-7,sky-valid[Math.floor(valid.length*.08)]);
+      for(let i=0;i<span;++i){
+         let n=0;
+         for(const s of slices){let value=s.data[i-s.offset];if(value>0)samples[n++]=value;}
+         profile[i]=n>=5?(n===17?samples:samples.subarray(0,n)).sort()[n>>1]:NaN;
+      }
+      let noiseSample=[];
+      for(let j=0;j<span-4;j+=3)if(profile[j]>0&&profile[j+4]>0)noiseSample.push(Math.abs(profile[j]-profile[j+4]));
+      if(noiseSample.length<8)continue;
+      const typical=Math.max(1e-7,sqrMedian(noiseSample)/.954);
       let peaks=[];
-      for(let i=2;i<profile.length-2;++i){let v=profile[i];if(!(v>=profile[i-1]&&v>profile[i+1]&&v>sky+8*noise))continue;
-         let half=sky+(v-sky)/2,lo=i,hi=i;
-         while(lo>0&&profile[lo-1]>=half)--lo;
-         while(hi+1<profile.length&&profile[hi+1]>=half)++hi;
-         if(hi-lo+1>=3)peaks.push({i,lo,hi,v});
+      // Use overlapping windows for the sky, independent of the distance
+      // between tracks. Invalid registration pixels never count as dark sky.
+      for(let base=0;base<span;base+=64){
+         let skySamples=[],diff=[];
+         for(let j=Math.max(0,base-48);j<Math.min(span,base+112);++j)if(profile[j]>0){
+            skySamples.push(profile[j]);if(profile[j+4]>0)diff.push(Math.abs(profile[j]-profile[j+4]));
+         }
+         if(diff.length<12)continue;
+         const sky=sqrMedian(skySamples),noise=Math.max(.85*typical,Math.min(1.3*typical,sqrMedian(diff)/.954));
+         for(let i=Math.max(1,base);i<Math.min(span-1,base+64);++i){
+            const v=profile[i];
+            if(!(v>sky+4*noise&&v>=profile[i-1]&&v>profile[i+1]))continue;
+            // Require a ridge rather than a gradient or a second local
+            // maximum in the wings of a brighter trail.
+            let half=sky+.5*(v-sky),lo=i,hi=i;
+            while(lo>0&&profile[lo-1]>=half)--lo;
+            while(hi+1<span&&profile[hi+1]>=half)++hi;
+            if(hi-lo<1||hi-lo>140*unit)continue;
+            const edge=dir=>{
+               let valley=v;
+               for(let j=i+dir;j>0&&j<span-1&&Math.abs(j-i)<100*unit;j+=dir){
+                  let y=profile[j];if(!(y>0))return null;
+                  valley=Math.min(valley,y);
+                  if(y<sky+2.6*noise&&profile[j+dir]<sky+2.6*noise)return j;
+                  if(valley<half&&y>valley+Math.max(4*noise,.15*(v-sky)))return j-dir;
+               }
+               return null;
+            };
+            const l=edge(-1),r=edge(1);
+            if(l===null&&r===null)continue;
+            const mid=(lo+hi)/2;
+            peaks.push({lo,hi,v,offset:mid-radius,sky,noise,
+               width:l!==null&&r!==null?2*Math.max(mid-l,r-mid)/unit:null});
+         }
       }
       peaks.sort((a,b)=>b.v-a.v);
       let resolved=[];
-      for(let p of peaks){
-         if(p.v-sky<(peaks[0].v-sky)*.22||resolved.some(q=>p.lo<=q.hi+1&&p.hi>=q.lo-1))continue;
+      active=active.filter(t=>u-t.last.u<=3*step);
+      for(const p of peaks){
+         if(resolved.some(q=>p.lo<=q.hi+1&&p.hi>=q.lo-1))continue;
          resolved.push(p);
-      }
-      active=active.filter(t=>u-t.last.u<=2*step);
-      for(let p of resolved){
-         let offset=(p.lo+p.hi)/2-radius,best=null,distance=Math.max(3,step*.22);
-         for(let t of active){let d=Math.abs(t.last.offset-offset);if(t.last.u!==u&&d<distance){best=t;distance=d;}}
+         let best=null,distance=Math.max(4,step*.42);
+         for(const t of active){
+            const d=Math.abs(t.last.offset-p.offset);
+            if(t.last.u===u||d>=distance)continue;
+            // Do not link a flash to a much wider stellar peak across
+            // missing samples. Continuous traces can still change width.
+            const a=t.last.width,b=p.width;
+            if(u-t.last.u>step&&a&&b&&Math.max(a,b)>=2*Math.min(a,b))continue;
+            best=t;distance=d;
+         }
          if(!best){best={samples:[]};active.push(best);tracks.push(best);}
-         best.last={u,offset,v:center+offset,sky,peak:p.v};best.samples.push(best.last);
+         best.last={u,offset:p.offset,v:center+p.offset,sky:p.sky,peak:p.v,noise:p.noise,width:p.width};best.samples.push(best.last);
       }
    }
+   // A star crossing can split a line into two local maxima for a single
+   // sample. Rejoin only touching runs along the same path, never a dark gap.
+   const runs=[];
+   for(const t of tracks){
+      if(t.samples.length<6)continue;
+      const first=t.samples[0];
+      const prior=runs.find(r=>r.last.u===first.u&&Math.abs(r.last.offset-first.offset)<=step*.5);
+      if(prior){
+         prior.samples.pop();prior.samples.push(...t.samples);prior.last=t.last;
+      }else runs.push(t);
+   }
    let result=[];
-   for(let t of tracks){
-      let s=t.samples,first=s[0],last=s[s.length-1],span=last.u-first.u;
-      if(span<Math.max(36,major*.035)||s.length*step<span*.78)continue;
-      // Sparse knots retain a gently curving aircraft path. Median offsets
-      // smooth local centroid jitter without joining separate flashes.
-      let pts=[];for(let i=0;i<s.length;i+=3){let a=s.slice(i,i+3),p=a[Math.floor(a.length/2)];
+   for(const t of runs){
+      const s=t.samples,first=s[0],last=s[s.length-1],length=last.u-first.u;
+      if(length<Math.max(40,major*.011)||s.length*step<length*.68)continue;
+      const widths=s.map(q=>q.width).filter(Number.isFinite).sort((a,b)=>a-b);
+      // Discard ridges clipped against one side of the search strip.
+      if(widths.length<Math.max(4,s.length*.5))continue;
+      // Use the outer shoulders as well as the core of bright trails.
+      // Median offsets suppress excursions at stellar crossings.
+      const airWidth=Math.min(200,Math.ceil(widths[Math.floor(.85*(widths.length-1))]+2));
+      let pts=[];
+      for(let i=0;i<s.length;i+=3){let a=s.slice(i,i+3),p=a[Math.floor(a.length/2)];
          pts.push(point(p.u,Math.round(intercept+slope*p.u+sqrMedian(a.map(q=>q.offset)))));}
-      // Locate each endpoint between the sampled cross-sections. Immediately
-      // outside a short aircraft trail its nearby brighter neighbor may persist.
       const endpoint=(q,dir)=>{
+         // A high-contrast flash has a well defined end. Stop before a
+         // nearby star can restart the search across intervening dark sky.
+         // A single weak terminal sample must not let background noise
+         // extend an otherwise bright trace across the gap.
+         const tip=dir<0?s.slice(0,3):s.slice(-3);
+         const strength=Math.max(q.peak-q.sky,sqrMedian(tip.map(p=>p.peak-p.sky)));
+         const maxMisses=strength>=12*q.noise?2:5;
          let lastLit=q.u,misses=0;
-         for(let d=1;d<=2*step&&misses<3;++d){
+         for(let d=1;d<=4*step&&misses<maxMisses;++d){
             let u=q.u+dir*d,v=Math.round(q.v+dir*d*slope);if(u<0||u>=major||v<0||v>=minor)break;
             let top=0;for(let j=Math.max(0,v-2);j<=Math.min(minor-1,v+2);++j){
-               let value=0;for(let c=0;c<source.numberOfNominalChannels;++c)value+=horizontal?source.sample(u,j,c):source.sample(j,u,c);
+               let value=0;for(let c=0;c<channels;++c)value+=horizontal?source.sample(u,j,c):source.sample(j,u,c);
                top=Math.max(top,value);
             }
-            if(top>q.sky+.25*(q.peak-q.sky)){lastLit=u;misses=0;}else ++misses;
+            if(top>q.sky+Math.max(5*q.noise,.08*strength)){lastLit=u;misses=0;}else ++misses;
          }
          return lastLit;
       };
-      let u0=endpoint(first,-1),u1=endpoint(last,1);
-      if(extent==='full'){
-         let lo=0,hi=major-1,b=intercept+sqrMedian(s.map(p=>p.offset));
-         if(Math.abs(slope)>1e-10){let a=-b/slope,z=(minor-1-b)/slope;lo=Math.max(lo,Math.min(a,z));hi=Math.min(hi,Math.max(a,z));}
-         u0=Math.round(lo);u1=Math.round(hi);
-      }
+      const u0=endpoint(first,-1),u1=endpoint(last,1);
       const endPoint=(u,q)=>point(u,Math.max(0,Math.min(minor-1,Math.round(q.v+slope*(u-q.u)))));
       let start=endPoint(u0,first),end=endPoint(u1,last);
       let via=pts.filter(p=>(horizontal?p.x:p.y)>u0&&(horizontal?p.x:p.y)<u1&&p.x>=0&&p.x<source.width&&p.y>=0&&p.y<source.height);
-      result.push({start,end,width:seed.width,via});
+      result.push({start,end,width:seed.width,via,airWidth,broadBright:true});
    }
    return result;
 }
@@ -2515,7 +2569,7 @@ function sqrRidgeletCandidates(field,minLength){
 // A faint trail can stand out in projection while falling below the point
 // threshold. Check consecutive stretches against BOTH flanks in the image.
 // Limit the influence of stars and never bridge missing image coverage.
-function sqrFaintTrailRuns(field,candidate,side,minLength){
+function sqrFaintTrailRuns(field,candidate,side,minLength,peers=[]){
    const {w,h,pixels,raw,tileNoise,tileColumns}=field,nx=Math.cos(candidate.angle),ny=Math.sin(candidate.angle);
    const horizontal=Math.abs(ny)>=Math.abs(nx),major=horizontal?w:h,minor=horizontal?h:w;
    const slope=horizontal?-nx/ny:-ny/nx,normal=horizontal?ny:nx;
@@ -2558,6 +2612,13 @@ function sqrFaintTrailRuns(field,candidate,side,minLength){
       last=Math.min(major-1,start+block-1);mass+=signal;supported+=n;++good;misses=0;
    }
    finish();
+   // A parallel lamp can land on one of the two comparison strips.
+   // In that case retry closer to the center, still checking both sides.
+   if(!runs.length&&peers.some(p=>{
+      const d=Math.abs(candidate.angle-p.angle);
+      const separation=Math.abs(candidate.rho-(d>Math.PI/2?-p.rho:p.rho));
+      return Math.min(d,Math.PI-d)<.006&&Math.abs(separation-side)<=2;
+   }))return sqrFaintTrailRuns(field,candidate,Math.ceil(side*.6),minLength);
    return runs;
 }
 // Extend only across one confirmed faint run. Keep each preferred trace as
@@ -2582,13 +2643,265 @@ function sqrExtendVisibleTrail(band,axis,matches){
    }
    return parts.slice(1);
 }
-function sqrDetectTrailBands(source,width,extent='auto',search={}){
+// Search the same registered pixels as the editor while they are in memory.
+// Accept only two-sided stretches crossing the common usable field. Count
+// each confirmed line once, even if it breaks into multiple visible stretches.
+function sqrFieldRidgeletCount(source,rect){
+   if(!sqrHasRidgelets())return 0;
+   const field=sqrTrailField(source,false),{bin}=field;
+   const {minLength,side}=sqrTrailSearchScale(field),mid=(bin-1)/2;
+   const lines=[],candidates=sqrRidgeletCandidates(field,minLength);
+   for(const candidate of candidates){
+      const runs=[];
+      for(const r of sqrFaintTrailRuns(field,candidate,side,minLength,candidates)){
+         let first=-1,last=-1;
+         for(let u=r.first;u<=r.last;++u){
+            const a=u*bin+mid,b=(r.intercept+r.slope*u)*bin+mid;
+            const x=r.horizontal?a:b,y=r.horizontal?b:a;
+            if(x>=rect[0]&&x<rect[2]&&y>=rect[1]&&y<rect[3]){
+               if(first<0)first=u;
+               last=u;
+            }
+         }
+         const scale=Math.hypot(1,r.slope);
+         if(first>=0&&(last-first+1)*scale>=minLength){
+            const v=r.intercept+r.slope*first;
+            runs.push({x:r.horizontal?first:v,y:r.horizontal?v:first,
+               dx:(r.horizontal?1:r.slope)/scale,dy:(r.horizontal?r.slope:1)/scale,length:(last-first)*scale});
+         }
+      }
+      if(runs.length)lines.push(runs);
+   }
+   // Prefer long confirmations. Compare perpendicular separation over the
+   // shared stretch in analysis pixels, before refinement can blend lamps.
+   const same=(a,b)=>{
+      const x=b.x-a.x,y=b.y-a.y,along=x*a.dx+y*a.dy;
+      const cos=a.dx*b.dx+a.dy*b.dy,sin=a.dx*b.dy-a.dy*b.dx;
+      const to=along+b.length*cos;
+      const lo=Math.max(0,Math.min(along,to)),hi=Math.min(a.length,Math.max(along,to));
+      if(hi-lo<.5*Math.min(a.length,b.length))return false;
+      const distance=u=>y*a.dx-x*a.dy+(u-along)*sin/cos;
+      const d0=distance(lo),d1=distance(hi);
+      // Exact mean squared distance between straight lines. An intersection
+      // alone is insufficient and a noisy tip need not match exactly.
+      return (d0*d0+d0*d1+d1*d1)/3<=3*3;
+   };
+   // Preserve peak strength order at equal pixel lengths.
+   const length=line=>Math.round(Math.max(...line.map(r=>r.length)));
+   const unique=[];
+   for(const line of lines.sort((a,b)=>length(b)-length(a)))
+      if(!unique.some(prev=>prev.some(a=>line.some(b=>same(a,b)))))unique.push(line);
+   return unique.length;
+}
+function sqrTrailSearchScale(field){
+   const width=9;
+   return {width,minLength:Math.max(32,Math.min(field.w,field.h)*.22),side:Math.max(5,Math.min(24,Math.ceil(.65*width/field.bin)+2))};
+}
+
+// Match only where both paths were observed. A short lamp trace can
+// deviate substantially if its slope is extrapolated to a distant endpoint.
+function sqrMergeAircraft(lines,bands,field){
+   if(!lines.length)return bands;
+   const axis=b=>Math.abs(b.end.x-b.start.x)>=Math.abs(b.end.y-b.start.y)?'x':'y';
+   const path=(b,u)=>[b.start,...(b.via||[]),b.end].sort((a,b)=>a[u]-b[u]);
+   const value=(p,u,v,x)=>{
+      let i=1;
+      while(i<p.length-1&&p[i][u]<x)++i;
+      const a=p[i-1],b=p[i];
+      return a[v]+(b[v]-a[v])*(x-a[u])/(b[u]-a[u]);
+   };
+   const matches=(a,b)=>{
+      const u=axis(a),v=u==='x'?'y':'x',p=path(a,u),q=path(b,u);
+      const lo=Math.max(p[0][u],q[0][u]),hi=Math.min(p[p.length-1][u],q[q.length-1][u]);
+      if(hi<=lo)return false;
+      const close=x=>Math.abs(value(p,u,v,x)-value(q,u,v,x))<=4;
+      return close(lo)&&close(hi)&&close((lo+hi)/2);
+   };
+   // Keep the preferred centerline on the overlap and all supported
+   // extensions on either side. Disjoint flashes remain separate masks.
+   const flights=[];
+   const add=line=>{
+      let merged=line;
+      for(let i=flights.length-1;i>=0;--i){
+         const earlier=flights[i];
+         if(!matches(earlier,merged))continue;
+         const u=axis(earlier),p=path(earlier,u);
+         const extra=path(merged,u).filter(pt=>pt[u]<p[0][u]||pt[u]>p[p.length-1][u]);
+         const all=p.concat(extra).sort((a,b)=>a[u]-b[u]);
+         merged={...earlier,start:all.shift(),end:all.pop(),via:all,airWidth:Math.max(earlier.airWidth,merged.airWidth)};
+         flights.splice(i,1);
+      }
+      flights.push(merged);
+   };
+   // A thin detection can support more than one fragment of a flash.
+   // Check its full path on the normalized analysis grid. Average along
+   // the line to tolerate noisy pixels, and limit the influence of stars.
+   const addSupport=(band,native)=>{
+      const u=axis(band),v=u==='x'?'y':'x',p=path(band,u);
+      const {bin,pixels,w,h}=field,major=u==='x'?w:h,minor=u==='x'?h:w;
+      const radius=3,mid=(bin-1)/2;
+      // Look just beyond the fitted tips for a fading end. Block-based
+      // detections can also overshoot, so test the tips like the interior.
+      const first=Math.max(0,Math.floor(p[0][u]/bin)-2*radius);
+      const last=Math.min(major-1,Math.floor(p[p.length-1][u]/bin)+2*radius);
+      const signal=[];
+      const clip=x=>Number.isFinite(x)?Math.max(-3,Math.min(3,x)):0;
+      // Compare equally sampled, clipped profiles. Rotating the path by
+      // 90 degrees about its midpoint gives the same response for a round
+      // star, even if its halo is long enough to look like a short flash.
+      const sample=(i,j)=>i<0||i>=major||j<0||j>=minor?NaN:pixels[u==='x'?j*w+i:i*w+j];
+      const profile=(i,j,di,dj)=>{
+         const center=sample(i,j);
+         return Number.isFinite(center)?(clip(sample(i-di,j-dj))+2*clip(center)+clip(sample(i+di,j+dj)))/4:NaN;
+      };
+      const offset=i=>(value(p,u,v,i*bin+mid)-mid)/bin;
+      for(let i=first;i<=last;++i)signal.push(profile(i,Math.round(offset(i)),0,1));
+      const {raw,tileSky,tileNoise,tileColumns}=field;
+      // Use sky-subtracted intensities for shape. Changes in tile noise
+      // along the path must not move the peak or change its width.
+      const excess=(i,j)=>{
+         const x=u==='x'?i:j,y=u==='x'?j:i;
+         return raw[y*w+x]-tileSky[Math.floor(y/32)*tileColumns+Math.floor(x/32)];
+      };
+      const elongated=(start,end)=>{
+         // Only a detached run needs independent evidence of a trail.
+         // Measure its bright core before clipping can flatten two stars
+         // and make their overlapping halos look like one long flash.
+         const light=[];
+         for(let i=start;i<=end;++i)light.push(excess(i,Math.round(offset(i))));
+         const last=light.length-1,smoothed=[];
+         let peak=0,k=0;
+         for(let i=0;i<=last;++i){
+            const v=(light[Math.max(0,i-1)]+2*light[i]+light[Math.min(i+1,last)])/4;
+            smoothed.push(v);
+            if(v>peak){peak=v;k=i;}
+         }
+         if(!(peak>0))return false;
+         const a=start+k,b=Math.round(offset(a)),x=u==='x'?a:b,y=u==='x'?b:a;
+         const noise=tileNoise[Math.floor(y/32)*tileColumns+Math.floor(x/32)];
+         // A lone bright pixel on an extended faint trace should not
+         // force a half-height measurement below the noise floor.
+         if(smoothed.slice().sort((x,y)=>y-x)[Math.floor(light.length/4)]>6*noise){
+            // Stop at the first valley on each side of the peak. Compare
+            // the contiguous half-maximum span to the width of the trail.
+            let lo=k,hi=k;
+            while(lo>0&&smoothed[lo-1]>=peak/2)--lo;
+            while(hi<last&&smoothed[hi+1]>=peak/2)++hi;
+            const span=hi-lo+1;
+            if(span<2*radius+1)return false;
+            // Sample across the bright core at three positions. One cut
+            // can pass through an unrelated star just beside the path.
+            const width=fraction=>{
+               const index=lo+Math.round((hi-lo)*fraction);
+               const u0=start+index,v0=offset(u0);
+               let total=smoothed[index];
+               for(const sign of [-1,1]){
+                  let valley=smoothed[index];
+                  for(let d=1;d<=last/2;++d){
+                     const i=Math.round(u0+v0-offset(u0+sign*d)),j=Math.round(v0+sign*d);
+                     if(!Number.isFinite(sample(i,j)))break;
+                     const z=excess(i,j);
+                     // An off-center cut can still be climbing into the
+                     // same source. Require a dip before a separate rise.
+                     if(!(z>noise)||(valley+noise<smoothed[index]&&z>valley+3*noise))break;
+                     valley=Math.min(valley,z);
+                     total+=z;
+                  }
+               }
+               return total/smoothed[index];
+            };
+            // A blended pair can span two stellar widths at half maximum.
+            return span>2.5*sqrMedian([width(.25),width(.5),width(.75)]);
+         }
+         // Below a reliable half-maximum, compare the integrated signal
+         // along the run with an equally sampled, rotated background cut.
+         const center=(start+end)/2,level=offset(center);
+         let along=0,across=0,n=0;
+         for(let i=start;i<=end;++i){
+            const cross=profile(Math.round(center+level-offset(i)),Math.round(level+i-center),1,0);
+            if(!Number.isFinite(cross))continue;
+            along+=signal[i-first];across+=cross;++n;
+         }
+         return n>=light.length/2&&along>1.5*across;
+      };
+      const point=i=>{
+         const x=Math.round(i*bin+mid);
+         return {[u]:x,[v]:Math.max(0,Math.min(minor*bin-1,Math.round(value(p,u,v,x))))};
+      };
+      const fragments=[],threshold=.85;
+      // A bright star elsewhere on a faint native trace cannot establish a gap.
+      // Between extended stretches, check the centerline itself. The wider
+      // profile can fall below threshold even when the narrow core continues.
+      const supportedGap=(lo,hi)=>{
+         let sum=0,above=0;
+         for(let i=lo;i<=hi;++i){
+            const s=sample(i,Math.round(offset(i)));
+            if(!Number.isFinite(s))return false;
+            sum+=clip(s);
+            if(s>=threshold)++above;
+         }
+         const n=hi-lo+1;
+         return above>n/2&&sum>=threshold*n;
+      };
+      const extended=(lo,hi)=>(hi-lo+1)*bin>=40;
+      let start=-1,end=-1;
+      const finish=()=>{
+         if(end-start>=2*radius){
+            const prev=fragments[fragments.length-1];
+            if(native&&prev&&extended(prev.start,prev.end)&&extended(start,end)&&supportedGap(prev.end+1,start-1))
+               start=fragments.pop().start;
+            const a=point(start),b=point(end);
+            const via=p.filter(q=>q[u]>a[u]&&q[u]<b[u]);
+            const part={start:a,end:b,via,width:band.width,broadBright:true,airWidth:0};
+            // Keep support for existing traces. A separate flash must
+            // also show sustained elongation along the flight direction.
+            if(native)fragments.push({part,start,end});
+            else if(flights.some(t=>matches(t,part))||(end-start+1>=24&&elongated(start,end)))add(part);
+         }
+         start=end=-1;
+      };
+      for(let k=0;k<signal.length;++k){
+         if(!Number.isFinite(signal[k])){finish();continue;}
+         let sum=0,n=0;
+         for(let j=Math.max(0,k-radius);j<=Math.min(signal.length-1,k+radius);++j)
+            if(Number.isFinite(signal[j])){sum+=signal[j];++n;}
+         if(n>radius&&sum>=threshold*n){
+            if(start<0)start=first+k;
+            end=first+k;
+         }else if(start>=0&&first+k-end>=radius)finish();
+      }
+      finish();
+      if(native){
+         // The native median strip can attach a star at either tip.
+         // A gap in a very faint trace alone is insufficient evidence
+         // to discard its ends. Require a bright source on the path too.
+         if(fragments.length<2||!signal.some((_,k)=>sample(first+k,Math.round(offset(first+k)))>6)){
+            add(band);
+            return;
+         }
+         for(const {part,start,end} of fragments){
+            const length=end-start+1;
+            if(extended(start,end)||(length>=24&&elongated(start,end)))
+               add({...part,airWidth:band.airWidth});
+         }
+      }
+   };
+   for(const line of lines)addSupport(line,true);
+   const separate=bands.filter(b=>{
+      if(!lines.some(line=>matches(line,b)))return true;
+      addSupport(b,false);
+      return false;
+   });
+   return flights.concat(separate);
+}
+
+// Detect physical stretches once, at a fixed search scale. Extent and mask
+// width are editing choices and must not change the list of detections.
+function sqrAnalyzeTrails(source,search={}){
    search.guides=[];
    if(Math.min(source.width,source.height)<3*Math.ceil(Math.max(source.width,source.height)/1024))return [];
    const field=search.field??=sqrTrailField(source);
-   const minLength=Math.max(32,Math.min(field.w,field.h)*.22);
-   // Candidate positions depend only on this immutable editor source. Reuse
-   // them when changing the width or extent. Never cache transforms or masks.
+   const {width,minLength,side}=sqrTrailSearchScale(field);
    if(!search.ridges){
       try{search.ridges=sqrRidgeletCandidates(field,minLength);}
       catch(e){
@@ -2597,7 +2910,7 @@ function sqrDetectTrailBands(source,width,extent='auto',search={}){
       }
    }
    const votes=search.votes??=(field.points.length<minLength*.5?[]:sqrTrailCandidates(field));
-   let runs=[],side=Math.max(5,Math.min(24,Math.ceil(.65*width/field.bin)+2));
+   let runs=[];
    for(let candidate of votes.concat(search.ridges)){
       let best=null;
       for(let da of [-.25,0,.25])for(let dr of [-1.5,0,1.5]){
@@ -2609,39 +2922,29 @@ function sqrDetectTrailBands(source,width,extent='auto',search={}){
          runs.push(best);
       }
       // A bright segment can share a Ridgelet line with a separate faint one.
-      // For extended tracks, keep using the faint search only as a fallback.
-      if(candidate.strength&&(!best||extent==='segment'))
-         runs.push(...sqrFaintTrailRuns(field,candidate,side,minLength));
+      if(candidate.strength)
+         runs.push(...sqrFaintTrailRuns(field,candidate,side,minLength,search.ridges));
    }
    // Match overlaps after refinement. Prefer the point vote, then a standard
    // trace on a Ridgelet candidate, before considering faint segments.
    const priority=run=>{
       if(!run.ridgelet)return 0;
-      return extent==='segment'&&run.faint?2:1;
+      return run.faint?2:1;
    };
-   let bands=[],seeds=[];
+   let bands=[],seeds=[],flights=[];
    runs.sort((a,b)=>priority(a)-priority(b)||b.score-a.score);
    for(let run of runs){
-      let band=sqrRefineTrail(source,run,field,width,side,extent);
+      let band=sqrRefineTrail(source,run,field,width,side);
       const sameTrack=b=>{
+         const tolerance=Math.max(3,(b.broadBright?4:2)*field.bin);
          let dx=b.end.x-b.start.x,dy=b.end.y-b.start.y,length=Math.hypot(dx,dy);
-         let near=p=>Math.abs((p.x-b.start.x)*dy-(p.y-b.start.y)*dx)/length<=Math.max(3,(b.broadBright?4:2)*field.bin);
+         let near=p=>Math.abs((p.x-b.start.x)*dy-(p.y-b.start.y)*dx)/length<=tolerance;
          let along=p=>((p.x-b.start.x)*dx+(p.y-b.start.y)*dy)/length;
          const overlaps=(p,q)=>near(p)&&near(q)&&Math.max(along(p),along(q))>=0&&Math.min(along(p),along(q))<=length;
-         if(overlaps(band.start,band.end))return true;
-         // A short supporting run can diverge from the same track when
-         // extrapolated to the edges. Compare its measured span as well.
-         if(!run.ridgelet||band.broadBright||extent==='segment')return false;
-         const at=u=>{
-            const major=(u+.5)*field.bin-.5,start=band.start,end=band.end;
-            const axis=run.horizontal?'x':'y',delta=end[axis]-start[axis];
-            const t=delta?(major-start[axis])/delta:0;
-            return {x:start.x+t*(end.x-start.x),y:start.y+t*(end.y-start.y)};
-         };
-         return overlaps(at(run.first),at(run.last));
+         return overlaps(band.start,band.end);
       };
-      const segments=extent==='segment'&&run.faint?seeds.filter(sameTrack):null;
-      const match=segments?segments[0]:seeds.find(sameTrack);
+      const segments=run.faint?seeds.filter(b=>sameTrack(b)):null;
+      const match=segments?segments[0]:seeds.find(b=>sameTrack(b));
       if(segments&&match&&bands.includes(match)){
          // An aircraft seed resolved into several tracks is not itself a mask.
          const merged=sqrExtendVisibleTrail(band,run.horizontal?'x':'y',segments.filter(b=>bands.includes(b)));
@@ -2654,13 +2957,40 @@ function sqrDetectTrailBands(source,width,extent='auto',search={}){
       if(run.ridgelet&&!search.guides.includes(match||band))search.guides.push(match||band);
       if(match)continue;
       seeds.push(band);
-      let traced=band.broadBright?sqrTraceAircraft(source,band,field.bin,extent):[];
-      if(traced.length)bands.push(...traced);
+      // Several seeds can describe the same flight. Search a given strip
+      // only once, and keep parallel lamps and disjoint flashes separate.
+      if(band.broadBright&&flights.some(b=>sameTrack(b)))continue;
+      const traced=band.broadBright?sqrTraceAircraft(source,band,field.bin):[];
+      if(traced.length)flights.push(...traced);
       else bands.push(band);
-      if(bands.length>=16)break;
+      if(bands.length+flights.length>=64)break;
    }
-   // The preview and mask use the same path. Keep detector flags out of saved bands.
-   return bands.slice(0,16).map(({broadBright,...band})=>band);
+   bands=sqrMergeAircraft(flights,bands,field);
+   return bands.slice(0,64).map(({broadBright,airWidth,...band})=>({
+      band,aircraft:!!broadBright,estimatedWidth:airWidth||sqrEstimateTrailWidth(source,band)
+   }));
+}
+// Preview and apply the same mask geometry. Preserve the measured
+// path and append extrapolated endpoints for explicit edge-to-edge masks
+// and automatic thin satellite trails. Never extend flashes by default.
+function sqrTrailMaskBand(source,detection,extent,width){
+   const b=detection.band;
+   if(extent==='segment'||(extent==='auto'&&detection.aircraft))return {...b,width};
+   const dx=b.end.x-b.start.x,dy=b.end.y-b.start.y;
+   const limit=(v,d,size)=>d>0?(size-1-v)/d:d<0?-v/d:Infinity;
+   const project=(p,sign)=>{
+      let k=Math.min(limit(p.x,sign*dx,source.width),limit(p.y,sign*dy,source.height));
+      return {x:Math.round(p.x+sign*k*dx),y:Math.round(p.y+sign*k*dy)};
+   };
+   const start=project(b.start,-1),end=project(b.end,1);
+   // Keep the measured endpoints even on straight traces. Rounded edge
+   // positions can shift a one-pixel mask. The knots also distinguish
+   // separate detections that project onto the same pair of edges.
+   const result={start,end,width},via=(b.via||[]).slice();
+   if(start.x!==b.start.x||start.y!==b.start.y)via.unshift(b.start);
+   if(end.x!==b.end.x||end.y!==b.end.y)via.push(b.end);
+   if(via.length)result.via=via;
+   return result;
 }
 function sqrRetainedRegistered(row){return !!row?.registered?.path&&!row.isMaster&&!row.moved&&!row.reject;}
 // Measure one native row or column across the traced center. Projection onto
@@ -2675,9 +3005,13 @@ function sqrTrailProfileWidth(source,x,y,dx,dy){
    source.getSamples(profile,rect,0);
    if(source.numberOfNominalChannels>1){let ch=new Float32Array(profile.length);
       for(let c=1;c<source.numberOfNominalChannels;++c){source.getSamples(ch,rect,c);for(let j=0;j<ch.length;++j)profile[j]+=ch[j];}}
-   const flank=Math.min(16,Math.floor(Math.min(v-lo,hi-v)/3)),n=profile.length;
-   const positive=a=>Array.from(a).filter(t=>Number.isFinite(t)&&t>0);
-   let left=positive(profile.subarray(0,flank)),right=positive(profile.subarray(n-flank));
+   const flank=Math.min(16,Math.floor(Math.min(v-lo,hi-v)/3));
+   return sqrProfileWidth(profile,center,normal,flank,true);
+}
+function sqrProfileWidth(profile,center,normal,flank,positiveOnly=false){
+   const n=profile.length;
+   const valid=a=>Array.from(a).filter(t=>Number.isFinite(t)&&(!positiveOnly||t>0));
+   let left=valid(profile.slice(0,flank)),right=valid(profile.slice(n-flank));
    if(Math.min(left.length,right.length)<Math.ceil(.7*flank))return null;
    let a=sqrMedian(left),b=sqrMedian(right),gradient=(b-a)/(n-flank);
    let noise=Math.max(1e-7,1.4826*sqrMedian(left.map(t=>Math.abs(t-a)).concat(right.map(t=>Math.abs(t-b)))));
@@ -2703,6 +3037,35 @@ function sqrTrailProfileWidth(source,x,y,dx,dy){
    let l=edge(-1),r=edge(1);
    return l===null||r===null?null:2*Math.max(center-l,r-center)*normal;
 }
+// Individual cuts through a weak satellite trail can be indistinguishable
+// from noise. Align the cuts on the confirmed trace, then measure the median
+// profile. Stars cross only a small fraction of the length. Never use this
+// fallback to accept a detection or to connect separate segments.
+function sqrStackedTrailWidth(source,band){
+   const dx=band.end.x-band.start.x,dy=band.end.y-band.start.y,alongX=Math.abs(dx)>=Math.abs(dy);
+   const length=Math.max(Math.abs(dx),Math.abs(dy));
+   if(length<256||band.via?.length)return null;
+   const normal=length/Math.hypot(dx,dy),radius=40,n=2*radius+1;
+   const limit=alongX?source.height:source.width,channels=source.numberOfNominalChannels;
+   const cuts=Array.from({length:n},()=>[]),data=new Float32Array(n),ch=channels>1?new Float32Array(n):null;
+   for(let i=0;i<=length;i+=Math.ceil(length/4096)){
+      const x=Math.round(band.start.x+dx*i/length),y=Math.round(band.start.y+dy*i/length);
+      const start=(alongX?y:x)-radius;
+      if(start<0||start+n>limit)continue;
+      const rect=alongX?new Rect(x,start,x+1,start+n):new Rect(start,y,start+n,y+1);
+      source.getSamples(data,rect,0);
+      for(let c=1;c<channels;++c){source.getSamples(ch,rect,c);for(let j=0;j<n;++j)data[j]+=ch[j];}
+      if(!(data[0]>0&&data[radius]>0&&data[n-1]>0))continue;
+      // Subtract a local level so sky gradients do not broaden the stack.
+      const sky=(data[0]+data[1]+data[n-2]+data[n-1])*.25;
+      for(let j=0;j<n;++j)cuts[j].push(data[j]-sky);
+   }
+   if(cuts[0].length<256)return null;
+   const profile=cuts.map(sqrMedian);
+   const width=sqrProfileWidth(profile,radius,normal,16);
+   return width===null?null:Math.ceil(width+1);
+}
+
 function sqrEstimateTrailWidth(source,band){
    let path=[band.start,...(band.via||[]),band.end],lengths=[],total=0;
    for(let i=1;i<path.length;++i){total+=Math.hypot(path[i].x-path[i-1].x,path[i].y-path[i-1].y);lengths.push(total);}
@@ -2714,7 +3077,7 @@ function sqrEstimateTrailWidth(source,band){
       let width=sqrTrailProfileWidth(source,p.x+t*dx,p.y+t*dy,dx,dy);
       if(width!==null)widths.push(width);
    }
-   if(widths.length<Math.max(6,Math.ceil(count/4)))return null;
+   if(widths.length<Math.max(6,Math.ceil(count/4)))return sqrStackedTrailWidth(source,band);
    widths.sort((a,b)=>a-b);
    // Cover typical wider sections and allow half a pixel per edge for rounding.
    return Math.min(200,Math.max(1,Math.ceil(widths[Math.floor(.8*(widths.length-1))]+1)));
@@ -3546,6 +3909,8 @@ function sqrMeasureRecovered(g,o,active,notify,rows=g.recoveredRows||[]){
             const result=sqrPrepareCrops({path:target.registered.path,width:g.width,height:g.height,channels:1,
                regions,observation:sqrRowObservation(target,o.observingSite),exposure:sqrExposure(target),backgroundMeans:{whole:null,previews:{}},jobs:batch});
             if(result.error)throw Error(result.error);
+            if(result.ridgeletError)console.warningln('Using ImageAnalysis alone for '+row.recovery.name+'. Ridgelet analysis failed. '+result.ridgeletError);
+            for(const job of batch)if(job.region===0&&job.measureMetrics!==false)job.ridgeletCount=result.ridgeletCount;
          };
          if(jobs.length)prepare(row,jobs);
          const field=jobs.find(j=>j.region===0);
@@ -3584,7 +3949,7 @@ function sqrMeasureRecovered(g,o,active,notify,rows=g.recoveredRows||[]){
 function sqrPickRecoveryMaster(path){
    const d=new OpenFileDialog;d.caption='Locate WBPP master — '+sqrFileName(path);
    d.filters=[['WBPP master','*.xisf','*.fit','*.fits']];d.multipleSelections=false;d.initialPath=path;
-   return d.execute()?d.fileName:null;
+   return d.execute()?d.filePath:null;
 }
 function sqrIntegrationMembership(images,rows){
    let retained=new Map,enabled=[],disabled=0;
@@ -4394,8 +4759,16 @@ function sqrMeasureBatch(jobs,o,useCache=false,extinctionSensitivity=null){
       for(let j of batch){let m=results.get(sqrKey(j.path));
          if(j.measureMetrics!==false)j.row.metrics[j.region]=m?sqrMeasurement(m,o.minStars,j.region===0):
             {valid:false,error:ok?'No measurement returned':'Measurement failed'};
-         if(j.region===0&&!j.row.isMaster&&j.measureMetrics!==false&&p.extendedMeasurements)
-            j.row.metrics[0].trails=sqrNativeTrails(m);
+         if(j.region===0&&!j.row.isMaster&&j.measureMetrics!==false&&p.extendedMeasurements){
+            // A positive process count can include the same trail. Never add
+            // the two results. Preserve an unknown count if neither finds one.
+            const field=j.row.metrics[0],native=sqrNativeTrails(m);
+            field.trails=native;
+            if(!native&&j.ridgeletCount>0){
+               field.trails=j.ridgeletCount;
+               field.ridgeletTrails=true;
+            }
+         }
          if(j.region===0){
             j.extinction=sqrNativeExtinction(m);
             if(j.measureMetrics===false)j.signal=m?.[ImageAnalysis.measurements_measurementPSFSignalWeight];
@@ -4463,6 +4836,11 @@ function sqrPrepareCrops(item){
       return {backgroundMeans:row.backgroundMeans,error:String(e)};
    }
    try{
+   let ridgeletCount=0,ridgeletError='';
+   if(!item.isMaster&&item.jobs.some(j=>j.region===0&&j.measureMetrics!==false)){
+      try{ridgeletCount=sqrFieldRidgeletCount(im,item.regions[0]);}
+      catch(e){sqrPreparationAbort();ridgeletError=String(e);}
+   }
    for(let job of item.jobs){sqrPreparationAbort();let crop=new Image,writer=null;
       try{crop.assign(im,new Rect(...item.regions[job.region]),0,im.numberOfNominalChannels-1);
          // Carry exposure and observation geometry/time only. Inherited signal,
@@ -4478,7 +4856,7 @@ function sqrPrepareCrops(item){
          }
          if(!writer.writeImage(crop))throw new Error('Cannot write temporary measurement image.');
       }finally{if(writer)writer.close();crop.free();}
-   }sqrPreparationAbort();return {backgroundMeans:row.backgroundMeans};}
+   }sqrPreparationAbort();return {backgroundMeans:row.backgroundMeans,ridgeletCount,ridgeletError};}
    finally{im.free();}
 }
 /** Stage missing field/regional crops and means with bounded parallelism. Native
@@ -4524,11 +4902,15 @@ function sqrMeasureGroups(groups,o,active,notify){
             if(File.exists(path)||File.directoryExists(path))throw Error('Temporary measurement image is occupied.');
             files.add(path);
             return {path,region,measureMetrics:!r.metrics[region],referenceOnly:region===0&&referenceOnly,pixels:(rect[2]-rect[0])*(rect[3]-rect[1])*g.channels};})}));
-      let results=sqrMapPreparation(items,sqrPrepareCrops,[sqrReadImage,sqrPreparationAbort,sqrMeasureBackground],notify,'Preparing images');
+      const helpers=[sqrReadImage,sqrPreparationAbort,sqrMeasureBackground];
+      if(withField)helpers.push(sqrFieldRidgeletCount,sqrTrailSearchScale,sqrTrailField,sqrHasRidgelets,sqrMedian,sqrSummary,sqrRidgeletCandidates,sqrFaintTrailRuns);
+      let results=sqrMapPreparation(items,sqrPrepareCrops,helpers,notify,'Preparing images');
+      const failures=results.filter(item=>item.ridgeletError);
+      if(failures.length)console.warningln('Using ImageAnalysis alone for '+failures.length+' subframe(s). Ridgelet analysis failed. '+failures[0].ridgeletError);
       for(let index=0;index<items.length;++index){let {r,g}=eligible[index],result=results[index];r.backgroundMeans=result.backgroundMeans;
          for(let job of items[index].jobs){if(result.error){if(job.measureMetrics)r.metrics[job.region]={valid:false,error:result.error};
                if(job.region===0&&!job.referenceOnly)r.nativeExtinction={error:result.error};++completed;}
-            else passes[job.region===0?0:1].push({...job,row:r,group:g});}}
+            else passes[job.region===0?0:1].push({...job,row:r,group:g,ridgeletCount:result.ridgeletCount});}}
       for(let jobs of passes)measurePass(jobs);
       if(withField)for(let g of groups)sqrFinalizeTransparency(g);
    }finally{clean(files);if(File.directoryExists(scratch))TGFileProtection.removeDirectory(scratch,"Temporary image directory");}
@@ -4937,7 +5319,7 @@ function sqrTrailNotice(retained){
  * from the current table sort or visible row number. No image reads are needed. */
 function sqrReviewToolTip(row,group,options){
    if(row.isMaster)return SQR_MASTER_SCORE_INFO;
-   let trail=row.trailReview?'ImageAnalysis detected '+row.metrics[0].trails+' trail(s) in the common usable field. Fewer than '+SQR_TRAIL_REVIEW_LIMIT+' subframes are retained in this group. Inspect the frame in Blink. Save a trail mask with the brush to clear the trail flag, or mark the frame for rejection.':'';
+   let trail=row.trailReview?(row.metrics[0].ridgeletTrails?'Ridgelet analysis':'ImageAnalysis')+' detected '+row.metrics[0].trails+' trail(s) in the common usable field. Fewer than '+SQR_TRAIL_REVIEW_LIMIT+' subframes are retained in this group. Inspect the frame in Blink. Save a trail mask with the brush to clear the trail flag, or mark the frame for rejection.':'';
    if(trail&&(group.reviewComplete||!row.candidate))return trail;
    if(group.reviewComplete)return 'Review completed by accepting the rejection recommendation for this group. Measurements and score details remain available.';
    if(!row.candidate)return '';
@@ -7222,7 +7604,7 @@ class SQRWBPPImportDialog extends Dialog {
       let label=new Label(this);label.text='WBPP instance:';
       this.instances=new ComboBox(this);this.instances.setScaledMinWidth(360);this.instances.onItemSelected=()=>this.select();
       this.file=sqrButton(this,'Open .xpsm…',()=>{let d=new OpenFileDialog;d.caption='Select saved WBPP process icons';d.filters=[['PixInsight process icons','*.xpsm']];d.multipleSelections=false;
-         if(d.execute())try{this.addFile(d.fileName);}catch(e){this.fail(e);}});
+         if(d.execute())try{this.addFile(d.filePath);}catch(e){this.fail(e);}});
       this.file.toolTip='Add WBPP instances from a saved .xpsm file to the selector. Loaded icons and entries from other files stay available. Opening the same file again refreshes its entries.';
       this.description=new Label(this);this.description.wordWrapping=true;this.description.useRichText=false;this.description.setScaledFixedSize(560,150);
       this.importButton=sqrButton(this,'Import',()=>{if(this.data)this.ok();});this.importButton.defaultButton=true;
@@ -7257,114 +7639,190 @@ class SQRWBPPImportDialog extends Dialog {
       }catch(e){this.fail(e);}
    }
 }
+// Width changes do not make a previously applied path a new detection.
+function sqrSameTrailPath(a,b){
+   const same=(p,q)=>p.x===q.x&&p.y===q.y;
+   return same(a.start,b.start)&&same(a.end,b.end)&&(a.via?.length||0)===(b.via?.length||0)&&
+      (!a.via||a.via.every((p,i)=>same(p,b.via[i])));
+}
 class SQRTrailRepairDialog extends Dialog {
    constructor(source,row,preferredWidth=9){
       super();this.windowTitle='Remove trails — '+sqrFileName(row.registered.path);this.bands=null;this.preferredWidth=preferredWidth;
-      let stf=source.computeAutoStretch(),saved=row.trailBands||[],bands=saved.slice(),history=[],selected=bands.length-1,syncing=false,manualWidth=preferredWidth;
-      let view=this.view=new ImageView(this);view.setScaledMinSize(550,320);
-      let status=new Label(this);status.wordWrapping=true;
-      let width=sqrNumber(this,'Mask width (px):',bands.length?bands[bands.length-1].width:preferredWidth,1,200,0);width.setReal(false);
-      width.toolTip='Width in registered pixels. Select a trail to adjust its mask. While drawing, this sets the manual width for the next band.';
-      let autoWidth=new CheckBox(this);autoWidth.text='Auto width';autoWidth.checked=true;
-      autoWidth.toolTip='Estimate a width for each new band from the registered image. Clear to apply the entered width.';
-      const sizeBand=b=>{let estimate=autoWidth.checked?sqrEstimateTrailWidth(source,b):null;
-         if(estimate!==null)b.width=estimate;return estimate!==null;};
-      function render(after){let display=new Image;
-         try{display.assign(source);display.applyDisplayFunction(stf);display.truncate();if(after)sqrApplyTrailBands(display,bands);return display.render();}
-         finally{display.free();}}
-      let original=render(false),after=null;view.setImage(original);
-      let show=new CheckBox(this);show.text='Show masked pixels';show.checked=!!bands.length;
-      const search={};
-      const guides=new CheckBox(this);guides.text='Ridgelet preview';guides.visible=sqrHasRidgelets();guides.enabled=false;
-      guides.toolTip='After detection, show cyan lines where the image confirms a Ridgelet candidate. These guides do not change the mask.';
+      const stf=source.computeAutoStretch(),saved=row.trailBands||[],history=[],search={};
+      let bands=saved.slice(),selected=bands.length-1,detections=null,pending=[],syncing=false;
+      const view=this.view=new ImageView(this);view.setScaledMinSize(550,320);
+      const status=new Label(this);status.wordWrapping=true;
+      const label=text=>{let l=new Label(this);l.text=text;return l;};
+      const check=(text,on)=>{let c=new CheckBox(this);c.text=text;c.checked=on;return c;};
+      const width=sqrNumber(this,'New width (px):',preferredWidth,1,200,0);width.setReal(false);
+      const autoWidth=check('Auto width',true);width.enabled=false;
+      width.toolTip='Fixed width for new masks and the fallback if a width cannot be measured.';
+      autoWidth.toolTip='Measure each trail separately. Clear to use the same width for new masks.';
+      autoWidth.onCheck=on=>{width.enabled=!on;sync();};
+      const extent=new ComboBox(this);for(let t of ['Automatic extent','Edge to edge','Visible segment'])extent.addItem(t);
+      extent.toolTip='Automatic extends thin trails to the edges and keeps aircraft flashes separate. Edge to edge extends every detection. Visible segment masks only the detected stretch. Applies to new masks.';
+      const found=new ComboBox(this);found.setScaledMinWidth(190);
+      found.toolTip='The selected trail is yellow. Other detections are cyan. Dashed lines show proposed extensions.';
+      const guides=check('Show detections',false),ridges=check('Ridgelet preview',false);
+      ridges.visible=sqrHasRidgelets();ridges.toolTip='Show the supporting Ridgelet lines in violet.';
+      const show=check('Show masked pixels',!!bands.length);
+      const list=new ComboBox(this);list.setScaledMinWidth(110);
+      list.toolTip='Choose an applied mask to adjust its width or restore the pixels.';
+      const edit=sqrNumber(this,'Width (px):',preferredWidth,1,200,0);edit.setReal(false);
+      edit.toolTip='Change the selected applied mask only.';
       const viewport=view.scrollbox.viewport;
-      guides.onCheck=()=>viewport.update();
+      guides.toolTip='Show detected segments as solid lines and proposed extensions as dashed lines.';
+      ridges.onCheck=()=>viewport.update();
+      function render(masked){
+         const display=new Image;
+         try{display.assign(source);display.applyDisplayFunction(stf);display.truncate();if(masked)sqrApplyTrailBands(display,bands);return display.render();}
+         finally{display.free();}
+      }
+      const original=render(false);let after=null;view.setImage(original);
       const redraw=()=>{if(show.checked&&!after)after=render(true);view.regenerate(show.checked?after:original);};
-      let list=new ComboBox(this);list.setScaledFixedWidth(155);
-      list.toolTip='Choose a trail to edit its width, or remove the selected trail from the preview.';
-      let extent=new ComboBox(this);for(let t of ['Automatic extent','Edge to edge','Visible segment'])extent.addItem(t);
-      extent.toolTip='Automatic extent follows thin trails to the image edges and keeps bright, thick trails within their detected span. Applies when you click Remove trails.';
-      const remember=()=>history.push({bands:bands.slice(),selected,width:width.value,manualWidth});
       const point=(p,clip)=>{
          if(!clip&&(p.x<0||p.x>=source.width||p.y<0||p.y>=source.height))return null;
          return {x:Math.max(0,Math.min(source.width-1,Math.floor(p.x))),y:Math.max(0,Math.min(source.height-1,Math.floor(p.y)))};
       };
       const canSave=()=>JSON.stringify(bands)!==JSON.stringify(saved)||(bands.length>0&&(!row.trailCopy||!File.exists(row.trailCopy)));
+      // Keep the measured endpoints fixed while previewing extent changes.
+      // Only a removal action can add the proposed band to the mask history.
+      const proposed=d=>sqrTrailMaskBand(source,d,['auto','full','segment'][extent.currentItem]||'auto',
+         autoWidth.checked&&d.estimatedWidth?d.estimatedWidth:width.value);
       const instructions=()=>{
          if(draw.picking)return 'Click the other endpoint or press Escape to cancel.';
          if(draw.active)return view.customMode_Button?'Drag along the streak or click its two endpoints. Hold Space to pan.':'Drag along the streak to preview the repair.';
-         return bands.length?bands.length+' trail band(s). Inspect the black pixels, then save or undo.':'Click Remove trails or select the brush above the image to draw manually.';
+         if(detections===null)return 'Analyze trails to preview detections, or select the brush to draw manually.';
+         if(!detections.length)return 'No clear trail found. Use the brush to draw a mask manually.';
+         const counts=detections.length+' detected · '+pending.length+' remaining · '+bands.length+(bands.length===1?' mask.':' masks.');
+         if(guides.checked&&pending.some(d=>!sqrSameTrailPath(d.band,proposed(d))))
+            return counts+' Solid lines show detections. Dashed lines show extensions.';
+         return counts+(pending.length?' Choose a detection or remove all remaining trails.':' Inspect the black pixels before saving.');
       };
-      const sync=()=>{
-         syncing=true;list.clear();bands.forEach((_,i)=>list.addItem('Trail '+(i+1)));
-         if(bands.length){list.addItem('Remove Trail '+(selected+1));list.currentItem=selected;}
-         list.enabled=show.enabled=!!bands.length;undo.enabled=!!history.length;
-         save.enabled=!draw.start&&canSave();
+      // Detections are immutable. Derive the remaining list from the actual
+      // masks so that Undo, unmasking and reopening a repair agree.
+      const current=()=>pending[found.currentItem];
+      const remember=()=>history.push({bands:bands.slice(),selected,pick:current()});
+      const sync=(pick=current())=>{
+         syncing=true;
+         const index=found.currentItem;
+         pending=(detections||[]).filter(d=>!bands.some(b=>sqrSameTrailPath(b,d.band)||sqrSameTrailPath(b,d.full)));
+         found.clear();
+         for(const d of pending){
+            const b=d.band,w=autoWidth.checked&&d.estimatedWidth?d.estimatedWidth:width.value;
+            found.addItem('Trail '+d.id+' · '+w+' px · ('+b.start.x+', '+b.start.y+')');
+         }
+         if(pending.length)found.currentItem=pending.includes(pick)?pending.indexOf(pick):Math.max(0,Math.min(index,pending.length-1));
+         found.enabled=guides.enabled=one.enabled=all.enabled=extent.enabled=!!pending.length;
+         ridges.enabled=!!search.guides?.length;
+         list.clear();bands.forEach((b,i)=>list.addItem('Mask '+(i+1)));
+         if(bands.length){list.currentItem=selected;edit.setValue(bands[selected].width);}
+         list.enabled=edit.enabled=unmask.enabled=show.enabled=!!bands.length;
+         undo.enabled=!!history.length;save.enabled=!draw.start&&canSave();
          save.text=!bands.length&&saved.length?'Remove saved repair':'Save repaired image';
-         status.text=instructions();
-         syncing=false;
+         status.text=instructions();syncing=false;viewport.update();
       };
-      const changed=()=>{if(after)after.clear();after=null;show.checked=!!bands.length;redraw();sync();};
+      const changed=pick=>{if(after)after.clear();after=null;show.checked=!!bands.length;redraw();sync(pick);};
       const draw=sqrDrawingTool(view,':/icons/brush.png','Draw manually',point,()=>{
          if(draw.start&&!draw.picking){save.enabled=false;return;}
          save.enabled=!draw.start&&canSave();status.text=instructions();
       },(start,end)=>{
          remember();
-         let band={start,end,width:autoWidth.checked?manualWidth:width.value},estimated=sizeBand(band);
-         bands.push(band);selected=bands.length-1;selectWidth();changed();
-         if(autoWidth.checked&&!estimated)status.text='Width could not be measured here. Using '+band.width+' px.';
+         let band={start,end,width:width.value},estimate=autoWidth.checked?sqrEstimateTrailWidth(source,band):null;
+         if(estimate!==null)band.width=estimate;
+         bands.push(band);selected=bands.length-1;changed();
+         if(autoWidth.checked&&estimate===null)status.text='Width could not be measured here. Using '+band.width+' px.';
       });
       view.onCustomPaint=g=>{
-         if(guides.checked&&search.guides){
-            g.pen=new Pen(0xff29f4ff,0);
-            for(const line of search.guides){
-               let from=line.start;
-               for(const to of [...(line.via||[]),line.end]){
-                  g.drawLine(from.x,from.y,to.x,to.y);from=to;
-               }
+         const trace=(b,color)=>{
+            g.pen=new Pen(color,0);
+            let from=b.start;
+            for(const to of [...(b.via||[]),b.end]){g.drawLine(from.x,from.y,to.x,to.y);from=to;}
+         };
+         if(ridges.checked)for(const b of search.guides||[])trace(b,0xffcb87ff);
+         if(guides.checked&&!draw.active){
+            const chosen=current();
+            // Paint extensions first so they never hide a measured segment.
+            for(const d of pending){
+               const b=proposed(d);
+               const extend=(p,q)=>{
+                  if(p.x===q.x&&p.y===q.y)return;
+                  g.pen=new Pen(d===chosen?0xffffd451:0xff29f4ff,0,PenStyle.Dash);
+                  g.drawLine(p.x,p.y,q.x,q.y);
+               };
+               extend(d.band.start,b.start);
+               extend(d.band.end,b.end);
+            }
+            for(const d of pending)if(d!==chosen)trace(d.band,0xff29f4ff);
+            if(chosen){
+               trace(chosen.band,0xffffd451);
+               sqrDrawAnchor(view,g,chosen.band.start);sqrDrawAnchor(view,g,chosen.band.end);
             }
          }
          const {start,end}=draw;
          if(!start)return;
          if(draw.picking){sqrDrawAnchor(view,g,start);return;}
-         g.pen=new Pen(0x907edee2,autoWidth.checked?manualWidth:width.value);g.drawLine(start.x,start.y,end.x,end.y);
+         g.pen=new Pen(0x907edee2,width.value);g.drawLine(start.x,start.y,end.x,end.y);
          g.pen=new Pen(0xffffdc64,0);g.drawLine(start.x,start.y,end.x,end.y);
       };
-      const selectWidth=()=>{if(selected>=0){syncing=true;width.setValue(bands[selected].width);syncing=false;}};
-      list.onItemSelected=i=>{if(syncing||i<0||!bands.length)return;
-         draw.cancel();
-         if(i===bands.length){remember();bands.splice(selected,1);
-            selected=Math.min(selected,bands.length-1);selectWidth();changed();return;}
-         selected=i;draw.select(false);selectWidth();sync();};
-      width.onValueUpdated=v=>{if(syncing)return;
-         if(!draw.active&&!draw.start&&selected>=0&&bands[selected].width!==v){remember();bands[selected]={...bands[selected],width:v};changed();}
-         manualWidth=v;};
-      let undo=sqrButton(this,'Undo',()=>{if(!history.length)return;draw.cancel();
-         let state=history.pop();bands=state.bands;selected=state.selected;manualWidth=state.manualWidth;
-         syncing=true;width.setValue(selected>=0?bands[selected].width:state.width);syncing=false;changed();});
-      undo.toolTip='Undo the last automatic removal, manual stroke, width change, or deletion.';
-      let detect=sqrButton(this,'Remove trails',()=>{
-         draw.cancel();let fallback=autoWidth.checked?manualWidth:width.value;
-         let found=sqrDetectTrailBands(source,fallback,['auto','full','segment'][extent.currentItem]||'auto',search);
-         guides.enabled=search.guides.length>0;
-         if(!guides.enabled)guides.checked=false;
-         viewport.update();
-         if(found.length){let measured=0;for(let band of found)if(sizeBand(band))++measured;
-            remember();bands=found;selected=0;draw.select(false);selectWidth();changed();
-            if(autoWidth.checked&&measured<found.length)status.text+=' Used '+fallback+' px for '+(found.length-measured)+' unmeasured band(s).';}
-         else{draw.select(true);sync();status.text='No clear trail found. '+instructions();}
+      const analyze=sqrButton(this,'Analyze trails',()=>{
+         draw.select(false);
+         if(!detections){
+            detections=sqrAnalyzeTrails(source,search);
+            detections.forEach((d,i)=>{d.id=i+1;d.full=sqrTrailMaskBand(source,d,'full',d.band.width);});
+         }
+         guides.checked=true;sync();
          if(search.ridgeError)status.text+=' Ridgelet search unavailable. Used standard detection only.';
+         if(!detections.length)draw.select(true);
       });
-      detect.toolTip='Detect trails and preview their masks. Save to keep your changes.';
+      analyze.toolTip='Find visible trails on the original image without changing any masks.';
+      const refreshGuides=()=>{status.text=instructions();viewport.update();};
+      guides.onCheck=extent.onItemSelected=refreshGuides;
+      found.onItemSelected=i=>{if(syncing||i<0)return;draw.select(false);guides.checked=true;refreshGuides();};
+      width.onValueUpdated=()=>{if(!syncing)sync();};
+      const apply=items=>{
+         if(!items.length||!items[0])return;
+         draw.select(false);remember();
+         let fallback=0;
+         for(const d of items){
+            if(autoWidth.checked&&!d.estimatedWidth)++fallback;
+            bands.push(proposed(d));
+         }
+         selected=bands.length-1;changed();
+         if(fallback)status.text+=' Used '+width.value+' px for '+fallback+' unmeasured mask(s).';
+      };
+      const one=sqrButton(this,'Remove selected',()=>apply([current()]));
+      const all=sqrButton(this,'Remove all',()=>apply(pending));
+      one.toolTip='Mask only the selected detection. The next remaining trail is selected automatically.';
+      all.toolTip='Mask all remaining detections in a single undoable step. Existing masks are preserved.';
+      list.onItemSelected=i=>{if(syncing||i<0)return;draw.select(false);selected=i;sync();};
+      edit.onValueUpdated=v=>{if(syncing||selected<0||bands[selected].width===v)return;
+         remember();bands[selected]={...bands[selected],width:v};changed();};
+      const unmask=sqrButton(this,'Unmask',()=>{
+         if(selected<0)return;
+         draw.cancel();remember();bands.splice(selected,1);selected=Math.min(selected,bands.length-1);changed();
+      });
+      const undo=sqrButton(this,'Undo',()=>{
+         if(!history.length)return;draw.cancel();
+         const state=history.pop();bands=state.bands;selected=state.selected;changed(state.pick);
+      });
+      undo.toolTip='Undo the last removal, manual stroke, width change or unmasking.';
       show.onCheck=redraw;
-      let save=sqrButton(this,'Save repaired image',()=>{this.bands=bands;this.preferredWidth=manualWidth;this.ok();});
-      let cancel=sqrButton(this,'Cancel',()=>this.cancel());cancel.escapeButton=true;
-      let trace=new HorizontalSizer;trace.spacing=8;for(let c of [width,autoWidth,extent,detect])trace.add(c);trace.addStretch();
-      let buttons=new HorizontalSizer;buttons.spacing=6;for(let c of [list,undo,show,guides])buttons.add(c);buttons.addStretch();for(let c of [save,cancel])buttons.add(c);
-      this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;this.sizer.add(status);this.sizer.add(view,100);this.sizer.add(trace);this.sizer.add(buttons);
-      this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(950),this.availableScreenRect.width*.85),Math.min(this.logicalPixelsToPhysical(680),this.availableScreenRect.height*.85));
+      const save=sqrButton(this,'Save repaired image',()=>{this.bands=bands;this.preferredWidth=width.value;this.ok();});
+      const cancel=sqrButton(this,'Cancel',()=>this.cancel());cancel.escapeButton=true;
+      const actions=new HorizontalSizer;actions.spacing=8;
+      actions.add(analyze);actions.add(found,100);for(const c of [guides,one,all])actions.add(c);
+      const settings=new HorizontalSizer;settings.spacing=8;
+      for(const c of [label('Extent:'),extent,autoWidth,width])settings.add(c);
+      settings.addStretch();settings.add(ridges);settings.add(show);
+      const buttons=new HorizontalSizer;buttons.spacing=6;
+      for(const c of [label('Applied:'),list,edit,unmask,undo])buttons.add(c);
+      buttons.addStretch();buttons.add(save);buttons.add(cancel);
+      this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=8;
+      this.sizer.add(status);this.sizer.add(view,100);this.sizer.add(actions);this.sizer.add(settings);this.sizer.add(buttons);
+      this.userResizable=true;this.resize(Math.min(this.logicalPixelsToPhysical(980),this.availableScreenRect.width*.85),Math.min(this.logicalPixelsToPhysical(720),this.availableScreenRect.height*.85));
       this.onReturn=()=>{view.reset();original.clear();if(after)after.clear();};
-      this.onShow=()=>view.zoomToFit();show.checked=!!bands.length;if(show.checked)redraw();sync();
+      this.onShow=()=>view.zoomToFit();if(show.checked)redraw();sync();
    }
 }
 // Measure the first (linear integration) image, never the preview bitmap or
@@ -9001,7 +9459,7 @@ class SQRDialog extends Dialog {
       return {zoom:scale>=1?Math.round(scale):-Math.round(1/scale),x:this.viewer.scrollbox.horizontalScrollPosition,y:this.viewer.scrollbox.verticalScrollPosition,fitOnShow:this.fitPreviewOnShow};}
    // Release the old group's pixels and reference even if the next group has
    // no preview. The next successful load restores the saved zoom and pan.
-   clearPreviewKeepingView(){let view=this.previewTransform();this.clearFrames();this.savedPreviewView=view;}
+   clearPreviewKeepingView(){let view=this.previewTransform();this.clearFrames();this.savedPreviewView=view;this.frameLabel.text='No frame loaded';}
    setPreviewImage(bitmap,keepView){
       if(keepView&&this.viewer.isValid)this.viewer.regenerate(bitmap);
       else{this.viewer.setImage(bitmap);let saved=keepView?this.savedPreviewView:null;
@@ -9026,7 +9484,7 @@ class SQRDialog extends Dialog {
          }
          return;
       }
-      if((this.options().reference==='trail'&&this.current?.trailBands?.length)||(this.group()?.regions&&(this.isRotating()?this.rotationRows().length:this.current?.metrics[0])))this.inspect(false);
+      if((this.current&&SQR_BLINK_MODES[this.reference.currentItem]==='trail')||(this.group()?.regions&&(this.isRotating()?this.rotationRows().length:this.current?.metrics[0])))this.inspect(false);
    }
    // Compare the data behind an existing preview before/after measurement.
    // A new ROI, changed file signature, selected row or best reference makes
@@ -9296,7 +9754,7 @@ class SQRDialog extends Dialog {
          node.setToolTip(24,sqrSkyQualityDescription(r)+'\n'+scoreInfo(SQR_KPIS.find(k=>k.key==='skyQuality')));
          node.setToolTip(25,sqrCloudExtinctionDescription(r)+'\nExcluded from Score (comparison only).');
          node.setToolTip(26,r.isMaster?'Subframes only.':!Number.isInteger(m.trails)?'Trail count unavailable.':
-            m.trails+' linear trail(s) detected in the common usable field.'+(r.trailBands?.length?' Saved trail mask.':r.trailReview?' Inspect in Blink before deciding.':''));
+            m.trails+' linear trail(s) detected in the common usable field.'+(m.ridgeletTrails?' Confirmed by Ridgelet analysis.':'')+(r.trailBands?.length?' Saved trail mask.':r.trailReview?' Inspect in Blink before deciding.':''));
          node.setToolTip(8,r.mainIssueDetail||'Measure the image to calculate its weighted quality Score.');
          node.setToolTip(15,r.belowMeanDetail||'Measure the image to calculate the percentage of assessed indicators with worse-than-mean quality. Score is excluded.');
          node.setToolTip(12,r.mainIssueDetail||'Measure the image to identify the largest weighted contribution to Score.');
@@ -9507,13 +9965,20 @@ class SQRDialog extends Dialog {
    // synchronous reads, just as in rotation: do not disable controls or pump
    // events midway through a preview replacement. Retain zoom/pan on navigation.
    inspect(openBlink=true,preserveView=true,preservePlayback=false){
+      if(this.running)return false;
+      // Resolve the mode before loading either a single pair or rotating regions.
+      // Only a saved mask allows a light to be compared with its own original.
+      if(this.current&&!this.current.trailBands?.length&&SQR_BLINK_MODES[this.reference.currentItem]==='trail'){
+         this.reference.currentItem=SQR_BLINK_MODES.indexOf('best');
+         this.syncOptions();
+      }
       if(this.isRegionRotating())return this.inspectRegions(openBlink,preserveView,preservePlayback);
       if(this.isRotating())return this.inspectRotation(openBlink,preserveView,preservePlayback);
-      let r=this.current,g=this.group();if(!r||!g||this.running)return false;
+      let r=this.current,g=this.group();if(!r||!g)return false;
       let keepView=preserveView&&(this.viewer.isValid||!!this.savedPreviewView);
       this.running=true;try{
          this.clearFrames(!keepView,false,preservePlayback);let reference=sqrReference(g,this.options().reference,this.current);
-         if(!reference.path){this.clearPreviewKeepingView();if(openBlink&&this.tabs.currentPageIndex!==1)this.tabs.currentPageIndex=1;this.status.text=this.options().reference==='trail'?'Select a light with a saved trail mask to compare it with its original.':this.reference.currentItem===1||this.reference.currentItem===4?'No scored, kept subframe is available. Measure the group or choose Filter master.':'No unique master matches this filter in WBPP/master. Check master filenames or choose Best scoring subframe.';return false;}
+         if(!reference.path){this.clearPreviewKeepingView();if(openBlink&&this.tabs.currentPageIndex!==1)this.tabs.currentPageIndex=1;this.status.text=this.reference.currentItem===1||this.reference.currentItem===4?'No scored, kept subframe is available. Measure the group or choose Filter master.':'No unique master matches this filter in WBPP/master. Check master filenames or choose Best scoring subframe.';return false;}
          if(!g.regions&&this.options().reference!=='trail'){this.clearPreviewKeepingView();this.status.text='Measure this group before using the registered comparison regions.';return false;}
          let rect=this.isCornerMosaic()?sqrRegions(g.regions[0],this.mosaicSize.value).slice(2):g.regions?.[this.region.currentItem]||[0,0,g.width,g.height];
          let display=this.options(),path=r.registered.path;
