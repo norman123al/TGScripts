@@ -3,10 +3,10 @@
 #ifndef ABL_LIBRARY
 #feature-id AstroBucketList : TG Scripts > Astro Bucket List
 #feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, inspect solved images with interactive overlays, plan observing windows with local ephemerides, saved sites and custom horizons, export illustrated Markdown reports, PixInsight document icons and observing libraries, and retain imaging status.
-CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
+CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 #endif
 
-/* Astro Bucket List 1.5.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.5.5 — PixInsight 1.9.6 build 1727+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.5.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.5.5. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.5.0 — portable data model and astronomy functions.
+/* Astro Bucket List 1.5.5 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.5.0', EXT = '_astroBucketList';
+   const VERSION = '1.5.5', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1751,12 +1751,12 @@ var ABL = (function () {
       if(/^(?:SNRG|PNG)\d+(?:\.\d*)?(?:[+-]\d*\.?)?$/.test(key)){
          const longitudeOnly=/^(?:SNRG|PNG)\d+$/.test(key);
          const normalize=longitudeOnly?compactId:norm;
-         const prefix=normalize(q);
-         // Signed latitude has two integer places. Keep +02.3 visible
-         // at +0 even though the usual identifier key strips that zero.
-         const zero=/[+-]0$/.test(prefix);
+         // Normalize longitude independently. A typed leading zero
+         // anchors the two-digit latitude, so +01 cannot match +17.
+         const written=compactId(q),lat=written.search(/[+-]0/);
+         const prefix=lat<0?normalize(q):norm(written.slice(0,lat))+written.slice(lat);
          const match=id=>{
-            if(zero)id=id.replace(/([+-])(?=\d\.)/,sign=>sign+'0');
+            if(lat>=0)id=id.replace(/([+-])(?=\d(?:\.|$))/,sign=>sign+'0');
             return id.startsWith(prefix);
          };
          return r=>match(normalize(r.designation))||r.object&&identifiers(r.object,normalize).some(match);
@@ -2159,7 +2159,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.5.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.5.5 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2167,7 +2167,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.5.0"
+#define VERSION "1.5.5"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3194,7 +3194,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.5.0';
+const ABL_VERSION='1.5.5';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -6721,7 +6721,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    let displayedId='',pendingTableId='',hiddenSelections=new Set;
    // TreeBox can change its selection before onMousePress. Remember the
    // settled highlight from the previous click, key or table rebuild.
-   let soleHighlight='',toggleId='',selectionCleared=false;
+   let soleHighlight='',toggleId='',plainClick=false,selectionCleared=false;
    const rememberHighlight=()=>{
       const rows=this.tree.selectedNodes;
       soleHighlight=rows.length===1?rows[0].result.record.id:'';
@@ -6788,7 +6788,12 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       this.selectedId=node?.result?.record.id||'';
       showTarget(node);
    };
-   const applySelection=node=>{
+   const applySelection=(node,replace)=>{
+      // TreeBox can only deselect rows already rebuilt. A plain click or
+      // keyboard replacement also supersedes pending highlights. Preserve
+      // additive selections and the rows hidden by Show current target only.
+      const job=this.job;
+      if(replace&&job&&!job.removingRows&&!job.focusId)job.selection.clear();
       rememberHighlight();
       const target=node?.selected?node:this.tree.selectedNodes[0];
       // The native currentNode remains a keyboard anchor after deselection.
@@ -6804,17 +6809,21 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    };
    this.tree.onCurrentNodeUpdated=node=>{if(!this.building&&node)chooseTarget(node);};
    this.tree.onMousePress=(x,y,button,buttons,modifiers)=>{
-      toggleId=button===MouseButton.Left&&!modifiers?soleHighlight:'';
+      plainClick=button===MouseButton.Left&&!modifiers;
+      toggleId=plainClick?soleHighlight:'';
       return false;
    };
    this.tree.onNodeClicked=node=>{
       if(this.building||!node?.result)return;
       if(toggleId===node.result.record.id)node.selected=false;
       toggleId='';
-      applySelection(node);
+      applySelection(node,plainClick);
+      plainClick=false;
    };
-   this.tree.onKeyRelease=()=>{
-      if(!this.building)applySelection(this.tree.currentNode);
+   this.tree.onKeyRelease=(key,modifiers)=>{
+      const replace=!(modifiers&~KeyModifier.SpaceBar)&&[KeyCode.Up,KeyCode.Down,KeyCode.Home,
+         KeyCode.End,KeyCode.PageUp,KeyCode.PageDown,KeyCode.Space].includes(key);
+      if(!this.building)applySelection(this.tree.currentNode,replace);
       return false;
    };
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
@@ -8833,14 +8842,17 @@ class ABLPlateSolvePanel extends Control { constructor(parent,manager){
 // Average small blocks in strips so a large master never needs a second
 // full-resolution RGB buffer. Keep fractional edge blocks in the preview.
 function ablReviewReduction(image,maxSide=2400){return Math.max(1,Math.ceil(Math.max(image.width,image.height)/maxSide));}
-function ablReviewImage(image,maxSide){
-   const w=image.width,h=image.height,n=image.numberOfNominalChannels;
+function ablReviewImage(image,maxSide,reader=null){
+   const w=image.width,h=image.height;
+   const n=reader?(image.colorSpace===ColorSpace.Gray?1:3):image.numberOfNominalChannels;
    const k=ablReviewReduction(image,maxSide),width=Math.ceil(w/k),height=Math.ceil(h/k);
    const preview=new Image(width,height,n,image.colorSpace);
    try{
       const stripHeight=k*Math.max(1,Math.floor(1048576/(k*w)));
       for(let c=0;c<n;++c)for(let y0=0;y0<h;y0+=stripHeight){
-         const end=Math.min(h,y0+stripHeight),src=image.toFloat32Array(new Rect(0,y0,w,end),c);
+         const end=Math.min(h,y0+stripHeight);
+         const src=reader?reader.read(y0,end-y0,c)?.toFloat32Array():image.toFloat32Array(new Rect(0,y0,w,end),c);
+         if(!src)throw Error('Could not read the linked image for its thumbnail.');
          const rect=new Rect(0,y0/k,width,Math.ceil(end/k));
          if(k===1){preview.setSamples(src,rect,c);continue;}
          const out=new Float32Array(width*rect.height);
@@ -8865,10 +8877,13 @@ function ablReviewImage(image,maxSide){
 // Apply at most one screen transfer to a disposable copy. ImageSolver always
 // receives the original main view, including when its pixels are linear.
 function ablReviewBitmap(view,mode,{maxSide,localContrast=false}={}){
-   const image=ablReviewImage(view.image,maxSide);
+   const k=localContrast?ablReviewReduction(view.image,maxSide):0;
+   return ablRenderPreview(ablReviewImage(view.image,maxSide),view.stf,mode,k);
+}
+// Takes ownership of the reduced image, never of the source pixels.
+function ablRenderPreview(image,stf,mode,contrastReduction=0){
    try{
       let caption='Original pixels';
-      const stf=view.stf;
       if(mode===0&&stf.slice(0,image.numberOfNominalChannels).some(f=>f[0]!==.5||f[1]!==0||f[2]!==1)){
          image.applyDisplayFunction(stf);caption='View STF';
       }else if(mode===0||mode===1){
@@ -8887,13 +8902,12 @@ function ablReviewBitmap(view,mode,{maxSide,localContrast=false}={}){
             caption='Auto stretch';
          }
       }
-      if(localContrast&&(mode===0||mode===1)){
+      if(contrastReduction&&(mode===0||mode===1)){
          // The reduced copy is already in display space, even for a linear
          // master. Do not apply a second stretch. Scale the detail sizes
          // with the preview reduction, protect bright stars and limit
          // amplification of noise.
-         const k=ablReviewReduction(view.image,maxSide);
-         image.localLaplacianFilter({amount:.9,minScale:8,maxScale:192,scaleFactor:1/k,
+         image.localLaplacianFilter({amount:.9,minScale:8,maxScale:192,scaleFactor:1/contrastReduction,
             highlightProtection:true,noiseThreshold:1.5});
          caption=caption==='Original pixels'?'Local contrast':caption+' · Local contrast';
       }
@@ -10682,8 +10696,8 @@ function ablCubePreview(manager,record,sky,keepGoing=null){
       const options=Object.assign(ABL.copy(page.details),ABL.chartAppearance(settings),
          {style:settings.style,labelDensity:settings.labelDensity,contourPath:manager.contourPath,
           outlineLevel:manager.outlineLevel,inset:settings.inset,insetDegrees:settings.insetDegrees});
-      if(!page.tableGroup&&!page.centerPick&&page.objectKey===page.targetKey(object,null))
-         options.labelEdits=page.labelEditor?.edits;
+      // A batch can include targets the Finder tab has never displayed.
+      options.labelEdits=manager.labelLayouts.get(ablNavigationIdentity(object,null,null));
       source=manager.io.skyChart(object,ABL.chartFraming(object,true).field,settings.coverage,options);
    }else source=manager.io.finder(object,ABL.dssField(object,settings.coverage),keepGoing);
    const bitmap=new Bitmap(typeof source==='string'?source:source.path);
@@ -10712,10 +10726,29 @@ function ablCubeImageFile(name){
       throw Error('Save '+name+' locally before linking it, or clear Link file to embed the open image.');
    return ablCubeLinkFile(window.filePath,'image '+name);
 }
-function ablCubeImageReference(window,source,png){
-   // Share the bounded, display-stretched Image review path. The file time
-   // lets PixInsight flag a changed source without embedding its pixel data.
-   const {bitmap}=ablReviewBitmap(window.mainView,0,{maxSide:256});
+// A clean window can still predate an external file replacement. Read
+// both pixels and display function from the linked file, even if its size
+// and timestamp match the old file. The publisher rechecks it before commit.
+function ablCubeThumbnail(path){
+   const format=new FileFormat(File.extractExtension(path),true,false);
+   const file=new FileFormatInstance(format);
+   try{
+      const items=file.open(path,'verbosity 0');
+      if(!items?.length)throw Error('Cannot read the linked image: '+path);
+      if(items.length!==1)throw Error('Link a single-image file or embed the selected image: '+path);
+      const stf=format.canStoreDisplayFunctions?file.displayFunction:[];
+      // Read strips where supported. Some compressed files need a full decode.
+      if(file.canReadIncrementally)
+         return ablRenderPreview(ablReviewImage(items[0],256,file),stf,0).bitmap;
+      const image=new Image;
+      try{
+         if(!file.readImage(image))throw Error('Cannot read the linked image: '+path);
+         return ablRenderPreview(ablReviewImage(image,256),stf,0).bitmap;
+      }finally{image.free();}
+   }finally{if(file.isOpen)file.close();}
+}
+function ablCubeImageReference(source,png){
+   const bitmap=ablCubeThumbnail(source.path);
    try{
       bitmap.save(png);
       return '<imageReference url="'+source.url+'"><thumbnail format="png" encoding="base64" width="'+
@@ -10774,7 +10807,7 @@ function ablExportCube(manager,record,options,path){
       const face=faces[index];
       face.label=label;face.id=id+'_'+face.id;
       if(link){
-         face.reference=ablCubeImageReference(window,link,temporary('.png'));
+         face.reference=ablCubeImageReference(link,temporary('.png'));
          return;
       }
       const file=temporary('.xisf');
@@ -10805,7 +10838,6 @@ function ablExportCube(manager,record,options,path){
 }
 
 // PixInsight Libraries, Reference and Document Icons, section 17 (XPSM 1.1).
-// Earlier builds can still use the separate XPSM 1.0 process cube exporter.
 function ablLibraryAvailable(build=CoreApplication.versionBuild){return build>=1727;}
 function ablLibraryId(night){return 'ABL_Night_'+night.period.date.replace(/-/g,'_');}
 function ablLibraryDescription(text){return '<description>'+ABL.html(ablMarkdownText(text))+'</description>';}

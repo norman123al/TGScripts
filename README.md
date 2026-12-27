@@ -37,7 +37,7 @@ To run a script manually, download or clone this repository. Keep the script wit
 
 ### Requirements
 
-- **PixInsight** 1.9.5 or later with the V8 scripting engine. **Astro Bucket List** requires **PixInsight 1.9.6 build 1725 or later**. Observing libraries, document icons, linked process cube faces and local contrast in Image review require build 1727 or later. **Subframe Quality Review** requires **PixInsight 1.9.6 build 1723 or later** and ImageAnalysis.
+- **PixInsight** 1.9.5 or later with the V8 scripting engine. **Astro Bucket List** requires **PixInsight 1.9.6 build 1727 or later**. **Subframe Quality Review** requires **PixInsight 1.9.6 build 1723 or later** and ImageAnalysis.
 - **LRGB Deconvolution Match:** requires an installed, licensed **BlurXTerminator** with its AI model.
 - **LRGB Stretch Balance** uses the native **MultiscaleAdaptiveStretch** and **LRGBCombination** processes. Start with registered, linear L and RGB images of the same dimensions.
 - **Skyframe Export** requires PixInsight 1.9.6 build 1725 or later. Open a plate-solved image or configure Gaia's local astrometric index for BlindSolver.
@@ -61,7 +61,7 @@ Recreate saved process icons that reference an old script filename from the corr
 
 | Script | Task | Version | What it does | Last&nbsp;update |
 | --- | --- | --- | --- | --- |
-| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.5.0 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | 2026&#8209;12&#8209;27 |
+| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.5.5 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | 2026&#8209;12&#8209;27 |
 | [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
 | [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
 | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
@@ -89,7 +89,7 @@ Expand an example to see the interface, or open the guide for instructions. Some
 
 ### Astro Bucket List
 
-**Version:** 1.5.0 · **Last update:** 2026-12-27
+**Version:** 1.5.5 · **Last update:** 2026-12-27
 
 Plan an imaging night and use your images to keep your target lists up to date.
 

@@ -1,11 +1,9 @@
-Astro Bucket List 1.5.0
+Astro Bucket List 1.5.5
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
-PixInsight 1.9.6 build 1725 or later with V8 and its standard PJSR astrometry,
-SkyChartGenerator and AnnotateImage components. Observing libraries,
-document icons, linked process cube faces and Local contrast in Image
-review require PixInsight 1.9.6 build 1727 or later. Use the documentation
+PixInsight 1.9.6 build 1727 or later with V8 and its standard PJSR astrometry,
+SkyChartGenerator and AnnotateImage components. Use the documentation
 button for the full guide.
 In PixInsight's contained window mode, use the + in the title bar to
 maximize and restore the dialog.
@@ -52,7 +50,9 @@ to its row. If Usable targets only hides it, the planner explains why.
 Clear that option in Configuration > Observing to see the target.
 Click a row to inspect that target. Click the sole highlighted row again
 to clear the selection and plot. Use Ctrl-click to toggle individual rows
-or Shift-click to select a range.
+or Shift-click to select a range. When the table is being re-ranked,
+a plain click replaces the previous selection, including any rows that
+have yet to reappear.
 Both graph legends name the target beside the blue curve, even when
 several rows are selected. Once planning finishes, select Show current
 target only below View in Actions for a larger plot or imaging sequence.
@@ -167,7 +167,7 @@ do not change twilight or Moon-up calculations.
 
 EXPORT OBSERVING PLANS
 Export plan defaults to Markdown (.md). You can also save a PixInsight
-Markdown document (.xpsm, build 1727 or later), CSV or A4 landscape PDF.
+Markdown document (.xpsm), CSV or A4 landscape PDF.
 Export plan and Export library save only the highlighted rows in ranked
 order, including an automatically highlighted target. A highlight takes
 priority even when Results is set to All displayed rows or Usable rows.
@@ -194,6 +194,9 @@ each target with coordinates in Markdown (.md) and PixInsight documents
 (.xpsm). Choose Altitude + filters or Finder chart for a single chart, or
 None for text only. Stop cancels a batch before it replaces the previous
 report. CSV and PDF remain unchanged.
+Finder charts in reports, libraries and process cubes use each target's
+saved label positions, hidden labels and custom text, even when the
+Finder tab shows a different target.
 
 Open a document icon file in PixInsight and double-click its dated icon
 on Workspace01. It carries the whole report and its images in one file.
@@ -237,8 +240,8 @@ targets to an existing one. It retains metadata and other memberships and avoids
 duplicates. Cancel changes nothing; confirm and Save to retain the grouping.
 
 EXPORT AN OBSERVING LIBRARY
-In Observing night > Actions, choose Export library (PixInsight 1.9.6 build
-1727 or later). Target selection works as for Export plan.
+In Observing night > Actions, choose Export library. Target selection
+works as for Export plan.
 Open the saved .xpsm file in PixInsight and double-click the dated library
 on Workspace01. Expand a numbered target to read its Markdown report.
 The library's own altitude and Finder choices also set the images inside
@@ -482,12 +485,14 @@ a target-centered Finder chart by default. You can also add DSS2 Red,
 an integrated master, a process icon and a final image. Empty faces
 remain available for drag and drop.
 
-On build 1727 or later, choose how to store each image independently.
+Choose how to store each image independently.
 For a portable copy of the pixels, leave Link file off (the default).
 For a smaller cube, select a saved, unchanged local image on face 4 or 6
 and check Link file. The cube stores its path, thumbnail and modification
-time. Save any edits first or embed the open image. PixInsight marks a
-missing image with a red dot and a changed image with an amber dot.
+time. The thumbnail shows the saved file, even if an older version is
+still open. To keep the open pixels or use one image from a multi-image
+file, leave Link file off. PixInsight marks a missing image with a red dot
+and a changed image with an amber dot.
 
 On face 5, use Link report to select a local Markdown, PDF or text file
 in place of a process icon. Choose Leave empty to clear the selection.
@@ -594,7 +599,8 @@ that specific object, including entries with that alias.
 
 For SNR G and PN G, Find narrows the results as you type the coordinates.
 For example, SNR G206 finds SNR G206.9+02.3 without the decimal point.
-A complete identifier matches exactly. Both +02.3 and +2.3 work.
+In the latitude, +01 matches +01.1 and excludes +17.6. A complete
+identifier matches exactly. Both +02.3 and +2.3 work.
 
 Search by part of a name, description or comment, including phrases such
 as Panel 2. O3 and S2 search filter information and text without matching
@@ -754,8 +760,8 @@ The preview uses at most 2400 pixels on the longer side. Zoom magnifies
 this preview. Plate solving works on the original pixels, including linear
 data. No permanent stretch is needed.
 
-For faint detail, check Local contrast beside Preview in Image review
-(build 1727 or later). It works with Automatic and Auto stretch. Toggle it
+For faint detail, check Local contrast beside Preview in Image review.
+It works with Automatic and Auto stretch. Toggle it
 to compare the same area while keeping zoom, overlays and any measurement
 in progress. Original pixels and Positions only bypass the enhancement.
 The option starts off at each launch and changes only the preview.
@@ -1037,7 +1043,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.5.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.5.5.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
