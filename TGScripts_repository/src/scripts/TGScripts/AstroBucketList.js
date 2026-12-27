@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.3.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.4.1 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.3.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.4.1. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -38,7 +38,7 @@ var ABL_CONSTELLATIONS = {
   "Cen": "Centaurus",
   "Cep": "Cepheus",
   "Cet": "Cetus",
-  "Cha": "Chamaleon",
+  "Cha": "Chamaeleon",
   "Cir": "Circinus",
   "Cnc": "Cancer",
   "Col": "Columba",
@@ -46,7 +46,7 @@ var ABL_CONSTELLATIONS = {
   "CrA": "Corona Australis",
   "CrB": "Corona Borealis",
   "Crt": "Crater",
-  "Cru": "Crux ",
+  "Cru": "Crux",
   "Crv": "Corvus",
   "Cyg": "Cygnus",
   "Del": "Delphinus",
@@ -83,7 +83,7 @@ var ABL_CONSTELLATIONS = {
   "Per": "Perseus",
   "Phe": "Phoenix",
   "Pic": "Pictor",
-  "PsA": "Pisces Austrinus",
+  "PsA": "Piscis Austrinus",
   "Psc": "Pisces",
   "Pup": "Puppis",
   "Pyx": "Pyxis",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.3.0 — portable data model and astronomy functions.
+/* Astro Bucket List 1.4.1 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.3.0', EXT = '_astroBucketList';
+   const VERSION = '1.4.1', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -544,7 +544,8 @@ var ABL = (function () {
       let r=Math.floor(Math.random()*16);return (c==='x'?r:(r&3)|8).toString(16);});
    const today = () => {let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
    const stamp = () => new Date().toISOString().slice(0,19).replace('T',' ');
-   const norm = s => text(s).trim().replace(/\s+marker$/i,'').replace(/\s+/g,'').toUpperCase()
+   const compactId = s => text(s).trim().replace(/\s+marker$/i,'').replace(/\s+/g,'').toUpperCase();
+   const norm = s => compactId(s)
       .replace(/^SH2-/,'SH2-').replace(/^(PN|SNR)G0+(?=\d)/,'$1G').replace(/([+-])0+(?=\d)/g,'$1');
    const html = s => text(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
@@ -602,6 +603,9 @@ var ABL = (function () {
    }
    function normalizeConstellation(s) {
       s=text(s).trim();
+      // Preserve imported names written with earlier catalog spellings.
+      if(/^Chamaleon$/i.test(s))return 'Cha';
+      if(/^Pisces Austrinus$/i.test(s))return 'PsA';
       // Recognize decomposed accents, plain ASCII and the formerly misencoded
       // label explicitly: host string extensions can differ from ECMAScript
       // Unicode normalization. Displays always use the canonical name above.
@@ -641,9 +645,9 @@ var ABL = (function () {
       o.type=marker?'CustomObject':m.catalogClass||(o.type&&o.type!=='CustomObject'?o.type:'Nebula');o.isVisibleMarker=marker;
       return o;
    }
-   function identifiers(o) {
+   function identifiers(o,normalize=norm) {
       let m=meta(o),ids=[catalogIdentifier(o),m.catalogMainId].concat(Array.isArray(m.aliases)?m.aliases:[]);
-      return ids.filter(x=>typeof x==='string'&&x.trim()).map(norm);
+      return ids.filter(x=>typeof x==='string'&&x.trim()).map(normalize);
    }
    // Accept this commonly doubled G in a planetary nebula designation for
    // lookup and review only. Never rewrite a label or broaden same() on load.
@@ -1577,6 +1581,7 @@ var ABL = (function () {
    // upgrades older saved preferences and supplies complete cache keys.
    function chartAppearance(options={}) {
       return {projection:['auto','gnomonic','stereographic'].includes(options.projection)?options.projection:'auto',
+         constellationLabels:['full','abbreviated'].includes(options.constellationLabels)?options.constellationLabels:'auto',
          showApparentSize:options.showApparentSize!==false,
          milkyWay:options.milkyWay!==false,
          milkyWayStrength:Number.isFinite(options.milkyWayStrength)&&options.milkyWayStrength>=5&&options.milkyWayStrength<=30?options.milkyWayStrength:10,
@@ -1740,6 +1745,22 @@ var ABL = (function () {
       const q=text(query).trim().toLowerCase(),key=norm(q);
       if(!q)return null;
       const filterCode=/^(?:O3|S2)$/.test(key),series=/^(?:SH2|GAIAE?DR\d)$/.test(key);
+      // A Galactic coordinate is incomplete until the latitude has a
+      // fractional digit. Preserve the written longitude while typing
+      // its digits: G2 must not pull in the alias G028.8+03.5.
+      if(/^(?:SNRG|PNG)\d+(?:\.\d*)?(?:[+-]\d*\.?)?$/.test(key)){
+         const longitudeOnly=/^(?:SNRG|PNG)\d+$/.test(key);
+         const normalize=longitudeOnly?compactId:norm;
+         const prefix=normalize(q);
+         // Signed latitude has two integer places. Keep +02.3 visible
+         // at +0 even though the usual identifier key strips that zero.
+         const zero=/[+-]0$/.test(prefix);
+         const match=id=>{
+            if(zero)id=id.replace(/([+-])(?=\d\.)/,sign=>sign+'0');
+            return id.startsWith(prefix);
+         };
+         return r=>match(normalize(r.designation))||r.object&&identifiers(r.object,normalize).some(match);
+      }
       if(!filterCode&&!series&&isCatalogNumber(key,records))
          return r=>norm(r.designation)===key||r.object&&identifiers(r.object).includes(key);
       // Keep filter codes searchable in text without finding S2 inside
@@ -2138,7 +2159,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.3.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.4.1 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2146,7 +2167,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.3.0"
+#define VERSION "1.4.1"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -2238,38 +2259,117 @@ function ablStarSourceText(chart,showFallback=true){
       +(capped?' (requested '+chart.details.starMagnitude.toFixed(1)+')':'');
 }
 
-// Place constellation names in the visible part of their IAU regions. The
-// bundled asterism centroid can lie outside a cropped map (notably Serpens).
+// PixInsight 1.9.6 build 1727 supplies the official mixed-case forms. The
+// B1875 boundary table already uses IAU codes on earlier builds.
+function ablConstellationAbbreviation(code){
+   return typeof ConstellationNames!=='undefined'&&typeof ConstellationNames.Abbreviations==='function'
+      ?ConstellationNames.Abbreviations()[code.toUpperCase()]||code:code;
+}
+
+// Evaluate actual text rectangles, including the italic atlas font. First
+// try to fit the full name at another point in this region. Only shorten a
+// crowded name if its IAU form improves the fit. Keep a label even when no
+// placement is completely free (e.g. a sliver of sky at the map edge).
+function ablConstellationPlacement(region,font,mode,w,h,obstacles,clutter){
+   const cx=region.x/region.n,cy=region.y/region.n;
+   function place(text){
+      const size=font.tightBoundingRect(text),rw=size.width,rh=size.height;
+      let best=null;
+      for(const p of region.points){
+         const x0=Math.range(p.x-rw/2,16,w-rw-16),y0=Math.range(p.y-rh/2,16,h-rh-16);
+         const rect={x0,y0,x1:x0+rw,y1:y0+rh},center={x:x0+rw/2,y:y0+rh/2};
+         // A clipped edge shifts the label away from the sampled sky.
+         let overlap=(Math.abs(center.x-p.x)+Math.abs(center.y-p.y))*rh;
+         for(const q of obstacles){
+            const dx=Math.min(rect.x1+6,q.x1)-Math.max(x0-6,q.x0);
+            const dy=Math.min(rect.y1+5,q.y1)-Math.max(y0-5,q.y0);
+            if(dx>0&&dy>0)overlap+=dx*dy;
+         }
+         // Prefer a label that stays on its side of the IAU border.
+         // Treat stars and figure lines as a softer constraint so a
+         // nearby faint star alone never forces an abbreviation.
+         const spill=Number(!region.contains(x0,center.y))+Number(!region.contains(rect.x1,center.y));
+         const cost=(center.x-cx)**2+(center.y-cy)**2+(clutter?clutter(rect)*w*h:0);
+         if(!best||overlap<best.overlap||(overlap===best.overlap&&
+            (spill<best.spill||(spill===best.spill&&cost<best.cost))))
+            best={text,rect,center,overlap,spill,cost};
+      }
+      return best;
+   }
+   if(mode==='abbreviated')return place(ablConstellationAbbreviation(region.code));
+   const full=place(ABL_CONSTELLATIONS[region.code]);
+   if(mode!=='auto'||(full.overlap===0&&full.spill===0))return full;
+   const short=place(ablConstellationAbbreviation(region.code));
+   const better=short.overlap<full.overlap||(short.overlap===full.overlap&&short.spill<full.spill);
+   return better?short:full;
+}
+
+// Sample visible portions of IAU regions, keeping Serpens Caput and Cauda
+// separate. The asterism centroid can be outside a cropped chart.
 class ABLConstellationLayer extends ConstLinesLayer {
-   constructor(showNames){super();this.showNames=showNames;this.visibleNames=[];}
+   constructor(showNames,mode,targets){
+      super();this.showNames=showNames;this.mode=mode;this.targets=targets;this.visibleNames=[];
+   }
    Draw(g,metadata,bounds,imageWnd,engine,entities){
       let labels=this.gprops.showLabels;this.gprops.showLabels=false;
       try{super.Draw(g,metadata,bounds,imageWnd,engine,entities);}finally{this.gprops.showLabels=labels;}
       if(!labels||!this.showNames)return;
-      let regions=new Map,w=metadata.scaledWidth,h=metadata.scaledHeight;
-      for(let y=0;y<17;++y)for(let x=0;x<17;++x){let px=(x+.5)*w/17,py=(y+.5)*h/17,rd=metadata.Convert_I_RD(new Point(px,py));
-         if(!rd)continue;let code=ABL.constellation(rd.x,rd.y);if(!code)continue;
-         let key=ABL.monthKey(code,rd.x),region=regions.get(key)||{code,n:0,x:0,y:0,points:[]};++region.n;region.x+=px;region.y+=py;region.points.push({x:px,y:py});regions.set(key,region);
+      const regions=new Map,w=metadata.scaledWidth,h=metadata.scaledHeight;
+      const regionAt=(x,y)=>{
+         const rd=metadata.Convert_I_RD(new Point(x,y));
+         return rd?ABL.monthKey(ABL.constellation(rd.x,rd.y),rd.x):'';
+      };
+      for(let y=0;y<17;++y)for(let x=0;x<17;++x){
+         const px=(x+.5)*w/17,py=(y+.5)*h/17,key=regionAt(px,py);
+         if(!key)continue;
+         const region=regions.get(key)||{code:key.slice(0,3),n:0,x:0,y:0,points:[],contains:(x,y)=>regionAt(x,y)===key};
+         ++region.n;region.x+=px;region.y+=py;region.points.push({x:px,y:py});regions.set(key,region);
       }
-      let obstacles=[{x:w/2,y:h/2}];
-      for(let layer of engine.layers||[])if(layer.visible&&layer.labelObjects)for(let object of layer.labelObjects){let p=metadata.Convert_RD_I(object.posRD);if(p)obstacles.push(p);}
-      g.pen=this.newLabelPen();g.font=this.newLabelFont(engine.graphicsScale*engine.textScale);this.visibleNames=[];
-      for(let region of regions.values())if(region.n>=4){
-         let name=ABL_CONSTELLATIONS[region.code],rect=g.font.tightBoundingRect(name),x=region.x/region.n,y=region.y/region.n;
-         // Prefer open sky within the same IAU region; a centroid can sit
-         // directly on the target or a cluster of deep-sky object labels.
-         let best=null,cost=Infinity;
-         for(let p of region.points){
-            if(p.x<rect.width/2+16||p.x>w-rect.width/2-16||p.y<rect.height+16||p.y>h-20)continue;
-            let penalty=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);
-            for(let q of obstacles)if(Math.abs(p.x-q.x)<rect.width/2+150&&Math.abs(p.y-q.y)<80)penalty+=10000000;
-            if(penalty<cost){cost=penalty;best=p;}
+      const font=this.newLabelFont(engine.graphicsScale*engine.textScale);
+      // Give small regions first choice. Larger ones have more places to
+      // move a full name away from a neighboring constellation.
+      const visible=Array.from(regions.values()).filter(r=>r.n>=4).sort((a,b)=>a.n-b.n);
+      const reserved=[];
+      const reserve=(p,dx,dy)=>{if(p)reserved.push({x0:p.x-dx,x1:p.x+dx,y0:p.y-dy,y1:p.y+dy});};
+      if(this.targets){
+         for(const t of this.targets)if(ablChartTargetPosition(t))reserve(metadata.Convert_RD_I(new Point(t.ra,t.dec)),48,32);
+      }else reserve({x:w/2,y:h/2},26,26);
+
+      // In newer chart engines place the names after the ordinary labels
+      // have settled. On older engines use the labeled catalog positions.
+      const defer=!!entities&&Array.isArray(engine.deferredPlacements)&&!engine.shadowPass;
+      if(entities)for(const r of visible){
+         // Register one background entity per region before optimization.
+         // Measure and place it just once, when the obstacles are known.
+         const p=r.points[0];
+         const label=new LabelEntity({x0:p.x,y0:p.y,x1:p.x+1,y1:p.y+1},p,0,ABL_CONSTELLATIONS[r.code],this);
+         label.background=true;label.movable=false;label.deferredPlacement=defer;
+         entities.push(label);r.entity=label;
+      }
+      const draw=(obstacles,clutter=null)=>{
+         this.visibleNames=[];
+         for(const r of visible){
+            const {text,rect,center}=ablConstellationPlacement(r,font,this.mode,w,h,obstacles,clutter);
+            this.visibleNames.push(text);obstacles.push(rect);
+            if(r.entity){
+               r.entity.rect=rect;r.entity.center=center;r.entity.text=text;
+            }else{
+               g.font=font;g.pen=this.newLabelPen();
+               const origin=Entity.textOrigin(font,text,rect.x0,rect.y1);
+               g.drawText(origin.x,origin.y,text);
+            }
          }
-         if(best){x=best.x;y=best.y;}obstacles.push({x,y});
-         x=Math.max(16,Math.min(w-rect.width-16,x-rect.width/2));y=Math.max(rect.height+16,Math.min(h-20,y));
-         this.visibleNames.push(name);
-         if(entities)entities.push(new LabelEntity({x0:x,y0:y-rect.height,x1:x+rect.width,y1:y},{x:x+rect.width/2,y:y-rect.height/2},0,name,this));
-         else g.drawText(x,y,name);
+      };
+      if(defer)engine.deferredPlacements.push(live=>{
+         for(const e of live)if(e instanceof LabelEntity||e.entityClass==='GridLabel')reserved.push(e.rect);
+         const clutter=typeof ConstellationNames!=='undefined'&&typeof ConstellationNames.Clutter==='function'
+            ?ConstellationNames.Clutter(live,engine.figureLines):null;
+         draw(reserved,clutter);
+      });
+      else{
+         for(const layer of engine.layers)if(layer.visible&&layer.labelObjects)
+            for(const o of layer.labelObjects)reserve(metadata.Convert_RD_I(o.posRD),65,28);
+         draw(reserved);
       }
    }
 }
@@ -2895,7 +2995,8 @@ function ablSkyChart(object,fieldArcmin,skyDegrees,path,options={},local=ablLoca
    engine.autoDSOLimit=false;engine.dsoLimitMagnitude=99;engine.dsoMinSize=7;engine.labelReductionFactor=.85;
    if(!style.atlas){engine.dsoLineColors=ChartSymbols.TypeNames.map(()=>style.object);engine.dsoFillColors=ChartSymbols.TypeNames.map(()=>((style.object&0xffffff)|0x18000000)>>>0);}
    let grid=new ChartGridLayer;grid.density=3;grid.gprops.lineColor=style.grid;grid.gprops.labelColor=style.gridLabel;grid.gprops.labelSize=16;grid.gprops.labelFace=style.face;
-   let constellationLayer=new ABLConstellationLayer(skyDegrees>=5);constellationLayer.gprops.lineColor=style.asterism;constellationLayer.gprops.lineWidth=1.5;constellationLayer.gprops.labelColor=style.constellation;constellationLayer.gprops.labelFace=style.face;constellationLayer.gprops.labelSize=28;constellationLayer.gprops.labelItalic=style.vintage;
+   let constellationLayer=new ABLConstellationLayer(skyDegrees>=5,details.constellationLabels,targets);
+   constellationLayer.gprops.lineColor=style.asterism;constellationLayer.gprops.lineWidth=1.5;constellationLayer.gprops.labelColor=style.constellation;constellationLayer.gprops.labelFace=style.face;constellationLayer.gprops.labelSize=28;constellationLayer.gprops.labelItalic=style.vintage;
    let milkyWayAvailable=ablMilkyWayAvailable(),milkyWay=details.milkyWay&&milkyWayAvailable;
    engine.layers=[];
    if(milkyWay){let layer=new MilkyWayLayer;
@@ -3093,7 +3194,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.3.0';
+const ABL_VERSION='1.4.1';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -7136,7 +7237,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    const pdfFamily=new HorizontalSizer;pdfFamily.addSpacing(this.logicalPixelsToPhysical(18));pdfFamily.add(this.pdfUseLiberation);pdfFamily.addStretch();
    this.pdfGroup.sizer.add(pdfHint);this.pdfGroup.sizer.add(this.pdfCompleteFonts);this.pdfGroup.sizer.add(pdfFamily);
    this.finderGroup=ablGroup(this.finderTab,'Appearance and coverage');this.dssGroup=ablGroup(this.dssTab,'DSS survey image');
-   const optionWidth=this.logicalPixelsToPhysical(118),labelWidth=this.font.width('Survey field (arcmin):')+this.logicalPixelsToPhysical(8);
+   const optionWidth=this.logicalPixelsToPhysical(118),labelWidth=Math.max(this.font.width('Survey field (arcmin):'),this.font.width('Constellation labels:'))+this.logicalPixelsToPhysical(8);
    const widthEdit=(group,label,min,value)=>{let edit=new NumericEdit(group);edit.label.text=label;edit.label.setFixedWidth(labelWidth);edit.sizer.spacing=6;edit.fixed=true;edit.autoEditWidth=false;edit.setRange(min,120);edit.setPrecision(2);edit.setValue(value);edit.edit.setFixedWidth(this.logicalPixelsToPhysical(85));return edit;};
    this.skyCoverage=widthEdit(this.finderGroup,'Sky coverage (°):',.1,manager.previewPreferences.sky.coverage);
    this.surveyField=widthEdit(this.dssGroup,'Survey field (arcmin):',5,manager.previewPreferences.dss.coverage);
@@ -7152,6 +7253,10 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    for(let key of this.styleSelect.values)this.styleSelect.addItem(ablChartStyle(key).name);
    this.styleSelect.currentItem=this.styleSelect.values.indexOf(manager.previewPreferences.sky.style);
    this.styleSelect.toolTip='Modern Editorial uses a dark sky and sans-serif labels. Vintage Atlas uses warm paper, sepia ink and serif labels. Observing Atlas uses white paper, black stars and colored astronomical symbols.';
+   this.constellationLabels=new ComboBox(this.finderGroup);this.constellationLabels.values=['auto','full','abbreviated'];
+   for(const name of ['Automatic','Full names','Abbreviations'])this.constellationLabels.addItem(name);
+   this.constellationLabels.currentItem=this.constellationLabels.values.indexOf(manager.previewPreferences.sky.constellationLabels);
+   this.constellationLabels.toolTip='Automatic keeps full names where they fit and uses IAU abbreviations such as UMa and CVn in crowded areas. Constellation labels appear on fields of 5° or wider.';
    this.labelDensity=new ComboBox(this.finderGroup);this.labelDensity.values=['sparse','normal','detailed'];
    for(let name of ['Sparse','Normal','Detailed'])this.labelDensity.addItem(name);
    this.labelDensity.currentItem=this.labelDensity.values.indexOf(manager.previewPreferences.sky.labelDensity);
@@ -7189,7 +7294,8 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    let densityRow=new HorizontalSizer;densityRow.spacing=6;let densityLabel=new Label(this.appearanceColumn);densityLabel.text='Star density:';densityLabel.setFixedWidth(this.starSize.label.width);densityLabel.textAlignment=TextAlignment.Right|TextAlignment.VertCenter;this.starDensity.setFixedWidth(this.logicalPixelsToPhysical(110));densityRow.add(densityLabel);densityRow.add(this.starDensity);densityRow.addStretch();
    this.milkyWayHint=new Label(this.appearanceColumn);this.milkyWayHint.text=this.milkyWay.enabled?'Local MilkyWay database available':'MilkyWay database unavailable — shading omitted';this.milkyWayHint.wordWrapping=true;this.milkyWayHint.setFixedWidth(this.logicalPixelsToPhysical(285));
    for(let control of [this.milkyWay,this.milkyWayStrength,this.milkyWayHint])this.appearanceColumn.sizer.add(control);this.appearanceColumn.sizer.addSpacing(6);this.appearanceColumn.sizer.add(densityRow);this.appearanceColumn.sizer.add(this.starSize);this.appearanceColumn.sizer.add(this.starColors);this.appearanceColumn.sizer.addStretch();
-   this.previewValues=()=>({sky:{projection:this.projection.values[this.projection.currentItem],showApparentSize:this.showApparentSize.checked,milkyWay:this.milkyWay.checked,milkyWayStrength:this.milkyWayStrength.value,
+   this.previewValues=()=>({sky:{constellationLabels:this.constellationLabels.values[this.constellationLabels.currentItem],
+      projection:this.projection.values[this.projection.currentItem],showApparentSize:this.showApparentSize.checked,milkyWay:this.milkyWay.checked,milkyWayStrength:this.milkyWayStrength.value,
       starCatalog:this.starCatalog.values[this.starCatalog.currentItem],autoStarLimit:this.autoStarLimit.checked,starMagnitude:this.starMagnitude.value,
       starColors:this.starColors.checked,starDensity:this.starDensity.values[this.starDensity.currentItem],starSize:this.starSize.value,coverage:this.skyCoverage.value,fitObjectSize:this.skyFit.checked,style:this.styleSelect.values[this.styleSelect.currentItem],labelDensity:this.labelDensity.values[this.labelDensity.currentItem],inset:this.inset.checked,insetDegrees:this.insetField.value},dss:{coverage:this.surveyField.value,fitObjectSize:this.dssFit.checked}});
    this.coverageHint=new Label(this.dssTab);this.coverageHint.wordWrapping=true;this.coverageHint.setFixedWidth(this.logicalPixelsToPhysical(510));
@@ -7209,6 +7315,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    geometry.add(this.showApparentSize);
    geometry.add(choiceRow('Projection:',this.projection));geometry.add(choiceRow('Star catalog:',this.starCatalog));geometry.add(pair(this.autoStarLimit,this.starMagnitude));
    geometry.addStretch();geometry.add(choiceRow('Chart style:',this.styleSelect));geometry.add(choiceRow('Label density:',this.labelDensity));
+   geometry.add(choiceRow('Constellation labels:',this.constellationLabels));
    let finderColumns=new HorizontalSizer;finderColumns.spacing=24;finderColumns.add(geometry);finderColumns.add(this.appearanceColumn);finderColumns.addStretch();this.finderGroup.sizer.add(finderColumns);
    this.dssGroup.sizer.add(pair(this.dssFit,this.surveyField));this.updateFraming();
    this.outlineGroup=ablGroup(this.finderTab,'Nebula outlines');this.outlineLabel=new Label(this.outlineGroup);this.outlineLabel.text='Outline source:';
@@ -7260,7 +7367,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
       try{
          for(let [key,control]of [['coverage',this.skyCoverage],['insetDegrees',this.insetField],['milkyWayStrength',this.milkyWayStrength],['starSize',this.starSize],['starMagnitude',this.starMagnitude]])control.setValue(chart.sky[key]);
          for(let [key,control]of [['fitObjectSize',this.skyFit],['showApparentSize',this.showApparentSize],['inset',this.inset],['milkyWay',this.milkyWay],['starColors',this.starColors],['autoStarLimit',this.autoStarLimit]])control.checked=chart.sky[key];
-         for(let [key,control]of [['style',this.styleSelect],['labelDensity',this.labelDensity],['projection',this.projection],['starDensity',this.starDensity],['starCatalog',this.starCatalog]])control.currentItem=control.values.indexOf(chart.sky[key]);
+         for(let [key,control]of [['style',this.styleSelect],['labelDensity',this.labelDensity],['constellationLabels',this.constellationLabels],['projection',this.projection],['starDensity',this.starDensity],['starCatalog',this.starCatalog]])control.currentItem=control.values.indexOf(chart.sky[key]);
          this.outlinePath=chart.contourPath;this.outlineState=state;this.outlineLevel.currentItem=chart.outlineLevel;this.updateOutlineStatus();
          for(let entry of this.detailsEditor.catalogEntries)if(!entry.available&&chart.details.catalogs[entry.key].enabled)unavailable.push(entry.label);
          if(chart.details.contours&&!ablContoursAvailable(state))unavailable.push('nebula outlines');
@@ -7297,7 +7404,7 @@ class ABLConfigurationDialog extends Dialog { constructor(manager){
    this.detailsEditor.onChanged=()=>this.syncChartPreset();
    for(let control of [this.skyFit,this.showApparentSize,this.inset,this.milkyWay,this.starColors,this.autoStarLimit])control.onCheck=()=>this.syncChartPreset();
    for(let control of [this.skyCoverage,this.insetField,this.milkyWayStrength,this.starSize,this.starMagnitude])control.onValueUpdated=()=>this.syncChartPreset();
-   for(let control of [this.styleSelect,this.labelDensity,this.projection,this.starDensity,this.starCatalog,this.outlineLevel])control.onItemSelected=()=>this.syncChartPreset();
+   for(let control of [this.styleSelect,this.labelDensity,this.constellationLabels,this.projection,this.starDensity,this.starCatalog,this.outlineLevel])control.onItemSelected=()=>this.syncChartPreset();
    this.refreshChartPresets();this.updateFraming();
    this.usableOnly=new CheckBox(this.observingTab);
    this.usableOnly.text='Usable targets only';
@@ -9633,7 +9740,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.filterBar=new SectionBar(this.tablePage,'Find, filter and sort');ablStableSection(this,this.filterBar,this.filterSection);
    this.filterGroup=ablGroup(this.filterColumn,'Filter objects');this.sortGroup=ablGroup(this.filterSection,'Sort rows');
    this.searchEdit=new Edit(this.filterColumn);this.searchEdit.setFixedWidth(this.logicalPixelsToPhysical(440));
-   this.searchEdit.toolTip='Use a full catalog number for an exact match (NGC 246), a prefix (Sh2), a filter (O3) or part of a name, description or comment.';
+   this.searchEdit.toolTip='Find a catalog number (NGC 246), a prefix (Sh2, SNR G206 or PN G036), a filter (O3) or part of a name, description or comment.';
    this.clearSearchButton=ablButton(this.filterColumn,'Clear search',()=>{this.searchEdit.text='';this.refreshTree();},'Clear only Find. Keep all filter choices, sorting and export checks.');
    let searchRow=new HorizontalSizer;searchRow.spacing=8;this.searchLabel=new Label(this.filterColumn);this.searchLabel.text='Find:';searchRow.add(this.searchLabel);searchRow.add(this.searchEdit);searchRow.add(this.clearSearchButton);searchRow.addStretch();
    this.monthFilter=new ComboBox(this.filterGroup);this.monthFilter.values=[-1];this.monthFilter.addItem('All months');
@@ -9824,7 +9931,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       if(!['modern-editorial','vintage-atlas','observing-atlas'].includes(value.sky.style)||!['sparse','normal','detailed'].includes(value.sky.labelDensity))throw Error('Choose a chart style and label density.');
       if(!Number.isFinite(value.sky.insetDegrees)||value.sky.insetDegrees<.1||value.sky.insetDegrees>120)throw Error('Choose close-up coverage from 0.1–120°.');
       let appearance=ABL.chartAppearance(value.sky);
-      for(let key of Object.keys(appearance))if(value.sky[key]!==undefined&&appearance[key]!==value.sky[key])throw Error('Choose valid projection, Milky Way and star appearance settings.');
+      for(let key of Object.keys(appearance))if(value.sky[key]!==undefined&&appearance[key]!==value.sky[key])throw Error('Choose valid projection, constellation labels, Milky Way and star appearance settings.');
       let state=ablContourFileState(value.contourPath);if(value.contourPath!==this.contourPath&&value.contourPath&&state.status!=='loaded')throw Error(state.error);
       if(value.outlineLevel!==undefined&&![0,1,2,3].includes(value.outlineLevel))throw Error('Choose a nebula outline brightness level.');
       return state;

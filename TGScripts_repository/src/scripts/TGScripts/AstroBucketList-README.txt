@@ -1,4 +1,4 @@
-Astro Bucket List 1.3.0
+Astro Bucket List 1.4.1
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -591,6 +591,10 @@ It ignores case and spaces. For example, ngc246 finds NGC 246 and excludes
 NGC 2467. Use Sh2 or Sh 2 to browse the catalog by prefix. Sh2-311 finds
 that specific object, including entries with that alias.
 
+For SNR G and PN G, Find narrows the results as you type the coordinates.
+For example, SNR G206 finds SNR G206.9+02.3 without the decimal point.
+A complete identifier matches exactly. Both +02.3 and +2.3 work.
+
 Search by part of a name, description or comment, including phrases such
 as Panel 2. O3 and S2 search filter information and text without matching
 those characters inside longer catalog identifiers.
@@ -950,6 +954,14 @@ and applies to the preview, Open as image and vector export. All styles show
 identical sky positions and catalog data, with a center
 crosshair, separate title band, coordinates, symbol key and angular scale.
 Changing style updates the Finder preview automatically.
+In Configuration > Finder chart, set Constellation labels for fields at
+least 5 degrees wide. Automatic (default) tries to place each full name in
+open sky inside its region. Where space is tight it can use an IAU code,
+such as UMa for Ursa Major or CVn for Canes Venatici. Choose Full names
+or Abbreviations to force one format. The overview and close-up are
+evaluated separately. The choice is saved with chart presets and applies
+to exported charts. Label density and border visibility are independent.
+
 Constellation borders in Chart details is enabled by default. Dashed lines show the region
 boundaries using local bundled data, with colors matching the chosen style.
 Solid lines connect constellation stars. Border visibility retains field width and DSS.
@@ -1018,7 +1030,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.3.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.4.1.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
