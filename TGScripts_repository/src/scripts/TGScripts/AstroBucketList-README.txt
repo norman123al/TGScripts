@@ -1,9 +1,10 @@
-Astro Bucket List 1.0.6
+Astro Bucket List 1.5.5
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
-PixInsight 1.9.6 build 1725 or later with V8 and its standard PJSR astrometry,
-SkyChartGenerator and AnnotateImage components. Use the documentation button for the full guide.
+PixInsight 1.9.6 build 1727 or later with V8 and its standard PJSR astrometry,
+SkyChartGenerator and AnnotateImage components. Use the documentation
+button for the full guide.
 In PixInsight's contained window mode, use the + in the title bar to
 maximize and restore the dialog.
 
@@ -47,13 +48,18 @@ Time rankings use the longest window, earliest first across midnight.
 Opening Observing night highlights the current Table target and scrolls
 to its row. If Usable targets only hides it, the planner explains why.
 Clear that option in Configuration > Observing to see the target.
+Click a row to inspect that target. Click the sole highlighted row again
+to clear the selection and plot. Use Ctrl-click to toggle individual rows
+or Shift-click to select a range. When the table is being re-ranked,
+a plain click replaces the previous selection, including any rows that
+have yet to reappear.
 Both graph legends name the target beside the blue curve, even when
 several rows are selected. Once planning finishes, select Show current
 target only below View in Actions for a larger plot or imaging sequence.
-Export plan then saves just this target in any format, regardless of Results.
+Export plan and Export library then save only this target, regardless of Results.
 Add to list still requires the visible row to match Results. Clear the switch
-to restore the ranked rows, selections and normal export scope. The summary
-still covers the full plan.
+to restore the ranking and previous selections. Deselecting the focused
+target also restores the other rows. The summary still covers the full plan.
 Changing the night, site or input targets clears focus. The main Table
 and its checkboxes stay unchanged.
 The altitude plot spans -30 to +90 degrees and labels local hours as space
@@ -82,8 +88,12 @@ The usable count, Usable targets only filter and Usable rows scope for
 export and Add to list share this setting across sites and collections.
 Clear the filter to see all candidates and their status.
 Rows appear in batches and update in the chosen ranking as targets are calculated.
-Export plan and Add to list become available when the whole plan is ready.
-Date/site changes discard stale results; inactive tabs pause.
+Use Export plan or Export library as soon as your targets appear and are
+highlighted. Planning resumes after the export dialog closes. Add to list
+also works during planning when Results is set to Selected rows.
+All displayed rows and Usable rows require the completed ranking.
+Changing the date or site discards old results. Planning slows down when
+PixInsight loses focus and pauses when you switch to another tab.
 Stop cancels an unfinished calculation; Recalculate retries it.
 In Configuration > Observing > Default view, choose Altitude plot (initial
 default), Imaging sequence or Altitude + filters. Apply saves the choice
@@ -156,12 +166,17 @@ the target center; allow room for large targets near obstructions. Obstructions
 do not change twilight or Moon-up calculations.
 
 EXPORT OBSERVING PLANS
-Export plan defaults to Markdown (.md). CSV and A4 landscape PDF are also
-available. With Show current target only off, choose All displayed rows,
-Usable rows or Selected rows under Results. Ctrl/Shift-click planning rows
-for multiple selection. Table checkboxes are independent. Export follows
-the current ranking and requires a completed plan with at least one result
-in the chosen scope.
+Export plan defaults to Markdown (.md). You can also save a PixInsight
+Markdown document (.xpsm), CSV or A4 landscape PDF.
+Export plan and Export library save only the highlighted rows in ranked
+order, including an automatically highlighted target. A highlight takes
+priority even when Results is set to All displayed rows or Usable rows.
+To export the full ranking, wait for planning to finish, choose All
+displayed rows and clear the highlights. With no highlights, Usable rows exports qualifying targets
+and Selected rows disables export. Table checkboxes are independent.
+For multiple targets, Export plan and Export library show the target count
+and ask for confirmation. Choose Yes to continue. Enter or Escape cancels
+the export. To export one target, click just its row and try again.
 Reports include site coordinates, evening date, fixed UTC offset, limits,
 horizon state, target names and bands, applied Moon limits, peak altitude,
 durations and every usable window.
@@ -172,6 +187,27 @@ explicitly local, with calendar dates on peaks and windows to show midnight cros
 or use CSV for larger plans. Review location details before sharing.
 For editable PDF text, see Configuration > General > PDF export. The same
 font settings apply to Finder charts and observing plans.
+
+Report images under Actions applies to Export plan for the current session.
+The default, Altitude + filters and Finder chart, includes both charts for
+each target with coordinates in Markdown (.md) and PixInsight documents
+(.xpsm). Choose Altitude + filters or Finder chart for a single chart, or
+None for text only. Stop cancels a batch before it replaces the previous
+report. CSV and PDF remain unchanged.
+Finder charts in reports, libraries and process cubes use each target's
+saved label positions, hidden labels and custom text, even when the
+Finder tab shows a different target.
+
+Open a document icon file in PixInsight and double-click its dated icon
+on Workspace01. It carries the whole report and its images in one file.
+Markdown links to PNG files in an ABL-images- folder next to the report.
+Keep this folder with the .md file when moving or sharing the report.
+Each export creates a new folder only if there are images. The script
+removes incomplete exports and preserves earlier image folders.
+
+Use the night checklist and mark each completed filter in the Done column
+by changing [ ] to [x] in the Markdown source. These marks stay in the
+report. Alerts flag flip times, waits, overruns and observing limits.
 
 For an editable night report, keep the suggested .md extension and save.
 The ranked overview is followed by each target's
@@ -189,16 +225,47 @@ or RGBL otherwise. Tables show frame counts, integration by filter, local
 round times, waits, meridian flips and operation time. Export runs offline.
 
 The chooser asks before replacing a file. Cancel writes nothing. Export does
-not change the collection. CSV and Markdown are generated in memory.
+not change the collection. Document icons use temporary AstroBucketList-night-
+files (.md and .png) in the system temporary directory. The script checks
+their embedded copies and removes the temporary files after export or
+cancellation. Cleanup failures appear in the console.
 PDF uses an AstroBucketList-plan- file in the system temporary directory
 and removes it afterwards.
 Shared verified replacement creates .tgscripts-write-/.tgscripts-recovery- files
 beside the destination when needed; failures report retained recovery paths.
 Exports make no .bak file. Windows file protection uses the read-only mountvol
 query described below. No network connection or external PDF renderer is used.
-Add to list uses the same Results scope to create a dated observing list or add
+Add to list always uses Results to create a dated observing list or add
 targets to an existing one. It retains metadata and other memberships and avoids
 duplicates. Cancel changes nothing; confirm and Save to retain the grouping.
+
+EXPORT AN OBSERVING LIBRARY
+In Observing night > Actions, choose Export library. Target selection
+works as for Export plan.
+Open the saved .xpsm file in PixInsight and double-click the dated library
+on Workspace01. Expand a numbered target to read its Markdown report.
+The library's own altitude and Finder choices also set the images inside
+each report. Optional DSS images stay separate.
+Each target is an independent plan for the same night.
+
+By default, each target includes an altitude graph with scheduled filter
+blocks, a centered Finder chart, a target shortcut and a process cube.
+Targets without coordinates have no images. DSS2 Red is optional and uses
+the verified preview cache or sends coordinates and field size over
+HTTPS to archive.stsci.edu. Choose fewer targets or omit images for a
+smaller file. Stop cancels before replacing the destination.
+
+Reports and images are snapshots. Review site coordinates and comments
+before sharing. Shortcuts store the script and collection paths. Save the
+collection if prompted or clear Target shortcut and process cube to omit
+these paths. The library does not contain a copy of the collection.
+
+Temporary AstroBucketList-night- files (.md, .xisf, .png) use the system
+temporary directory and are removed after export or cancellation. The
+script reports cleanup failures. Previews follow the usual cache rules.
+The script verifies the staged file and its attachments before replacement.
+Staging and recovery use .tgscripts-write- and .tgscripts-recovery- beside
+the destination. Failures report retained recovery paths.
 
 SAVED VIEWS
 Use View preset in Find, filter and sort to recall search text, all filters and
@@ -414,19 +481,32 @@ Save the collection if prompted. Choose the faces, then export an .xpsm
 file. Open the file in PixInsight to load the cube on Workspace01.
 
 The first face opens the target in its saved collection. The second holds
-a target-centered Finder chart by default. Optionally add a DSS2 Red image,
-an open integrated master, a process icon from the current workspace and an
-open final image. Empty faces remain available for drag and drop.
+a target-centered Finder chart by default. You can also add DSS2 Red,
+an integrated master, a process icon and a final image. Empty faces
+remain available for drag and drop.
 
-The cube stores the script and collection paths, target reference and
-copies of the chosen images, metadata and process settings. Keep the script
-and collection accessible. Review the file contents before sharing. Only
-the optional DSS face can make a network request during cube export.
+Choose how to store each image independently.
+For a portable copy of the pixels, leave Link file off (the default).
+For a smaller cube, select a saved, unchanged local image on face 4 or 6
+and check Link file. The cube stores its path, thumbnail and modification
+time. The thumbnail shows the saved file, even if an older version is
+still open. To keep the open pixels or use one image from a multi-image
+file, leave Link file off. PixInsight marks a missing image with a red dot
+and a changed image with an amber dot.
 
-Export uses temporary AstroBucketList-cube-*.xisf images in the system
-temporary directory. The script verifies the assembled file beside its
-destination before replacing an existing cube. Allow room for both the
-temporary images and the complete cube.
+On face 5, use Link report to select a local Markdown, PDF or text file
+in place of a process icon. Choose Leave empty to clear the selection.
+Keep linked files at their original paths and keep an illustrated Markdown
+report's ABL-images- folder beside it. Recreate the cube if paths change.
+
+The target shortcut needs the original script and collection. Before
+sharing, review paths, thumbnails, image metadata and process settings.
+Only the optional DSS face can make a network request during cube export.
+
+Export uses temporary AstroBucketList-cube-*.xisf snapshots and
+AstroBucketList-cube-*.png thumbnails in the system temporary directory.
+The script removes them after export. It verifies the staged cube beside
+its destination and rechecks linked sources before replacing a prior file.
 
 PLAN AND TRACK
 Target band classifies each object as Broadband, Narrowband or Unclassified.
@@ -516,6 +596,11 @@ Find matches a catalog number against complete identifiers and saved aliases.
 It ignores case and spaces. For example, ngc246 finds NGC 246 and excludes
 NGC 2467. Use Sh2 or Sh 2 to browse the catalog by prefix. Sh2-311 finds
 that specific object, including entries with that alias.
+
+For SNR G and PN G, Find narrows the results as you type the coordinates.
+For example, SNR G206 finds SNR G206.9+02.3 without the decimal point.
+In the latitude, +01 matches +01.1 and excludes +17.6. A complete
+identifier matches exactly. Both +02.3 and +2.3 work.
 
 Search by part of a name, description or comment, including phrases such
 as Panel 2. O3 and S2 search filter information and text without matching
@@ -672,8 +757,14 @@ Automatic uses the view's screen transfer function (STF) when set and
 otherwise stretches dark previews. Choose Auto stretch to force a fresh
 stretch, Original pixels to omit it, or Positions only to hide the image.
 The preview uses at most 2400 pixels on the longer side. Zoom magnifies
-this preview. Plate solving works on the original
-pixels, including linear data. No permanent stretch is needed.
+this preview. Plate solving works on the original pixels, including linear
+data. No permanent stretch is needed.
+
+For faint detail, check Local contrast beside Preview in Image review.
+It works with Automatic and Auto stretch. Toggle it
+to compare the same area while keeping zoom, overlays and any measurement
+in progress. Original pixels and Positions only bypass the enhancement.
+The option starts off at each launch and changes only the preview.
 
 If the image has no solution, check the approximate J2000 center and scale
 in arcseconds per pixel. Use table target copies the selected object's
@@ -876,6 +967,14 @@ and applies to the preview, Open as image and vector export. All styles show
 identical sky positions and catalog data, with a center
 crosshair, separate title band, coordinates, symbol key and angular scale.
 Changing style updates the Finder preview automatically.
+In Configuration > Finder chart, set Constellation labels for fields at
+least 5 degrees wide. Automatic (default) tries to place each full name in
+open sky inside its region. Where space is tight it can use an IAU code,
+such as UMa for Ursa Major or CVn for Canes Venatici. Choose Full names
+or Abbreviations to force one format. The overview and close-up are
+evaluated separately. The choice is saved with chart presets and applies
+to exported charts. Label density and border visibility are independent.
+
 Constellation borders in Chart details is enabled by default. Dashed lines show the region
 boundaries using local bundled data, with colors matching the chosen style.
 Solid lines connect constellation stars. Border visibility retains field width and DSS.
@@ -944,7 +1043,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.0.6.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.5.5.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed
