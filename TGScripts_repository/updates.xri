@@ -5,10 +5,10 @@
         TGScripts - PixInsight scripts provided by Thorsten Glebe.
      </p>
    </description>
-   <platform os="all" arch="noarch" version="1.9.6.1725:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="b7c5bd67bbafadf8d8ce353b12d9c1ae708ceaee" type="script" releaseDate="20261227142706">
+   <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
+      <package fileName="TGScripts_repository.tar.gz" sha1="94ccc8f8509f47d3c029e1764733c599474873b6" type="script" releaseDate="20261227182705">
          <title>
-            TGScripts - SubframeQualityReview 1.1.20
+            TGScripts - Astro Bucket List 1.5.5
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,7 +39,16 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview 1.1.20 lets you preview detected trails and their extensions before masking them individually or all at once. Improved detection follows faint satellite trails and intermittent aircraft lights while protecting stars and gaps between flashes. In Trail mask / original mode, Blink switches to Best scoring subframe when you navigate to an image without a saved mask.
+               Astro Bucket List 1.5.5 requires PixInsight 1.9.6 build 1727 or later. Export a night of observing as a PixInsight library with reports, charts, target shortcuts and process cubes. Markdown reports and PixInsight document icons include Finder charts, altitude plots with filter sequences, imaging checklists and timing alerts.
+            </p>
+            <p>
+               Export highlighted targets while planning continues. Click a single highlighted row again to clear it. Changing the selection during re-ranking no longer restores unwanted targets. Plan and library exports ask for confirmation before exporting multiple targets.
+            </p>
+            <p>
+               Create smaller process cubes by linking saved images and reports. Linked thumbnails now reflect the current file on disk. Finder charts can switch to IAU constellation abbreviations to reduce crowding, and exports preserve each target&apos;s saved labels.
+            </p>
+            <p>
+               Find now matches partial SNR G and PN G identifiers, including zero-padded latitudes. Optional local contrast in Image review brings out faint structures without changing the source image, astrometry or measurements.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -48,4 +57,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-27T14:29:21.483Z" encoding="Base64">qZLwJewbP/OExFO5F5dpOFfeKc9smOxVcNoLzYKOyxKVGe5PuQa844sxu8k1aX3QM0+ch7Fh7YeUGFTtkUNcBA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-27T18:28:46.243Z" encoding="Base64">0SvuTTA7O5L+pmddWFI7+l/O4XK9xKFao9wr0pW6qu+GJS9lJJoTaI+j/c2m8NVqlxkKPwmMoQBiT/THHHcfAA==</Signature>

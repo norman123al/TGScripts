@@ -43,7 +43,7 @@ To run a script manually, download or clone this repository. Keep the script wit
 - **Skyframe Export** requires PixInsight 1.9.6 build 1725 or later. Open a plate-solved image or configure Gaia's local astrometric index for BlindSolver.
 - **BBStarReduction:** [StarXTerminator](https://www.rc-astro.com/resources/StarXTerminator/) for automatic star removal, or an existing matching starless image.
 
-The current updater package requires PixInsight 1.9.6 build 1725 or later. Check the script requirements above when running the repository source.
+The current updater package requires PixInsight 1.9.6 build 1727 or later. Check the script requirements above when running the repository source.
 
 ### Renamed scripts
 
