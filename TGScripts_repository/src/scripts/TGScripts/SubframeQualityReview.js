@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.18 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.19 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.18';
+const SQR_VERSION='1.1.19';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2485,7 +2485,11 @@ function sqrTraceAircraft(source,seed,bin){
       const endpoint=(q,dir)=>{
          // A high-contrast flash has a well defined end. Stop before a
          // nearby star can restart the search across intervening dark sky.
-         const maxMisses=q.peak-q.sky>=12*q.noise?2:5;
+         // A single weak terminal sample must not let background noise
+         // extend an otherwise bright trace across the gap.
+         const tip=dir<0?s.slice(0,3):s.slice(-3);
+         const strength=Math.max(q.peak-q.sky,sqrMedian(tip.map(p=>p.peak-p.sky)));
+         const maxMisses=strength>=12*q.noise?2:5;
          let lastLit=q.u,misses=0;
          for(let d=1;d<=4*step&&misses<maxMisses;++d){
             let u=q.u+dir*d,v=Math.round(q.v+dir*d*slope);if(u<0||u>=major||v<0||v>=minor)break;
@@ -2493,7 +2497,7 @@ function sqrTraceAircraft(source,seed,bin){
                let value=0;for(let c=0;c<channels;++c)value+=horizontal?source.sample(u,j,c):source.sample(j,u,c);
                top=Math.max(top,value);
             }
-            if(top>q.sky+Math.max(5*q.noise,.08*(q.peak-q.sky))){lastLit=u;misses=0;}else ++misses;
+            if(top>q.sky+Math.max(5*q.noise,.08*strength)){lastLit=u;misses=0;}else ++misses;
          }
          return lastLit;
       };
@@ -2694,67 +2698,6 @@ function sqrTrailSearchScale(field){
    return {width,minLength:Math.max(32,Math.min(field.w,field.h)*.22),side:Math.max(5,Math.min(24,Math.ceil(.65*width/field.bin)+2))};
 }
 
-// Compare sky-subtracted profiles inside a detached run. A star beyond
-// either endpoint must not affect the fitted pulse or stellar model.
-function sqrFavorsFlashProfile(light){
-   const n=light.length;
-   let flux=0,moment=0,energy=0;
-   for(let i=0;i<n;++i){
-      const weight=Math.max(0,light[i]);
-      flux+=weight;moment+=i*weight;
-      energy+=light[i]*light[i];
-   }
-   if(!(flux>0))return false;
-   const center=moment/flux;
-   // Fit a finite pulse with a constant pedestal and a raised cosine.
-   // Vary its duration from 75% to 125% of the run and its peak time
-   // from 35% to 65% of that duration. For a split raised cosine, the
-   // centroid follows 4/pi^2 of the peak shift from the midpoint.
-   let flashError=energy;
-   for(let h=36;h<=60;++h){
-      const half=h*n/96;
-      for(let k=-3;k<=3;++k){
-         const skew=k/10,rise=half*(1+skew),fall=half*(1-skew);
-         const peak=center+half*skew*(1-4/(Math.PI*Math.PI));
-         let count=0,sum=0,squares=0,flat=0,cosine=0;
-         for(let i=0;i<n;++i){
-            const x=(i-peak)/(i<peak?rise:fall);
-            if(Math.abs(x)>=1)continue;
-            const c=Math.cos(Math.PI*x);
-            ++count;sum+=c;squares+=c*c;
-            flat+=light[i];cosine+=light[i]*c;
-         }
-         // Least squares with tip height between zero and half the peak.
-         const slope=count*cosine-sum*flat;
-         if(!(slope>0))continue;
-         const base=Math.min(3,Math.max(1,(squares*flat-sum*cosine)/slope));
-         const dot=base*flat+cosine,norm=base*base*count+2*base*sum+squares;
-         if(dot>0&&norm>0)flashError=Math.min(flashError,energy-dot*dot/norm);
-      }
-   }
-   // A projected elliptical Gaussian is Gaussian. Two equal components
-   // also model a blended pair, with zero separation for a single star.
-   // Preserve the source unless the pulse reduces squared error by 10%.
-   if(!(flashError<.9*energy))return false;
-   // Scale the search to the run. Sample sigma from 1/12 to 1/4
-   // of its length and component separations up to about 40%.
-   const step=n/192;
-   for(let s=16;s<=48;++s){
-      const inv=-.5/((s*step)*(s*step));
-      for(let j=0;j<=38;++j){
-         const d=j*step;
-         let norm=0,dot=0;
-         for(let i=0;i<n;++i){
-            const x=i-center;
-            const v=Math.exp(inv*(x-d)*(x-d))+Math.exp(inv*(x+d)*(x+d));
-            norm+=v*v;dot+=light[i]*v;
-         }
-         if(dot>0&&norm>0&&flashError>=.9*(energy-dot*dot/norm))return false;
-      }
-   }
-   return true;
-}
-
 // Match only where both paths were observed. A short lamp trace can
 // deviate substantially if its slope is extrapolated to a distant endpoint.
 function sqrMergeAircraft(lines,bands,field){
@@ -2790,11 +2733,10 @@ function sqrMergeAircraft(lines,bands,field){
       }
       flights.push(merged);
    };
-   for(const line of lines)add(line);
    // A thin detection can support more than one fragment of a flash.
    // Check its full path on the normalized analysis grid. Average along
    // the line to tolerate noisy pixels, and limit the influence of stars.
-   const addSupport=band=>{
+   const addSupport=(band,native)=>{
       const u=axis(band),v=u==='x'?'y':'x',p=path(band,u);
       const {bin,pixels,w,h}=field,major=u==='x'?w:h,minor=u==='x'?h:w;
       const radius=3,mid=(bin-1)/2;
@@ -2821,87 +2763,72 @@ function sqrMergeAircraft(lines,bands,field){
          const x=u==='x'?i:j,y=u==='x'?j:i;
          return raw[y*w+x]-tileSky[Math.floor(y/32)*tileColumns+Math.floor(x/32)];
       };
-      const compactPeak=(start,end)=>{
-         // A flash can fade at both ends. Measure its equivalent width
-         // (area divided by peak height) after smoothing single-pixel noise.
+      const elongated=(start,end)=>{
+         // Only a detached run needs independent evidence of a trail.
+         // Measure its bright core before clipping can flatten two stars
+         // and make their overlapping halos look like one long flash.
          const light=[];
          for(let i=start;i<=end;++i)light.push(excess(i,Math.round(offset(i))));
-         const last=light.length-1;
-         let peak=0,k=0,total=0,left=0,interior=0;
+         const last=light.length-1,smoothed=[];
+         let peak=0,k=0;
          for(let i=0;i<=last;++i){
-            const v=Math.max(0,(light[Math.max(0,i-1)]+2*light[i]+light[Math.min(i+1,last)])/4);
-            if(v>peak){peak=v;k=i;left=total;}
-            total+=v;
-            if(i>0&&i<last)interior+=v;
+            const v=(light[Math.max(0,i-1)]+2*light[i]+light[Math.min(i+1,last)])/4;
+            smoothed.push(v);
+            if(v>peak){peak=v;k=i;}
          }
-         if(!(peak>0))return true;
-         // Mirror the weaker wing so a second star cannot inflate the
-         // width. Always take the perpendicular cut through this peak.
-         const width=1+2*Math.min(left,total-left-peak)/peak;
-         const a=start+k,b=offset(a),radius=Math.floor(last/2);
-         let across=0,n=0;
-         for(let d=-radius;d<=radius;++d){
-            const i=Math.round(a+b-offset(a+d)),j=Math.round(b+d);
-            if(!Number.isFinite(sample(i,j)))continue;
-            across+=Math.max(0,excess(i,j));++n;
+         if(!(peak>0))return false;
+         const a=start+k,b=Math.round(offset(a)),x=u==='x'?a:b,y=u==='x'?b:a;
+         const noise=tileNoise[Math.floor(y/32)*tileColumns+Math.floor(x/32)];
+         // A lone bright pixel on an extended faint trace should not
+         // force a half-height measurement below the noise floor.
+         if(smoothed.slice().sort((x,y)=>y-x)[Math.floor(light.length/4)]>6*noise){
+            // Stop at the first valley on each side of the peak. Compare
+            // the contiguous half-maximum span to the width of the trail.
+            let lo=k,hi=k;
+            while(lo>0&&smoothed[lo-1]>=peak/2)--lo;
+            while(hi<last&&smoothed[hi+1]>=peak/2)++hi;
+            const span=hi-lo+1;
+            if(span<2*radius+1)return false;
+            // Sample across the bright core at three positions. One cut
+            // can pass through an unrelated star just beside the path.
+            const width=fraction=>{
+               const index=lo+Math.round((hi-lo)*fraction);
+               const u0=start+index,v0=offset(u0);
+               let total=smoothed[index];
+               for(const sign of [-1,1]){
+                  let valley=smoothed[index];
+                  for(let d=1;d<=last/2;++d){
+                     const i=Math.round(u0+v0-offset(u0+sign*d)),j=Math.round(v0+sign*d);
+                     if(!Number.isFinite(sample(i,j)))break;
+                     const z=excess(i,j);
+                     // An off-center cut can still be climbing into the
+                     // same source. Require a dip before a separate rise.
+                     if(!(z>noise)||(valley+noise<smoothed[index]&&z>valley+3*noise))break;
+                     valley=Math.min(valley,z);
+                     total+=z;
+                  }
+               }
+               return total/smoothed[index];
+            };
+            // A blended pair can span two stellar widths at half maximum.
+            return span>2.5*sqrMedian([width(.25),width(.5),width(.75)]);
          }
-         if(n<radius+1)return true;
-         const crossWidth=across/peak;
-         if(width>1.5*crossWidth)return false;
-         if(width<=crossWidth||width<0.4*light.length)return true;
-         if(total>=0.5*peak*light.length)return false;
-         // Only the faint-tip fallback is ambiguous. Keep the full
-         // mask extent, but require a better pulse fit before accepting.
-         if(!(signal[start-first]<=1&&signal[end-first]<=1&&
-              interior>=0.5*peak*(light.length-2)))return true;
-         // Use the same three-pixel cross section as the detection
-         // profile, without clipping or sampling beyond either tip.
-         const strip=[];
-         for(let i=start;i<=end;++i){
-            const j=Math.round(offset(i));
-            if(!Number.isFinite(sample(i,j-1))||!Number.isFinite(sample(i,j+1)))return true;
-            strip.push(excess(i,j-1)+light[i-start]+excess(i,j+1));
-         }
-         return !sqrFavorsFlashProfile(strip);
-      };
-      const elongated=(start,end)=>{
-         const a=(start+end)/2,b=offset(a),levels=[];
+         // Below a reliable half-maximum, compare the integrated signal
+         // along the run with an equally sampled, rotated background cut.
+         const center=(start+end)/2,level=offset(center);
          let along=0,across=0,n=0;
          for(let i=start;i<=end;++i){
-            const j=offset(i),x=u==='x'?i:Math.round(j),y=u==='x'?Math.round(j):i;
-            const tile=Math.floor(y/32)*tileColumns+Math.floor(x/32);
-            levels.push(excess(i,Math.round(j))/tileNoise[tile]);
-            const cross=profile(Math.round(a+b-j),Math.round(b+i-a),1,0);
+            const cross=profile(Math.round(center+level-offset(i)),Math.round(level+i-center),1,0);
             if(!Number.isFinite(cross))continue;
             along+=signal[i-first];across+=cross;++n;
          }
-         const length=end-start+1;
-         if(n<length/2)return false;
-         // A compact star or pair can look elongated after clipping.
-         // Use the unclipped upper quartile as a robust peak. Only test
-         // half height above the 3-sigma floor, and allow a one-sided fade.
-         const quarter=Math.floor(length/4);
-         const halfPeak=levels.slice().sort((x,y)=>y-x)[quarter]/2;
-         if(halfPeak>3&&sqrMedian(levels.slice(0,quarter))<halfPeak&&
-            sqrMedian(levels.slice(-quarter))<halfPeak&&compactPeak(start,end))return false;
-         if(along>1.5*across)return true;
-         // Clipping at 3 sigma can make a short, wide flash look round.
-         // Check for sustained directional signal at both ends.
-         const brightEnd=(tip,step)=>{
-            let supported=0;
-            for(let k=0;k<quarter;++k){
-               const i=tip+k*step,j=offset(i);
-               const on=sample(i,Math.round(j)),off=sample(Math.round(a+b-j),Math.round(b+i-a));
-               if(on>3&&on>1.5*off)++supported;
-            }
-            return supported>quarter/2;
-         };
-         return brightEnd(start,1)&&brightEnd(end,-1);
+         return n>=light.length/2&&along>1.5*across;
       };
       const point=i=>{
          const x=Math.round(i*bin+mid);
          return {[u]:x,[v]:Math.max(0,Math.min(minor*bin-1,Math.round(value(p,u,v,x))))};
       };
+      const fragments=[];
       let start=-1,end=-1;
       const finish=()=>{
          if(end-start>=2*radius){
@@ -2910,7 +2837,8 @@ function sqrMergeAircraft(lines,bands,field){
             const part={start:a,end:b,via,width:band.width,broadBright:true,airWidth:0};
             // Keep support for existing traces. A separate flash must
             // also show sustained elongation along the flight direction.
-            if(flights.some(t=>matches(t,part))||(end-start+1>=24&&elongated(start,end)))add(part);
+            if(native)fragments.push({part,start,end});
+            else if(flights.some(t=>matches(t,part))||(end-start+1>=24&&elongated(start,end)))add(part);
          }
          start=end=-1;
       };
@@ -2925,10 +2853,25 @@ function sqrMergeAircraft(lines,bands,field){
          }else if(start>=0&&first+k-end>=radius)finish();
       }
       finish();
+      if(native){
+         // The native median strip can attach a star at either tip.
+         // A gap in a very faint trace alone is insufficient evidence
+         // to discard its ends. Require a bright source on the path too.
+         if(fragments.length<2||!signal.some((_,k)=>sample(first+k,Math.round(offset(first+k)))>6)){
+            add(band);
+            return;
+         }
+         for(const {part,start,end} of fragments){
+            const length=end-start+1;
+            if(length*bin>=40||(length>=24&&elongated(start,end)))
+               add({...part,airWidth:band.airWidth});
+         }
+      }
    };
+   for(const line of lines)addSupport(line,true);
    const separate=bands.filter(b=>{
-      if(!flights.some(line=>matches(line,b)))return true;
-      addSupport(b);
+      if(!lines.some(line=>matches(line,b)))return true;
+      addSupport(b,false);
       return false;
    });
    return flights.concat(separate);

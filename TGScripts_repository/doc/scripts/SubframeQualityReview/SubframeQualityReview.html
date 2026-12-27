@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.18." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.19." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.18. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.1.19. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -162,7 +162,7 @@
    <div id="Repair_a_trail_and_create_a_reviewed_master_light">
 <p>Select a retained registered light with at least one entry in the Trails column. Open the brush and click <em>Analyze trails</em>. The selected trail is yellow and the others are cyan. Solid lines mark detected stretches. Dashed lines show where the mask will extend beyond the detected endpoints. Choose a detection by its number, width and starting coordinates. Clear <em>Show detections</em> to inspect the original pixels. Analyzing the image leaves the masks, Trails count, score and ranks unchanged.</p>
 <p>Click <em>Remove selected</em> to mask just the highlighted trail and advance to the next detection. Click <em>Remove all</em> to mask every remaining detection together. Both actions preserve existing masks and manual edits. Black bands show which pixels will be set to zero in every channel. Toggle <em>Show masked pixels</em> to compare with the registered image.</p>
-<p>For aircraft lights, start with <em>Automatic extent</em> and <em>Auto width</em>. Both <em>Automatic extent</em> and <em>Visible segment</em> follow a flash through faint stretches where the light remains visible. Separate flashes keep their own masks. For a streak that fades at both ends, the editor compares its width along and across the flight path to distinguish flashes from oval stars and close pairs. If a short, broad streak only looks bright enough after excluding two faint tips, the editor compares its brightness profile with a single star, a close pair and a fading flash. The comparison uses only the detected stretch so light from a nearby star beyond either end stays out of the fit. A flash may brighten and fade at different rates. The editor masks the full streak only when the flash fits clearly better. You can draw a band manually if a faint flash remains. Automatic extent follows thin satellite trails to the edges while preserving the measured path. You can select each detection separately even when two extensions follow the same line. Choose <em>Visible segment</em> to keep only the detected stretch, or <em>Edge to edge</em> to extend a line deliberately across gaps. Change <em>Extent</em> to preview the proposed extensions immediately. Only <em>Remove selected</em> and <em>Remove all</em> apply them. Changing the extent leaves the detection list and existing masks intact.</p>
+<p>For aircraft lights, start with <em>Automatic extent</em> and <em>Auto width</em>. Both <em>Automatic extent</em> and <em>Visible segment</em> follow a flash through faint stretches where the light remains visible. Separate flashes keep their own masks. A close pair of stars can look like a short flash in a gap. The editor looks for a continuous bright streak along the flight path. For a bright candidate, the length measurement stops where the signal falls below half its peak. This helps keep stars and the sky between them intact. A compact flash about the size of a star may remain unmasked. Inspect the preview and draw a band manually if needed. Automatic extent follows thin satellite trails to the edges while preserving the measured path. You can select each detection separately even when two extensions follow the same line. Choose <em>Visible segment</em> to keep only the detected stretch, or <em>Edge to edge</em> to extend a line deliberately across gaps. Change <em>Extent</em> to preview the proposed extensions immediately. Only <em>Remove selected</em> and <em>Remove all</em> apply them. Changing the extent leaves the detection list and existing masks intact.</p>
 <p><em>Auto width</em> measures individual streaks. For a faint, straight trail, it can combine measurements along the trail to estimate its width. If a width cannot be measured, the editor uses <em>New width</em> and reports this in the window. Clear <em>Auto width</em> to specify the width for new masks. To adjust an existing mask, select it under <em>Applied</em> and change <em>Width</em>. Click <em>Unmask</em> to restore that area and make the detection available again. <em>Undo</em> reverses the last change, including an entire <em>Remove all</em> operation. Cancel discards unsaved edits.</p>
 <p>On PixInsight build 1725 or later, analysis also searches for faint streaks with the Ridgelet transform. Use <em>Ridgelet preview</em> to inspect supporting lines in violet. These guides do not change the mask. Earlier supported builds use standard detection.</p>
 <p>To trace a missed streak, select the <em>Draw manually</em> brush above the image and drag along the trail. Auto width also estimates the width of a hand-drawn band. On PixInsight build 1725 or later, you can click the two endpoints separately. Between clicks, use the mouse wheel to zoom or hold Space and drag to pan. Press Escape in the image to cancel an unfinished band.</p>
@@ -1458,7 +1458,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-27 10:44:17 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-27 11:23:43 UTC</p>
 </div>
 <br/>
 <br/>
