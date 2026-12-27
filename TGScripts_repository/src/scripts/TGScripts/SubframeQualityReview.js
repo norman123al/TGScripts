@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.14 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.15 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.14';
+const SQR_VERSION='1.1.15';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2766,11 +2766,12 @@ function sqrMergeAircraft(lines,bands,field){
          const light=[];
          for(let i=start;i<=end;++i)light.push(excess(i,Math.round(offset(i))));
          const last=light.length-1;
-         let peak=0,k=0,total=0,left=0;
+         let peak=0,k=0,total=0,left=0,interior=0;
          for(let i=0;i<=last;++i){
             const v=Math.max(0,(light[Math.max(0,i-1)]+2*light[i]+light[Math.min(i+1,last)])/4);
             if(v>peak){peak=v;k=i;left=total;}
             total+=v;
+            if(i>0&&i<last)interior+=v;
          }
          if(!(peak>0))return true;
          // Mirror the weaker wing so a second star cannot inflate the
@@ -2786,10 +2787,13 @@ function sqrMergeAircraft(lines,bands,field){
          if(n<radius+1)return true;
          const crossWidth=across/peak;
          if(width>1.5*crossWidth)return false;
-         // A short, broad flash can be only mildly elongated. Its core
-         // must still be wider along the flight, span both wings and
-         // maintain at least half the peak intensity on average.
-         const sustained=width>=0.4*light.length&&total>=0.5*peak*light.length;
+         // A broad flash may include a sample of sky at either end.
+         // Only discount the incomplete smoothing windows when both
+         // tips are at or below one local noise sigma. Keep the full
+         // run for the shape checks and mask.
+         const faintTips=signal[start-first]<=1&&signal[end-first]<=1;
+         const sustained=width>=0.4*light.length&&
+            (total>=0.5*peak*light.length||(faintTips&&interior>=0.5*peak*(light.length-2)));
          return width<=crossWidth||!sustained;
       };
       const elongated=(start,end)=>{
