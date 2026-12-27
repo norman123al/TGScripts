@@ -2,11 +2,11 @@
 #include "lib/TGFileProtection.js"
 #ifndef ABL_LIBRARY
 #feature-id AstroBucketList : TG Scripts > Astro Bucket List
-#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, inspect solved images with interactive overlays, plan observing windows with local ephemerides, saved sites and custom horizons, export observing plans and PixInsight libraries, and retain imaging status.
+#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, inspect solved images with interactive overlays, plan observing windows with local ephemerides, saved sites and custom horizons, export illustrated Markdown reports, PixInsight document icons and observing libraries, and retain imaging status.
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.1.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.2.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.1.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.2.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.1.0 — portable data model and astronomy functions.
+/* Astro Bucket List 1.2.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.1.0', EXT = '_astroBucketList';
+   const VERSION = '1.2.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2138,7 +2138,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.1.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.2.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2146,7 +2146,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.1.0"
+#define VERSION "1.2.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3093,7 +3093,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.1.0';
+const ABL_VERSION='1.2.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -4769,42 +4769,54 @@ function ablMarkdownNotes(lines,heading,value){
    const text=value.trim().split(/\r\n?|\n/);
    text.forEach((s,i)=>lines.push(s.trim()?'> '+ablMarkdownText(s)+(text[i+1]?.trim()?'  ':''):'>'));
 }
-function ablMarkdownSequence(lines,night,result,options){
+// Standard block quotes and task markers stay readable even in viewers
+// without PixInsight's Markdown extensions. Alert text is generated here,
+// never interpreted from an imported target name or user comment.
+function ablReportAlert(lines,kind,text){
+   lines.push('','> [!'+kind+']','> '+text);
+}
+function ablMarkdownSequence(lines,tables,night,result,options){
    const {period}=night;
    const {imaging,site,roundFor,requested}=options;
    // A valid shared range can miss this particular target.
    const session=ablClipSession(result,requested,true);
-   if(!session){lines.push('','**Imaging sequence** · No usable time in this range.');return;}
+   if(!session){ablReportAlert(lines,'WARNING','No usable time in this range. Adjust the imaging times or reset them to use the full night.');return null;}
    const {mode,filters}=roundFor(result);
    const run=ablScheduleRoundSet(session,night,result,site,imaging,mode,filters);
    const {ordered,plan,cut,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=run;
-   // A library graph must show the exact blocks used to write this report.
-   if(options.onSchedule)options.onSchedule(ablPlotSchedule(run));
    const duration=ablSequenceDuration,stamp=t=>ablSequenceLocal(t,period).join(' ');
    const narrow=mode.startsWith('H')?' (H = Hα, '+(mode.includes('S')?'S = S II, ':'')+'O = O III)':'';
    lines.push('','### Imaging sequence · '+mode+narrow,'',
       '- **Integration** '+duration(plan.seconds)+' · Exposure budget '+duration(budget/1000)+
          ' · '+(session.custom?'Usable in range ':'Usable ')+duration(session.usable/1000),
       '- **Operation time** '+ablOverheadMinutes(reserved)+(flipTime?' including '+ablOverheadMinutes(flipTime)+' for the flip':''));
-   if(session.custom)lines.push('- **Imaging windows** '+session.windows.map(([a,b])=>stamp(a)+' – '+stamp(b)).join(' · ')+
-      (session.clipped?' (trimmed to usable time)':''));
-   if(!cut&&plan.overrun)lines.push('- **Overrun** '+duration(plan.overrun/efficiency)+' past the usable window');
+   if(session.custom)lines.push('- **Imaging windows** '+session.windows.map(([a,b])=>stamp(a)+' – '+stamp(b)).join(' · '));
    if(plan.adjusted)lines.push('- Filter ratios adjusted for available darkness.');
    if(plan.reordered)lines.push('- Twilight priority applied. Rounds are grouped by integration time.');
-   if(!plan.seconds)lines.push('','No balanced group of whole exposures fits in the available time.');
+   if(session.clipped)ablReportAlert(lines,'NOTE','The requested times extend outside the usable windows. Only the overlap is scheduled.');
+   if(!cut&&plan.overrun)ablReportAlert(lines,'WARNING','**Overrun** '+duration(plan.overrun/efficiency)+
+      ' past the usable window. Enable Cut final round to finish within the window.');
+   for(const [a,b] of pauses){
+      const wait=waits.find(([,end])=>end===a);
+      ablReportAlert(lines,'IMPORTANT','**Meridian flip** · '+stamp(a)+' – '+stamp(b)+' local.'+
+         (wait?' Hold new exposures from '+stamp(wait[0])+'.':'')+' Check framing and guiding before resuming.');
+   }
+   if(!plan.seconds)ablReportAlert(lines,'WARNING','No balanced group of whole exposures fits in the available time.');
    else{
-      ablMarkdownTable(lines,['Filter','Exposure (s)','Frames/round','Total frames','Integration','Rounds']);
+      ablMarkdownTable(tables,['Done','Filter','Exposure (s)','Frames/round','Total frames','Integration','Rounds']);
       ordered.forEach((f,i)=>{
          const count=plan.totals[i];
-         lines.push(ablMarkdownRow([f.name,f.seconds,f.frames,count,duration(count*f.seconds),ablFilterRounds(count,f.frames)]));
+         // Only our own markers are markup. User-provided table cells stay escaped.
+         tables.push('| '+(count?'[ ]':'—')+' '+ablMarkdownRow([f.name,f.seconds,f.frames,count,duration(count*f.seconds),ablFilterRounds(count,f.frames)]));
       });
    }
    if(plan.seconds||pauses.length){
-      ablMarkdownTable(lines,['Round','Start (local)','End (local)','Filter sequence and notes']);
+      ablMarkdownTable(tables,['Round','Start (local)','End (local)','Filter sequence and notes']);
       ablVisitRoundRows(plan,ordered,period,finish,localClock,pauses,waits,(number,start,end,notes)=>{
-         lines.push(ablMarkdownRow([number,stamp(start),stamp(end),notes]));
+         tables.push(ablMarkdownRow([number,stamp(start),stamp(end),notes]));
       });
    }
+   return ablPlotSchedule(run);
 }
 
 // Each target is an alternative for this night. Use the already ranked
@@ -4835,6 +4847,11 @@ function ablPlanningMarkdown(night,rows,scope='All results',options={}){
       '- **Meridian flip** '+(site.flipEnabled?site.flipDurationMinutes+' min at upper transit':'off')+
          ' · Imaging operations '+imaging.overhead+'%'];
    if(from||to)lines.push('- **Requested imaging time** '+md(from||'Auto')+' – '+md(to||'Auto')+' (local)');
+   lines.push('','## Night checklist','',
+      '- [ ] Verify the site, local UTC offset and weather forecast.',
+      '- [ ] Check the camera temperature, focus and guiding.',
+      '- [ ] Confirm the filter order and exposure times before starting.',
+      '- [ ] Review and back up the subframes after imaging.');
    lines.push('','## Ranked targets · '+md(scope)+' ('+rows.length+')','',
       (rows.length>1?'Each sequence is an independent plan for the same night. ':'')+
       'Durations use h:mm:ss. Times are approximate and use the fixed site offset. A vertical bar in a sequence marks a gap.');
@@ -4862,7 +4879,25 @@ function ablPlanningMarkdown(night,rows,scope='All results',options={}){
       }
       if(rec.catalogSummary!==rec.objectType)ablMarkdownNotes(lines,'Catalog information',rec.catalogSummary);
       ablMarkdownNotes(lines,'Comments',rec.comments);
-      if(r.windows.length)ablMarkdownSequence(lines,night,r,{imaging,site,roundFor,requested,onSchedule:options.onSchedule});
+      // Render each graph from the same run as its frame counts and round
+      // times. Never borrow the selected row's plot for another target.
+      const sequence=[],tables=[];
+      let schedule=null;
+      if(!r.windows.length)
+         ablReportAlert(lines,'WARNING',r.missing?'Missing coordinates. Set RA and Dec to calculate visibility.':
+            md(r.status)+'. No imaging sequence is available for this night.');
+      else{
+         if(!ablHasUsableTime(r,night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES))
+            ablReportAlert(lines,'NOTE','Usable time is below the configured minimum. Check this shorter plan before imaging.');
+         schedule=ablMarkdownSequence(sequence,tables,night,r,{imaging,site,roundFor,requested});
+      }
+      const pictures=options.illustrate&&!r.missing?options.illustrate(r,index,schedule):{};
+      // Put time-critical notices above the graph, and keep the chart
+      // below the round table so it cannot separate times from exposures.
+      for(const line of sequence)lines.push(line);
+      if(pictures.plot)lines.push('',pictures.plot);
+      for(const line of tables)lines.push(line);
+      if(pictures.finder)lines.push('','### Finder chart','',pictures.finder);
    }
    lines.push('','---','','Generated by Astro Bucket List '+ABL_VERSION+' for PixInsight.');
    if(simbad)lines.push('','This report uses data from SIMBAD, operated at CDS, Strasbourg, France.');
@@ -4915,8 +4950,8 @@ function ablExportPlan(night,rows,path,scope='All results',options={}){
    let ext=File.extractExtension(path).toLowerCase();
    if(ext==='.csv')TGFileProtection.writeTextFile(path,ablPlanningCSV(night,rows),'Observing plan export');
    else if(ext==='.pdf')ablWritePlanPDF(night,rows,path,scope,options);
-   else if(ext==='.md')TGFileProtection.writeTextFile(path,ablPlanningMarkdown(night,rows,scope,options),'Observing plan export');
-   else throw Error('Choose a filename ending in .csv, .pdf or .md.');
+   else if(ext==='.md'||ext==='.xpsm')ablExportReport(night,rows,path,scope,options,ext==='.xpsm');
+   else throw Error('Choose a filename ending in .csv, .pdf, .md or .xpsm.');
    return path;
 }
 
@@ -6463,7 +6498,9 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    };
    this.chooseExportPath=()=>{
       const d=new SaveFileDialog;d.caption='Export observing plan';
-      d.filters=[['Markdown observing report','*.md'],['CSV table','*.csv'],['PDF document','*.pdf']];
+      const formats=[['Markdown observing report','*.md'],['CSV table','*.csv'],['PDF document','*.pdf']];
+      if(ablLibraryAvailable())formats.splice(1,0,['PixInsight Markdown document','*.xpsm']);
+      d.filters=formats;
       d.defaultExtension='md';d.overwritePrompt=true;d.initialPath='Observing-plan-'+this.date+'.md';
       return manager.executeDialog(d)?d.filePath:'';
    };
@@ -6486,12 +6523,21 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       }
       const path=this.chooseExportPath();if(!path)return false;
       rows=currentRows();
-      const markdown=File.extractExtension(path).toLowerCase()==='.md';
-      const options=markdown?this.sequence.reportOptions():ablPDFOptions(manager.previewPreferences);
-      ablBusy(manager,'Exporting observing plan…',()=>ablExportPlan(night,rows,path,scope,options),false);
-      showMessage('Plan exported: '+path+(options.report?' · '+options.report:''));return true;
+      const ext=File.extractExtension(path).toLowerCase(),markdown=ext==='.md'||ext==='.xpsm';
+      const options=markdown?{...this.sequence.reportOptions(),manager,
+         pictures:ablReportPictures(this.reportImages.currentItem,ext==='.xpsm')}:ablPDFOptions(manager.previewPreferences);
+      const write=()=>ablExportPlan(night,rows,path,scope,options);
+      if(markdown&&(options.pictures.plot||options.pictures.finder)&&rows.length>1){
+         const progress=new ABLReportProgress(manager,rows.length,write);
+         options.progress=progress.updateProgress;
+         const completed=manager.executeDialog(progress);
+         if(progress.failure)throw progress.failure;
+         if(!completed){showMessage('Report export cancelled.');return false;}
+      }else ablBusy(manager,'Exporting observing plan…',write,false);
+      showMessage((ext==='.xpsm'?'Document saved. Open in PixInsight: ':'Plan exported: ')+path+(options.report?' · '+options.report:''));return true;
    };
-   this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),'Export the current target when focused, otherwise the chosen Results. Markdown (.md) includes comments and imaging sequences. CSV and PDF are also available. All formats include site coordinates.');this.exportButton.enabled=false;
+   this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),
+      'Export the focused target or chosen Results. Markdown is the default. Choose a PixInsight document (.xpsm) for a single file with charts on build 1727 or later. CSV and PDF are also available. Reports include site coordinates.');
    this.libraryButton=ablButton(this.actionsGroup,'Export library…',()=>manager.safe(()=>this.exportPlan(true)),
       ablLibraryAvailable()?'Save the focused target or chosen Results as a PixInsight library with one observing report per target.':'Library export requires PixInsight 1.9.6 build 1727 or later.');
    this.libraryButton.enabled=false;
@@ -6521,7 +6567,12 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    addRow(this.rankGroup,'Results:',rankWidth,this.exportScope);
    addRow(this.actionsGroup,'',0,this.exportButton,this.libraryButton,this.planListButton);
    this.view=ablPlanningViewCombo(this.actionsGroup);
-   addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view);
+   const imagesLabel=new Label(this.actionsGroup);imagesLabel.text='Report images:';
+   this.reportImages=new ComboBox(this.actionsGroup);
+   for(const label of ['Automatic','None','Altitude + filters','Finder chart','Both'])this.reportImages.addItem(label);
+   this.reportImages.currentItem=0;this.reportImages.adjustToContents();this.reportImages.setFixedWidth();
+   imagesLabel.toolTip=this.reportImages.toolTip='Export plan only. Automatic keeps .md text-only and includes both charts in a PixInsight document. Illustrated .md reports need the image folder saved beside them. CSV and PDF are unchanged.';
+   addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view,imagesLabel,this.reportImages);
    addRow(this.actionsGroup,'',0,this.focusOnly,this.stopButton,this.retryButton);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
    this.controlsSection.sizer=new HorizontalSizer;this.controlsSection.sizer.spacing=8;
@@ -10505,16 +10556,178 @@ function ablLibraryImage(image,id,temporary){
    }finally{if(preview)preview.clear();bitmap.clear();}
 }
 
+// Automatic keeps the usual .md export a single text file. A document
+// icon can carry both charts without an external image directory.
+function ablReportPictures(index,document){
+   const both=index===4||index===0&&document;
+   return {plot:both||index===2,finder:both||index===3};
+}
+function ablReportTemp(files,ext){
+   const file=TGFileProtection.assertOutsideInstallation(
+      File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-night-',ext),'Temporary observing report file');
+   if(File.exists(file)||File.directoryExists(file))throw Error('Temporary report path is occupied.');
+   files.push(file);return file;
+}
+function ablReportAttachment(temporary,text){
+   const path=temporary('.md');
+   File.writeTextFile(path,text);
+   return ablCubeAttachment(path);
+}
+function ablReportPNG(path,image){
+   const bitmap=image.render();
+   try{bitmap.save(path);}finally{bitmap.clear();}
+   // A bad image must fail the export before an older report is replaced.
+   const check=new Bitmap(path);
+   try{
+      if(check.isNull||check.width!==image.width||check.height!==image.height)
+         throw Error('Cannot verify a report image.');
+   }finally{check.clear();}
+}
+function ablReportResource(temporary,name,image){
+   const file=temporary('.png');
+   ablReportPNG(file,image);
+   return {name,attachment:ablCubeAttachment(file)};
+}
+
+// Only generated filenames enter the Markdown links and XPSM attributes.
+// A standalone document has workspace placement. A document inside a
+// library gets its placement from the enclosing item.
+function ablReportDocumentXML(id,report,resources,title=''){
+   const attrs=title?' id="'+id+'" xpos="160" ypos="160" workspace="Workspace01"':'';
+   const file=(name,a)=>'<file path="'+name+'"'+ablLibraryLocation(a)+'/>';
+   return '<document name="'+id+'.md"'+attrs+'>'+
+      ablLibraryDescription(title||'Observing windows and imaging sequence')+file(id+'.md',report)+
+      resources.map(r=>file(r.name,r.attachment)).join('')+'</document>';
+}
+function ablReportIllustrations(manager,night,result,site,schedule,pictures,tick,store,native){
+   const entries={};
+   function add(name,caption,create){
+      tick(caption);
+      const image=create();
+      try{
+         const link=store(name,image);
+         // Width is a PixInsight extension. Keep external .md files portable.
+         return '!['+caption+']('+link+')'+(native?'{width=100%}':'');
+      }finally{image.free();}
+   }
+   if(pictures.plot)entries.plot=add('Altitude',schedule?'Altitude and filter sequence':'Altitude plot',
+      ()=>ablLibraryPlot(night,result,site,schedule));
+   if(pictures.finder)entries.finder=add('Finder_chart','Finder chart',()=>ablCubePreview(manager,result.record,true));
+   return entries;
+}
+
+function ablExportReport(night,rows,path,scope,options,native){
+   if(native&&!ablLibraryAvailable())throw Error('Document icons require PixInsight 1.9.6 build 1727 or later.');
+   const pictures=options.pictures??ablReportPictures(0,native);
+   const temps=[],resources=[],created=[];
+   const temporary=ext=>ablReportTemp(temps,ext);
+   const update=(label,fraction)=>{
+      if((options.progress&&!options.progress(label,fraction))||console.abortRequested)throw Error('Cancelled.');
+   };
+   let folder='',directory='',published=false;
+   // Create a fresh sibling directory only if an actual chart is produced.
+   // Replacing a report must never overwrite files used by the old report.
+   const savePNG=(name,image)=>{
+      if(!directory){
+         const token=ABL.uuid().slice(1,13);
+         folder='ABL-images-'+token;
+         const dir=TGFileProtection.assertOutsideInstallation(path.slice(0,path.lastIndexOf('/')+1)+folder,'Report images');
+         if(File.exists(dir)||File.directoryExists(dir))throw Error('Report image folder is occupied.');
+         File.createDirectory(dir);
+         directory=dir;
+      }
+      const file=TGFileProtection.assertOutsideInstallation(directory+'/'+name,'Report image');
+      if(File.exists(file)||File.directoryExists(file))throw Error('Report image path is occupied.');
+      created.push(file);
+      ablReportPNG(file,image);
+      return folder+'/'+name;
+   };
+   const illustrate=(row,index,schedule)=>{
+      const tick=label=>update((index+1)+' / '+rows.length+' · '+row.record.designation+' · '+label,.85*index/rows.length);
+      return ablReportIllustrations(options.manager,night,row,options.site??night.preferences,schedule,pictures,tick,
+         (kind,image)=>{
+            const name='target-'+(index+1)+'-'+kind+'.png';
+            if(!native)return savePNG(name,image);
+            resources.push(ablReportResource(temporary,name,image));
+            return name;
+         },native);
+   };
+   try{
+      const text=ablPlanningMarkdown(night,rows,scope,{...options,illustrate});
+      update('Writing report…',.85);
+      if(native){
+         const id='ABL_Report_'+night.period.date.replace(/-/g,'_');
+         const title='Observing report · '+night.period.date+' · '+night.preferences.siteName+' · '+scope;
+         const report=ablReportAttachment(temporary,text),parts=[{attachment:report},...resources];
+         const {header,end}=ablXpsmLayout(parts,()=>ByteArray.stringToUTF8([
+            '<?xml version="1.0" encoding="UTF-8"?>','<xpsm version="1.1" xmlns="http://www.pixinsight.com/xpsm">',
+            ablReportDocumentXML(id,report,resources,title),'</xpsm>'].join('\n')+'\n'));
+         let done=0;
+         ablPublishCube(path,header,end,parts,phase=>update(phase+' document…',.85+.15*done++/(2*parts.length)));
+      }else{
+         TGFileProtection.writeTextFile(path,text,'Observing plan export');
+         if(folder)options.report='Keep the '+folder+' folder beside this file.';
+      }
+      published=true;
+   }finally{
+      for(const path of temps)ablRemoveCubeTemp(path);
+      if(!published&&directory){
+         for(const path of created)ablRemoveCubeTemp(path);
+         try{TGFileProtection.removeDirectory(directory,'Incomplete report image folder');}
+         catch(e){console.warningln('Report image folder remains at '+directory+' · '+String(e));}
+      }
+   }
+}
+
+// Keep the active plan fixed while the user can stop a batch between
+// renderings, during staging, or before the final replacement.
+class ABLReportProgress extends Dialog { constructor(manager,count,write){
+   super(manager);
+   this.windowTitle='Export observing report';this.autoDefaultButton=false;
+   this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=8;
+   const label=new Label(this);label.useRichText=false;label.text='Preparing '+count+' targets…';
+   label.setFixedWidth(this.logicalPixelsToPhysical(460));this.sizer.add(label);
+   const meter=new Control(this);meter.setFixedHeight(this.logicalPixelsToPhysical(8));
+   let fraction=0,stopped=false,running=false;
+   meter.onPaint=()=>{
+      const g=new Graphics(meter);
+      try{
+         g.fillRect(meter.boundsRect,new Brush(0xffc2c8ce));
+         if(fraction>0)g.fillRect(0,0,Math.round(meter.width*fraction),meter.height,new Brush(0xff227bb7));
+      }finally{g.end();}
+   };
+   this.sizer.add(meter);
+   const stop=()=>{stopped=true;this.stopButton.enabled=false;label.text='Stopping…';};
+   this.stopButton=ablButton(this,'Stop',stop);
+   const row=new HorizontalSizer;row.addStretch();row.add(this.stopButton);this.sizer.add(row);
+   this.updateProgress=(text,value)=>{
+      label.text=text;fraction=value;meter.update();CoreApplication.processEvents();
+      return !stopped;
+   };
+   this.timer=new Timer(.01,false,this);
+   this.timer.onTimeout=()=>{
+      if(stopped)return this.cancel();
+      let success=false;
+      running=true;
+      try{ablBusy(null,'Exporting observing report…',write,false);success=true;}
+      catch(e){if(!stopped&&!console.abortRequested)this.failure=e;}
+      finally{running=false;}
+      if(success)this.ok();else this.cancel();
+   };
+   this.onClose=()=>{if(!running)return true;stop();return false;};
+   this.onShow=()=>this.timer.start();
+   this.onHide=()=>{this.timer.stop();if(running)stop();};
+   this.adjustToContents();this.setFixedSize();
+}}
+
 // Within a library, instances belong to their item or face. Images on
 // multiple faces and in the tree point at a single verified attachment.
 function ablLibraryTargetXML(target,index){
-   const {id,description,report,shortcut,images}=target;
+   const {id,description,report,resources,shortcut,images}=target;
    const items=[];
    const add=(name,type,xml)=>items.push(ablLibraryItem(name,type,items.length,xml));
    if(shortcut)add('Open_target','process',shortcut);
-   add('Observing_report','document','<document name="'+id+'.md">'+
-      ablLibraryDescription('Observing windows and imaging sequence')+
-      '<file path="'+id+'.md"'+ablLibraryLocation(report)+'/></document>');
+   add('Observing_report','document',ablReportDocumentXML(id,report,resources));
    for(const [name,image] of images)add(name,'image',image.xml());
    if(shortcut){
       const faces=['Open_target','Finder_chart','DSS2_Red','Altitude','Processing','Final'].map((name,i)=>{
@@ -10544,12 +10757,7 @@ function ablExportNightLibrary(manager,night,rows,scope,reportOptions,options,pa
    if(options.link&&(manager.dirty||!manager.path||!File.exists(manager.path)))
       throw Error('Save your collection before including target shortcuts.');
    const targets=[],parts=[],temps=[];
-   const temporary=ext=>{
-      const file=TGFileProtection.assertOutsideInstallation(
-         File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-night-',ext),'Temporary library file');
-      if(File.exists(file)||File.directoryExists(file))throw Error('Temporary library path is occupied.');
-      temps.push(file);return file;
-   };
+   const temporary=ext=>ablReportTemp(temps,ext);
    const update=(label,fraction)=>{
       if(!progress(label,fraction)||console.abortRequested)throw Error('Cancelled.');
    };
@@ -10565,34 +10773,34 @@ function ablExportNightLibrary(manager,night,rows,scope,reportOptions,options,pa
          const id='T'+String(i+1).padStart(String(rows.length).length,'0')+'_'+ablCubeId(r).slice(4);
          const description=ablLibraryDescription(heading+' · '+result.status+
             (result.best?' · '+ablPlanningRange(result.best,night.period,true):''));
-         let schedule=null;
-         const text=ablPlanningMarkdown(night,[result],scope,{...reportOptions,onSchedule:s=>{schedule=s;}});
-         const file=temporary('.md');
-         File.writeTextFile(file,text);
-         const report=ablCubeAttachment(file);
-         parts.push({attachment:report});
-         const images=new Map;
+         const images=new Map,resources=[];
+         // The document viewer reads PNG resources. Keep the corresponding
+         // editable XISF images in the tree, reusing the same rendering.
+         const illustrate=(row,index,schedule)=>ablReportIllustrations(manager,night,row,reportOptions.site??night.preferences,
+            schedule,options,tick,(name,image)=>{
+               const resource=ablReportResource(temporary,name+'.png',image);
+               resources.push(resource);
+               images.set(name,ablLibraryImage(image,id+'_'+name,temporary));
+               return resource.name;
+            },true);
+         const text=ablPlanningMarkdown(night,[result],scope,{...reportOptions,illustrate});
+         const report=ablReportAttachment(temporary,text);
+         parts.push({attachment:report},...resources);
          let shortcut='';
          if(options.link){
             const xml=ablCubeInstance(manager.path,r).toSource('XPSM 1.0').trim();
             if(!/^<instance\b[^>]*\bclass="Script"/.test(xml))throw Error('Cannot serialize the target shortcut.');
             shortcut=xml.replace(/^(<instance\b[^>]*?)\s+id="[^"]*"/,'$1');
          }
-         const attach=(name,create)=>{
-            tick(name.replace(/_/g,' '));
-            const image=create();
-            try{
-               const part=ablLibraryImage(image,id+'_'+name,temporary);
-               images.set(name,part);parts.push(part);
-            }finally{image.free();}
-         };
-         if(!result.missing){
-            if(options.plot)attach('Altitude',()=>ablLibraryPlot(night,result,reportOptions.site??night.preferences,schedule));
-            if(options.finder)attach('Finder_chart',()=>ablCubePreview(manager,r,true));
-            if(options.dss)attach('DSS2_Red',()=>ablCubePreview(manager,r,false,()=>progress(
-               (i+1)+' / '+rows.length+' · '+r.designation+' · DSS2 Red',.8*i/rows.length)));
+         if(options.dss&&!result.missing){
+            tick('DSS2 Red');
+            const image=ablCubePreview(manager,r,false,()=>progress(
+               (i+1)+' / '+rows.length+' · '+r.designation+' · DSS2 Red',.8*i/rows.length));
+            try{images.set('DSS2_Red',ablLibraryImage(image,id+'_DSS2_Red',temporary));}
+            finally{image.free();}
          }
-         targets.push({id,description,report,shortcut,images});
+         for(const image of images.values())parts.push(image);
+         targets.push({id,description,report,resources,shortcut,images});
       }
       update('Preparing library',.8);
       const {header,end}=ablXpsmLayout(parts,()=>ablLibraryHeader(night,scope,targets));
