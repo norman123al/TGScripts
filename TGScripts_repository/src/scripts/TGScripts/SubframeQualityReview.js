@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.3.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.4.0 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.3.0';
+const SQR_VERSION='1.4.0';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -70,7 +70,7 @@ const SQR_TRAIL_REVIEW_LIMIT=40;
  * corner measurement is opt-in, and no rejection flag is an option. */
 function sqrDefaults(){return {wbpp:'',originals:'',destination:'',wbppImport:null,observingSite:null,siteHeadersOnly:false,percent:10,measureCorners:false,reference:'best',trailWidth:9,
    patch:22,autoCornerSize:true,margin:2,minStars:10,signalWeight:40,starsWeight:15,fwhmWeight:100,eccentricityWeight:40,cornerWeight:20,backgroundWeight:20,skyScoreKPI:'skyQuality',belowMeanWeight:20,guideWeight:25,correlationOnly:false,rankOfRanks:false,
-   maxFits:2000,displaySTF:true,blinkView:'normal',alignBrightness:true,localContrast:false,removeGradient:false,removeMasterGradient:false,removeRecoveryGradient:false,
+   maxFits:2000,displaySTF:true,blinkView:'normal',splitPosition:0.5,alignBrightness:true,localContrast:false,removeGradient:false,removeMasterGradient:false,removeRecoveryGradient:false,
    blinkInterval:.75,mosaicCornerPercent:10,regionRotation:'off',reviewOrder:0,reviewReverse:false,histogramOrder:'value',scatterX:'0:fwhm',scatterY:'0:signal',logFolder:'',logTimeZone:'auto',logUTCOffset:0,guidingMode:'available',qualityCollapsed:false,inputsCollapsed:false,reviewInfoCollapsed:false,messagesCollapsed:false,
    fwhmEnabled:true,fwhmAperture:0,fwhmSeeing:0,fwhmGoodPercent:115,fwhmMediumPercent:135,fwhmSeeingGood:1.5,fwhmSeeingMedium:2.5,fwhmAltitude:45,fwhmOptics:0,fwhmWavelengths:{},
    bortleClass:6,sqmReading:0,sqmTime:'',sqmTimeFromLog:false,recommendation:{snrPercent:95,minFrames:20,includeRejected:false,useROI:false,roi:null,geometry:null,plotKPI:'score'}};}
@@ -7377,7 +7377,7 @@ function sqrInstallPixelReadout(viewer,bitmapProvider){
    const label=(control,text)=>{if(control.text!==text)control.text=text;};
    viewer.refreshPixelReadout=()=>{
       let pos=pointer&&viewer.isValid?viewer.viewportToImage(pointer.x,pointer.y):null;
-      let values=pos?sqrPreviewPixel(bitmapProvider(),Math.floor(pos.x),Math.floor(pos.y)):null;
+      let values=pos?sqrPreviewPixel(bitmapProvider(pointer.x),Math.floor(pos.x),Math.floor(pos.y)):null;
       label(viewer.xValue_Label,values?format('%8.2f',pos.x):'---');label(viewer.yValue_Label,values?format('%8.2f',pos.y):'---');
       label(viewer.pixelValue_Label,values?values.map((v,c)=>(values.length===3?['R ','G ','B '][c]:'')+v.toFixed(6)).join('  '):'---');
    };
@@ -7390,6 +7390,139 @@ function sqrInstallPixelReadout(viewer,bitmapProvider){
    viewport.onHide=function(){if(hide)hide.call(this);viewer.clearPixelReadout();};
    viewport.onPaint=function(x0,y0,x1,y1){if(paint)paint.call(this,x0,y0,x1,y1);viewer.refreshPixelReadout();};
 }
+// Split the visible image, not the whole sensor or the empty viewport margins.
+// ImageView owns the left preview and all navigation. Paint the other preview
+// through the same transform, clipping in viewport pixels even at fractional zoom.
+function sqrInstallBlinkViewer(view,box,frames,side,refresh){
+   const vp=view.scrollbox.viewport,hit=vp.logicalPixelsToPhysical(7);
+   const cursor=new Cursor(StdCursor.HorizontalSize);
+   let drag=null,oldCursor=null;
+   const reduced=[null,null];
+   const active=()=>box.choice==='split'&&frames()?.length===2&&view.isValid;
+   function layout(){
+      if(!active())return null;
+      const b=frames()[0],origin=view.imageToViewport(0,0),end=view.imageToViewport(b.width,b.height);
+      const left=Math.max(0,origin.x),right=Math.min(vp.width,end.x);
+      const top=Math.max(0,origin.y),bottom=Math.min(vp.height,end.y);
+      if(right<=left||bottom<=top)return null;
+      return {origin,left,right,top,bottom,scale:(end.x-origin.x)/b.width,x:Math.round(left+box.splitPosition*(right-left))};
+   }
+   function hover(on){
+      if(on){
+         if(!oldCursor)oldCursor=vp.cursor;
+         vp.cursor=cursor;
+      }else if(oldCursor){vp.cursor=oldCursor;oldCursor=null;}
+   }
+   view.clearSplit=()=>{
+      drag=null;hover(false);
+      for(const c of reduced)c?.bitmap.clear();
+      reduced.fill(null);
+   };
+   // Switching between Normal and Split needs no image I/O, STF or filtering.
+   box.refreshSplit=()=>{
+      view.clearSplit();refresh();vp.update();view.refreshPixelReadout();
+   };
+   function paintRight(g,s){
+      const i=1-side(),b=frames()[i];
+      g.pushState();
+      try{
+         g.resetTransformation();
+         g.clipRect=new Rect(s.x,0,vp.width,vp.height);
+         g.translateTransformation(s.origin.x,s.origin.y);
+         if(s.scale>=1)g.drawScaledBitmap(0,0,Math.round(b.width*s.scale),Math.round(b.height*s.scale),b);
+         else{
+            // Match ImageView's integer reduction, including partial edge pixels.
+            // Reuse both sides during playback. A new pair or zoom replaces them.
+            const zoom=-Math.round(1/s.scale);
+            if(reduced[i]?.source!==b||reduced[i].zoom!==zoom){
+               reduced[i]?.bitmap.clear();reduced[i]=null;
+               const im=b.toImage();
+               try{reduced[i]={source:b,zoom,bitmap:im.render(zoom,false,true)};}
+               finally{im.free();}
+            }
+            g.drawBitmap(0,0,reduced[i].bitmap);
+         }
+      }finally{g.popState();}
+   }
+   view.onCustomPaint=g=>{
+      const s=layout();
+      if(!s){
+         if(!side())view.paintSelected?.(g);
+         view.paintShared?.(g);
+         return;
+      }
+      paintRight(g,s);
+      // A recovery mask belongs to the selected light. A master's ROI applies
+      // to both sides, even after Play or Step swaps the previews.
+      if(view.paintSelected){
+         g.pushState();
+         try{
+            g.resetTransformation();
+            g.clipRect=new Rect(side()?s.x:0,0,side()?vp.width:s.x,vp.height);
+            g.translateTransformation(s.origin.x,s.origin.y);
+            g.scaleTransformation(s.scale,s.scale);
+            view.paintSelected(g);
+         }finally{g.popState();}
+      }
+      view.paintShared?.(g);
+      g.pushState();
+      try{
+         g.resetTransformation();
+         const y=Math.round((s.top+s.bottom)/2),unit=vp.logicalPixelsToPhysical(1);
+         g.antialiasing=true;
+         for(const pen of [new Pen(0xcd111820,3*unit),new Pen(0xfffafafa,unit)]){
+            g.pen=pen;
+            g.drawLine(s.x,s.top,s.x,s.bottom);
+            if(s.bottom-s.top>2*hit)for(const d of [-1,1])for(const v of [-1,1])
+               g.drawLine(s.x+d*hit,y,s.x+d*3*unit,y+v*4*unit);
+         }
+      }finally{g.popState();}
+   };
+   const down=vp.onMousePress,move=vp.onMouseMove,up=vp.onMouseRelease,leave=vp.onLeave,hide=vp.onHide;
+   const over=(s,x,y)=>s&&y>=s.top&&y<=s.bottom&&Math.abs(x-s.x)<=hit;
+   function slide(s,x){
+      box.splitPosition=Math.max(0,Math.min(1,(x-drag-s.left)/(s.right-s.left)));
+      vp.update();
+   }
+   vp.onMousePress=function(x,y,b,buttons,mods){
+      const s=layout();
+      if(b===MouseButton.Left&&!mods&&!view.scrolling&&over(s,x,y)){drag=x-s.x;hover(true);}
+      else{hover(false);down.call(this,x,y,b,buttons,mods);}
+   };
+   vp.onMouseMove=function(x,y,buttons,mods){
+      const s=layout();
+      if(drag!==null&&s){slide(s,x);return;}
+      hover(false);move.call(this,x,y,buttons,mods);
+      if(!buttons&&!mods&&over(s,x,y))hover(true);
+   };
+   vp.onMouseRelease=function(x,y,b,buttons,mods){
+      if(drag!==null&&b===MouseButton.Left){
+         const s=layout();
+         if(s)slide(s,x);
+         drag=null;hover(over(layout(),x,y));refresh();
+      }else up.call(this,x,y,b,buttons,mods);
+   };
+   vp.onLeave=function(){hover(false);if(leave)leave.call(this);};
+   vp.onHide=function(){view.clearSplit();if(hide)hide.call(this);};
+   const displayed=x=>{
+      const s=layout(),i=side();
+      return frames()?.[s&&x>=s.x?1-i:i];
+   };
+   view.onCursorBackground=(x,y)=>{
+      if(!active())return null;
+      const b=displayed(view.imageToViewport(x,y).x);
+      return x>=0&&y>=0&&x<b.width&&y<b.height?b.pixel(Math.floor(x),Math.floor(y)):null;
+   };
+   sqrInstallPixelReadout(view,displayed);
+}
+function sqrSplitTitle(side,selected,reference,path,refPath){
+   const label=(title,file)=>{
+      const name=sqrFileName(file);
+      return title+' · '+(name.length>36?name.slice(0,10)+'…'+name.slice(-25):name);
+   };
+   const a=label(selected,path),b=label(reference,refPath);
+   return 'Left · '+(side?b:a)+'    |    Right · '+(side?a:b);
+}
 // The comparison always reads selected image minus reference, even during
 // playback. Single-image rotation temporarily displays Normal on each tab.
 const SQR_BLINK_VIEWS={normal:'Normal view',absolute:'Absolute difference',positive:'Positive difference',
@@ -7400,24 +7533,44 @@ function sqrHasLocalContrast(){
    try{return typeof probe.localLaplacianFilter==='function';}
    finally{probe.free();}
 }
+function sqrDifferenceMode(key){
+   return key&&key!=='normal'&&key!=='split'?key:null;
+}
 function sqrBlinkViewSelector(parent,change){
-   const box=new ComboBox(parent),keys=Object.keys(SQR_BLINK_VIEWS);
-   for(const key of keys)box.addItem(SQR_BLINK_VIEWS[key]);
-   box.toolTip='Selected image minus reference. Absolute shows all changes, Positive shows brighter pixels and Negative shows dimmer pixels. Signed uses mid-gray for no change. Play alternates the result with the reference. Requires a pair.';
+   const box=new ComboBox(parent),keys=[...Object.keys(SQR_BLINK_VIEWS),'split'];
+   let choices;
+   box.toolTip='Split view: drag the vertical line to compare both images. Play or Step swaps sides. Difference views subtract the reference from the selected image. Signed uses mid-gray for no change.';
    const contrast=box.contrast=new CheckBox(parent);
    contrast.text='Local contrast';
-   contrast.toolTip='Enhance faint detail in Normal view only. Both previews are filtered once when loaded. Measurements and files stay unchanged.';
+   contrast.toolTip='Enhance faint detail in Normal and Split views. Both previews are filtered once when loaded. Measurements and files stay unchanged.';
    contrast.onCheck=change;
    box.hasLocalContrast=sqrHasLocalContrast();
    if(!box.hasLocalContrast)contrast.hide();
-   box.setPaired=(paired,available=true)=>{
+   // An unprepared original can be viewed alongside a reference, but the
+   // stars are not aligned yet. Keep arithmetic comparisons unavailable.
+   box.setPaired=(paired,available=true,aligned=true)=>{
+      if(!choices||box.aligned!==aligned){
+         box.aligned=aligned;
+         choices=aligned?keys:['normal','split'];
+         box.clear();
+         for(const key of choices)box.addItem(key==='split'?'Split view':SQR_BLINK_VIEWS[key]);
+      }
       box.enabled=!!paired;
-      const i=paired?keys.indexOf(box.choice):0;
-      contrast.enabled=!!available&&i===0;
+      const i=paired?Math.max(0,choices.indexOf(box.choice)):0;
+      contrast.enabled=!!available&&(i===0||choices[i]==='split');
       if(box.currentItem!==i)box.currentItem=i;
    };
-   box.restoreChoice=key=>{box.choice=keys.includes(key)?key:'normal';box.setPaired(box.enabled);};
-   box.onItemSelected=i=>{box.choice=keys[i];change();};
+   box.restoreChoice=(key,position)=>{
+      box.choice=keys.includes(key)?key:'normal';
+      box.splitPosition=Number.isFinite(position)&&position>=0&&position<=1?position:0.5;
+      box.setPaired(box.enabled);
+   };
+   box.onItemSelected=i=>{
+      const previous=box.aligned?sqrDifferenceMode(box.choice):null;
+      box.choice=choices[i];
+      if(!previous&&!sqrDifferenceMode(box.choice))box.refreshSplit();
+      else change();
+   };
    return box;
 }
 function sqrBlinkCaption(bitmap){
@@ -7426,7 +7579,7 @@ function sqrBlinkCaption(bitmap){
 // Separate preview settings from the native zoom and pan tools on all Blink tabs.
 function sqrAppendBlinkOptions(view,selector,stretch,align,gradient,...controls){
    const bar=view.toolBar_Control.sizer;
-   stretch.toolTip='Display STF uses the reference stretch for paired images in Normal view. In difference views, it amplifies changes around zero.';
+   stretch.toolTip='Display STF uses the reference stretch for Normal and Split views. In difference views, it amplifies changes around zero.';
    const divider=new Label(view.toolBar_Control);
    divider.setScaledFixedSize(1,18);
    divider.styleSheet='QLabel { background-color: palette(mid); }';
@@ -7588,7 +7741,7 @@ function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null,gradients=null){
    try{
       if(b&&(a.width!==b.width||a.height!==b.height||a.numberOfNominalChannels!==b.numberOfNominalChannels))
          throw new Error('Reference and registered frame must have identical dimensions and channels.');
-      const difference=b&&!o.rawGrid&&o.blinkView&&o.blinkView!=='normal'?o.blinkView:null;
+      const difference=b&&!o.rawGrid?sqrDifferenceMode(o.blinkView):null;
       sqrAssignPreview(da,a,rect);if(b)sqrAssignPreview(db,b,rect);
       if(o.removeGradient){
          sqrFlattenPreview(da,a,rect,gradients?gradients[0]:sqrBlinkGradient(a));
@@ -7641,7 +7794,7 @@ function sqrReferenceDisplay(path,o,rect,cache,bands){
    }catch(e){if(bitmap)bitmap.clear();throw e;}finally{if(source)source.free();crop.free();}
 }
 function sqrFrames(path,reference,o,rect,isMaster=false,cache=null,bands=null,refBands=null){
-   if(cache&&(!o.blinkView||o.blinkView==='normal')){
+   if(cache&&!sqrDifferenceMode(o.blinkView)){
       const display=sqrReferenceDisplay(reference,o,rect,cache,refBands);
       return [sqrRotationFrame(path,o,rect,display,isMaster,bands).bitmap,display.bitmap];
    }
@@ -8259,7 +8412,7 @@ class SQRComparisonBlink {
          page.ownerDialog.syncOptions();
       };
       this.difference=sqrBlinkViewSelector(page,change);
-      if(!masters)this.difference.toolTip+=' Use Prepare recovery to align the original before comparing pixels.';
+      if(!masters)this.difference.toolTip+=' Prepare recovery aligns the stars and enables difference views.';
       this.restore(o);
       this.mode.onItemSelected=()=>{if(this.mode.currentItem>=2)this.rotation.currentItem=0;change();};
       this.rotation.onItemSelected=()=>{if(this.rotating&&this.sequence)this.mode.currentItem=masters?0:1;change();};
@@ -8289,13 +8442,13 @@ class SQRComparisonBlink {
       this.size.enabled=!!on&&this.mosaic;
       this.align.enabled=!!on&&!this.imageOnly;
       this.stretch.enabled=!!on;
-      this.difference.setPaired(on&&this.aligned&&this.wantsReference&&this.pairs?.[0]?.length===2,on);
+      this.difference.setPaired(on&&this.wantsReference&&this.pairs?.[0]?.length===2,on,this.aligned);
    }
    restore(o){
       const s=(this.masters?o.masterPlayback:o.recoveryPlayback)||{};
       const index=(box,i,fallback)=>Number.isInteger(i)&&i>=0&&i<box.numberOfItems?i:fallback;
       this.difference.contrast.checked=!!s.localContrast;
-      this.difference.restoreChoice(s.blinkView);
+      this.difference.restoreChoice(s.blinkView,s.splitPosition);
       this.mode.currentItem=index(this.mode,s.mode,this.masters?0:1);
       this.rotation.currentItem=index(this.rotation,s.rotation,0);
       this.region.currentItem=index(this.region,s.region,0);
@@ -8311,7 +8464,7 @@ class SQRComparisonBlink {
    }
    settings(){
       return {mode:this.mode.currentItem,rotation:this.rotation.currentItem,region:this.region.currentItem,blinkView:this.difference.choice,
-         localContrast:this.difference.contrast.checked,size:this.size.value,stretch:this.stretch.checked,align:this.align.checked,interval:this.page.interval.value};
+         splitPosition:this.difference.splitPosition,localContrast:this.difference.contrast.checked,size:this.size.value,stretch:this.stretch.checked,align:this.align.checked,interval:this.page.interval.value};
    }
    geometry(group,o){
       const full=[0,0,group.width,group.height];
@@ -8321,6 +8474,7 @@ class SQRComparisonBlink {
       return [regions[this.region.currentItem]||full];
    }
    clear(keepReference=false){
+      this.page.view.clearSplit();
       const cache=this.page.referenceCache;
       if(this.pairs)for(const pair of this.pairs)for(const b of pair)if(b!==cache.data?.bitmap)b.clear();
       this.pairs=null;this.key=null;
@@ -8330,7 +8484,7 @@ class SQRComparisonBlink {
    // reopens an image, fits another gradient or measures object SNR.
    render(path,reference,group,o){
       const p=this.page,rects=this.geometry(group,o),ref=this.wantsReference?reference:'';
-      const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,blinkView:ref&&this.aligned?this.difference.choice:'normal',
+      const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,blinkView:ref&&this.aligned?sqrDifferenceMode(this.difference.choice):null,
          removeGradient:p.removeGradient.checked,localContrast:this.difference.contrast.checked,rawGrid:this.aligned?null:[group.width,group.height]};
       const mode=JSON.stringify([rects,options,this.mode.currentItem,this.rotation.currentItem,group.master]);
       const key=JSON.stringify([mode,path,sqrFingerprint(path),ref,ref?sqrFingerprint(ref):'']);
@@ -8431,13 +8585,13 @@ class SQRRecoveryPage extends Control {
       this.view=new ImageView(this);
       this.list=sqrBlinkImageSelector(this,'Rejected original:');
       this.list.onItemSelected=()=>this.load();
-      sqrInstallPixelReadout(this.view,()=>this.frames[this.side]||null);
+      sqrInstallBlinkViewer(this.view,this.blink.difference,()=>this.frames,()=>this.side,()=>{this.updateCaption();owner.syncOptions();});
       this.view.onShow=()=>this.blink.reveal();
       this.removeGradient=sqrGradientControl(this,o.removeRecoveryGradient,()=>{this.load(true);owner.syncOptions();});
       sqrAppendBlinkOptions(this.view,this.blink.difference,this.blink.stretch,this.blink.align,this.removeGradient,this.overlay);
-      this.view.onCustomPaint=g=>{
+      this.view.paintSelected=g=>{
          const mask=this.entry?.borderMask;
-         if(!mask?.rects.length||!this.frames.length||this.side||!this.overlay.checked)return;
+         if(!mask?.rects.length||!this.frames.length||!this.overlay.checked)return;
          const brush=new Brush(0xb0ed4552);
          for(const r of mask.rects)sqrPreviewRects(this.blink.rect,r,(...box)=>g.fillRect(...box,brush));
          g.pen=new Pen(0xffffd451,0);sqrPreviewRects(this.blink.rect,mask.center,(...box)=>g.drawRect(...box));
@@ -8561,10 +8715,15 @@ class SQRRecoveryPage extends Control {
          this.include.enabled=!!entry?.approved&&!entry.returnedTo;this.view.reset();this.clearFrames();this.caption.text=String(e);}
    }
    showFrame(side){
-      const b=this.frames[side],e=this.entry;if(!b)return;
+      const b=this.frames[side];if(!b)return;
       this.side=side;
       this.blink.show(b);
-      let file=this.paths[this.list.currentItem],title=side?this.referenceLabel:!e?'Raw original':e.approved?'Recovered':'Aligned original';
+      this.updateCaption();
+   }
+   updateCaption(){
+      const side=this.side,b=this.frames[side],e=this.entry;
+      const file=this.paths[this.list.currentItem],selected=!e?'Raw original':e.approved?'Recovered':'Aligned original';
+      let title=side?this.referenceLabel:selected;
       let note='Raw preview. Use Prepare recovery to align the stars and enable difference views and mask inspection.';
       if(e){
          const mask=e.borderMask;
@@ -8575,9 +8734,11 @@ class SQRRecoveryPage extends Control {
       if(e?.returnedTo)note+=' Raw light returned.';
       else if(e?.returnError)note+=' Raw return unavailable. '+e.returnError;
       if(e?.approved&&Number.isFinite(e.score))note+=' Estimated Score '+sqrFmt(e.score,3)+'.';
-      if(this.blinkBest&&!this.ref&&this.blink.wantsReference)title+=' / No retained subframe. Select WBPP master.';
+      const split=this.blink.difference.choice==='split'&&this.frames.length===2;
+      if(split)title=sqrSplitTitle(side,selected,this.referenceLabel,file,this.ref);
+      else if(this.blinkBest&&!this.ref&&this.blink.wantsReference)title+=' / No retained subframe. Select WBPP master.';
       else if(this.blinkBest&&!side&&this.referenceLabel)title+=' / '+this.referenceLabel;
-      this.caption.text=(this.list.currentItem+1)+' / '+this.paths.length+' · '+sqrBlinkCaption(b)+title+this.blink.suffix+' · '+sqrFileName(side?this.ref:file)+'\n'+note;
+      this.caption.text=(this.list.currentItem+1)+' / '+this.paths.length+' · '+sqrBlinkCaption(b)+title+this.blink.suffix+(split?'':' · '+sqrFileName(side?this.ref:file))+'\n'+note;
    }
    prepare(){
       const d=this.ownerDialog,c=this.context,g=d.group(),o=d.options(),path=this.paths[this.list.currentItem];
@@ -8687,7 +8848,7 @@ class SQRMasterBlinkPage extends Control {
       this.versionList.toolTip='Choose the reviewed integration to compare with the original WBPP master.';
       this.versionList.onItemSelected=()=>this.loadPair();
       this.view.onShow=()=>this.blink.reveal();
-      sqrInstallPixelReadout(this.view,()=>this.pair?.[this.indexShown]||null);
+      sqrInstallBlinkViewer(this.view,this.blink.difference,()=>this.pair,()=>this.indexShown,()=>{this.updateCaption();owner.syncOptions();});
       this.stretch=this.blink.stretch;
       this.removeGradient=sqrGradientControl(this,o.removeMasterGradient,()=>{this.loadPair(true);owner.syncOptions();});
       sqrAppendBlinkOptions(this.view,this.blink.difference,this.stretch,this.blink.align,this.removeGradient);
@@ -8698,7 +8859,7 @@ class SQRMasterBlinkPage extends Control {
       this.objectSNR.setScaledMinWidth(292);
       this.objectSNR.styleSheet='QLabel { background-color: #d3e3ed; color: #142e42; border: 1px solid #8baabd; border-radius: 4px; padding: 1px 8px; }';
       this.view.toolBar_Control.sizer.add(this.objectSNR,0,Alignment.Center);
-      this.view.onCustomPaint=g=>{
+      this.view.paintShared=g=>{
          if(!this.pair||!this.objectROI)return;
          g.pen=new Pen(0xffffd451,0);sqrPreviewRects(this.blink.rect,this.objectROI,(...box)=>g.drawRect(...box));
       };
@@ -8842,9 +9003,16 @@ class SQRMasterBlinkPage extends Control {
       }catch(e){this.empty('Cannot compare these masters. '+e);}
    }
    showImage(index){
-      this.indexShown=index;const path=index?this.reference.path:this.reviewedPath;
+      this.indexShown=index;
       this.blink.show(this.pair[index]);
-      this.caption.text=sqrBlinkCaption(this.pair[index])+(index?this.reference.label:'Reviewed master')+this.blink.suffix+' · '+sqrFileName(path)+
+      this.updateCaption();
+   }
+   updateCaption(){
+      const index=this.indexShown,path=index?this.reference.path:this.reviewedPath;
+      const split=this.blink.difference.choice==='split'&&this.pair.length===2;
+      const title=split?sqrSplitTitle(index,'Reviewed master',this.reference.label,this.reviewedPath,this.reference.path):
+         index?this.reference.label:'Reviewed master';
+      this.caption.text=sqrBlinkCaption(this.pair[index])+title+this.blink.suffix+(split?'':' · '+sqrFileName(path))+
          (!this.reference?'\nNo retained subframe. Select WBPP master.':'');this.caption.toolTip=path;
    }
 }
@@ -9105,7 +9273,6 @@ class SQRDialog extends Dialog {
       this.reviewPage.sizer=new VerticalSizer;this.reviewPage.sizer.margin=6;this.reviewPage.sizer.spacing=8;
       this.reviewPage.sizer.add(this.reviewTop);this.reviewPage.sizer.add(this.table,100);this.reviewPage.sizer.add(this.reviewInfoBar);this.reviewPage.sizer.add(this.reviewInfo);
       this.viewer=new ImageView(this.blinkPage);this.viewer.setStatusMessage('Double-click a registered frame in the Review table.');
-      sqrInstallPixelReadout(this.viewer,()=>this.frames?.[this.frame]||null);
       // ImageView normally fits on every reveal. Fit a newly loaded hidden
       // preview once its viewport is visible, then retain zoom on later tab visits.
       this.viewer.onShow=()=>{if(this.fitPreviewOnShow&&this.viewer.isValid)this.fitPreview();this.viewer.scrollbox.viewport.update();};
@@ -9115,7 +9282,8 @@ class SQRDialog extends Dialog {
       this.removeGradient=sqrGradientControl(this.blinkPage,o.removeGradient,()=>{this.reloadBlink(true);this.syncOptions();});
       this.difference=sqrBlinkViewSelector(this.blinkPage,()=>{this.reloadBlink(true);this.syncOptions();});
       this.difference.contrast.checked=!!o.localContrast;
-      this.difference.restoreChoice(o.blinkView);
+      this.difference.restoreChoice(o.blinkView,o.splitPosition);
+      sqrInstallBlinkViewer(this.viewer,this.difference,()=>this.frames,()=>this.frame,()=>{this.updateDetails();this.syncOptions();});
       sqrAppendBlinkOptions(this.viewer,this.difference,this.displaySTF,this.alignBrightness,this.removeGradient);
       this.reference=new ComboBox(this.blinkPage);for(let n of ['Filter master','Best scoring subframe','Rotate subframes (Review order)','Corner mosaic / master','Corner mosaic / best subframe','Trail mask / original'])this.reference.addItem(n);this.reference.currentItem=Math.max(0,SQR_BLINK_MODES.indexOf(o.reference));
       this.reference.toolTip='Compare with the filter master or best scoring kept subframe, or rotate through visible subframes in Review order. Corner mosaic blinks the same four corners of the usable field for both images. Adjust Mosaic corner (%) to frame them more tightly. Subframe rotation follows the current sort direction and REVIEW-only filter and skips the master.';
@@ -9329,7 +9497,7 @@ class SQRDialog extends Dialog {
       o.reviewOrder=SQR_REVIEW_SORTS[this.order.currentItem][0];o.reviewReverse=this.reviewReverse;
       o.removeMasterGradient=this.masterBlink.removeGradient.checked;o.removeRecoveryGradient=this.recoveryPage.removeGradient.checked;
       o.masterPlayback=this.masterBlink.blink.settings();o.recoveryPlayback=this.recoveryPage.blink.settings();
-      o.maxFits=this.maxFits;o.blinkView=this.difference.choice;o.localContrast=this.difference.contrast.checked;o.displaySTF=this.displaySTF.checked;o.alignBrightness=this.alignBrightness.checked;o.removeGradient=this.removeGradient.checked;o.histogramOrder=this.histogramOrder.currentItem===1?'time':'value';return o;}
+      o.maxFits=this.maxFits;o.blinkView=this.difference.choice;o.splitPosition=this.difference.splitPosition;o.localContrast=this.difference.contrast.checked;o.displaySTF=this.displaySTF.checked;o.alignBrightness=this.alignBrightness.checked;o.removeGradient=this.removeGradient.checked;o.histogramOrder=this.histogramOrder.currentItem===1?'time':'value';return o;}
    savedOptions(){let o=this.options();delete o.measureCorners;return o;}
    rememberMasterROI(group,roi,useROI){
       const key=sqrMasterROIKey(group);
@@ -9605,7 +9773,7 @@ class SQRDialog extends Dialog {
    // Stop the timer before releasing its bitmaps. Navigation can retain the
    // ImageView transform while replacing pixels by passing resetView=false.
    // Preview reloads can pause only the timer, keeping the Stop icon steady.
-   clearFrames(resetView=true,preserveRotation=false,preservePlayback=false,preserveRegions=false){if(preservePlayback)this.timer.stop();else this.stopBlink();if(!preserveRotation)this.rotationDisplay=null;if(resetView){this.viewer.reset();this.viewer.clearPixelReadout();this.fitPreviewOnShow=false;this.savedPreviewView=null;}if(this.frames&&!this.framesFromRegions)for(let b of this.frames)if(b!==this.referenceDisplay?.data?.bitmap)b.clear();this.frames=null;this.framesFromRegions=false;this.loadedReference=null;if(!preserveRegions)this.clearRegionFrames();
+   clearFrames(resetView=true,preserveRotation=false,preservePlayback=false,preserveRegions=false){this.viewer.clearSplit();if(preservePlayback)this.timer.stop();else this.stopBlink();if(!preserveRotation)this.rotationDisplay=null;if(resetView){this.viewer.reset();this.viewer.clearPixelReadout();this.fitPreviewOnShow=false;this.savedPreviewView=null;}if(this.frames&&!this.framesFromRegions)for(let b of this.frames)if(b!==this.referenceDisplay?.data?.bitmap)b.clear();this.frames=null;this.framesFromRegions=false;this.loadedReference=null;if(!preserveRegions)this.clearRegionFrames();
       // Navigation keeps the single reference. Reset/close and other playback
       // modes release it after any borrowed frame array has been detached.
       if(resetView||preserveRotation||preserveRegions)this.clearReferenceDisplay();}
@@ -10034,7 +10202,12 @@ class SQRDialog extends Dialog {
    updateDetails(){let r=this.current,info=sqrReviewDetails(r);
       for(let [control,key] of [[this.details,'summary'],[this.detailMetrics,'metrics'],[this.detailSource,'source']]){control.text=info[key];control.toolTip=info[key+'Tip'];}
       if(!r){this.frameLabel.text='No frame selected';return;}
-      this.frameLabel.text=sqrBlinkCaption(this.frames?.[this.frame])+(this.isRotating()?'SUBFRAME '+(this.rotationRows().indexOf(r)+1)+' / '+this.rotationRows().length+': ':this.frame===0?(r.isMaster?'MASTER: ':r.trailBands?.length?'MASKED: ':'REGISTERED: '):(this.loadedReference?.label||'REFERENCE')+': ')+(this.frame===0?sqrFileName(r.registered.path):sqrFileName(this.loadedReference?.path||''))+(this.isCornerMosaic()?' · Corner mosaic (TL / TR above BL / BR)':this.isRegionRotating()?' · '+(this.region.currentItem?SQR_REGIONS[this.region.currentItem]:'Usable field'):'')+(r.isMaster?'\nINTEGRATED MASTER · cannot be rejected':r.moved?'\nOriginal already moved':'');
+      const selected=r.isMaster?'MASTER':r.trailBands?.length?'MASKED':'REGISTERED',ref=this.loadedReference?.label||'REFERENCE';
+      const split=this.difference.choice==='split'&&this.frames?.length===2;
+      const title=this.isRotating()?'SUBFRAME '+(this.rotationRows().indexOf(r)+1)+' / '+this.rotationRows().length:
+         split?sqrSplitTitle(this.frame,selected,ref,r.registered.path,this.loadedReference.path):this.frame===0?selected:ref;
+      const file=split?'':': '+sqrFileName(this.frame===0?r.registered.path:this.loadedReference?.path||'');
+      this.frameLabel.text=sqrBlinkCaption(this.frames?.[this.frame])+title+file+(this.isCornerMosaic()?' · Corner mosaic (TL / TR above BL / BR)':this.isRegionRotating()?' · '+(this.region.currentItem?SQR_REGIONS[this.region.currentItem]:'Usable field'):'')+(r.isMaster?'\nINTEGRATED MASTER · cannot be rejected':r.moved?'\nOriginal already moved':'');
    }
    chooseWBPPImport(){
       if(this.running)return;
@@ -10185,7 +10358,7 @@ class SQRDialog extends Dialog {
          if(reference&&!reference.path){this.clearPreviewKeepingView();this.status.text='No matching reference is available. Choose another reference or Rotate regions: Image only.';return false;}
          let o=this.options();
          if(o.reference==='trail')o.alignBrightness=false;
-         const key=JSON.stringify([r.registered.path,!!r.isMaster,reference?.path||'',o.blinkView,o.reference,sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness,o.removeGradient,o.localContrast]);
+         const key=JSON.stringify([r.registered.path,!!r.isMaster,reference?.path||'',sqrDifferenceMode(o.blinkView),o.reference,sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness,o.removeGradient,o.localContrast]);
          if(this.regionFramesKey!==key){this.clearRegionFrames();this.regionFrames=sqrRegionFrames(r.registered.path,reference?.path||'',o,g.regions,!!r.isMaster,r.trailBands,reference?.row?.trailBands);this.regionFramesKey=key;}
          this.frames=this.regionFrames[this.region.currentItem];this.framesFromRegions=true;this.loadedReference=reference;this.frame=0;
          this.setPreviewImage(this.frames[0],keepView);
@@ -10283,7 +10456,7 @@ class SQRDialog extends Dialog {
       this.masterBlink.removeGradient.checked=!!o.removeMasterGradient;this.recoveryPage.removeGradient.checked=!!o.removeRecoveryGradient;
       this.masterBlink.blink.restore(o);this.recoveryPage.blink.restore(o);
       this.difference.contrast.checked=!!o.localContrast;
-      this.difference.restoreChoice(o.blinkView);
+      this.difference.restoreChoice(o.blinkView,o.splitPosition);
       this.maxFits=o.maxFits;this.displaySTF.checked=o.displaySTF;this.alignBrightness.checked=o.alignBrightness;this.removeGradient.checked=!!o.removeGradient;this.histogramOrder.currentItem=o.histogramOrder==='time'?1:0;
       this.setScatterOptions(o);
       this.order.currentItem=sqrReviewOrderIndex(o.reviewOrder);this.reviewReverse=!!o.reviewReverse;this.loadAutorun(false);if(this.session){this.syncOptions();if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);}this.populateGroups();this.setInputsCollapsed(o.inputsCollapsed);this.setQualityCollapsed(o.qualityCollapsed);this.setReviewInfoCollapsed(o.reviewInfoCollapsed);this.setMessagesCollapsed(o.messagesCollapsed);}

@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.3.0.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.4.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -66,9 +66,9 @@ The script checks file paths and compares exposure start times in UTC. It reads 
 
 You can blink a light before or after preparing it. The default \e{Best scoring subframe} compares it with a retained light. Choose \e{WBPP master} to compare it with the integration. Play alternates the two images. Step pauses playback and switches once. The arrows change the selected original. Choose \e{Rotate rejected originals} to cycle through the list in order.
 
-The raw preview matches the WBPP image dimensions, even if the camera used a different binning. Zoom and pan stay fixed as the images alternate. Stars may still shift or rotate, so raw lights use \e{Normal view}. Click \e{Prepare recovery} to align a temporary copy and enable difference views with the WBPP master or the best retained subframe. The preview leaves the sensor data untouched.
+The raw preview matches the WBPP image dimensions, even if the camera used a different binning. Zoom and pan stay fixed as the images alternate. Choose \e{Normal view} to blink the raw light or \e{Split view} to compare it alongside the reference. Stars may still shift or rotate. Click \e{Prepare recovery} to align a temporary copy and enable difference views with the WBPP master or the best retained subframe. The preview leaves the sensor data untouched.
 
-Use the region selector to inspect the center or a corner, or choose \e{Full image} to check the entire border. Both corner mosaic modes show all four corners together. \e{Rotate regions} cycles through the selected light alone or shows it with the reference in each region. The red overlay follows the selected region and appears only on the prepared light. Use a difference view to look for obstructions after alignment. Browsing to a raw light or undoing preparation switches to \e{Normal view}. Your chosen difference view returns with the next aligned pair.
+Use the region selector to inspect the center or a corner, or choose \e{Full image} to check the entire border. Both corner mosaic modes show all four corners together. \e{Rotate regions} cycles through the selected light alone or shows it with the reference in each region. The red overlay follows the selected region and appears only on the prepared light. Use a difference view to look for obstructions after alignment. If a difference view is active, browsing to a raw light or undoing preparation temporarily switches to \e{Normal view}. Your chosen difference view returns with the next aligned pair.
 
 Use \e{Remove linear gradient} to reduce uneven background illumination in both previews. The script fits each full image separately before brightness alignment and display stretch. The recovery mask, measured values and integration inputs stay unchanged.
 
@@ -542,21 +542,26 @@ Interval (s) sets how long each displayed view remains visible, for reference bl
 
 On all three Blink tabs, a divider separates the zoom and pan buttons from Display STF, Align brightness and Remove linear gradient. Enable Remove linear gradient to compare frames with different sky gradients, for example across a meridian flip. It estimates the background slope across each full image, separately for each color channel, and removes it before brightness alignment and STF. Center views, corners and mosaics share the same full-frame correction. The background level at the image center is preserved. Earlier builds label the brightness option \e{Align preview brightness}.
 
-On PixInsight build 1727 or later, enable \e{Local contrast} in \e{Normal view} to bring out faint trails, thin clouds and subtle changes near registration borders. The option starts off and is saved separately for each tab. It enhances both previews after any gradient correction and brightness alignment. With \e{Display STF} on, it works on the stretched preview. With STF off, it uses the filter's linear mode. Each corner of a mosaic is filtered independently to avoid artifacts at the joins.
+On PixInsight build 1727 or later, enable \e{Local contrast} in \e{Normal view} or \e{Split view} to bring out faint trails, thin clouds and subtle changes near registration borders. The option starts off and is saved separately for each tab. It enhances both previews after any gradient correction and brightness alignment. With \e{Display STF} on, it works on the stretched preview. With STF off, it uses the filter's linear mode. Each corner of a mosaic is filtered independently to avoid artifacts at the joins.
 
-Large previews take longer to load with local contrast enabled. Play and Step reuse the rendered pair. Switching to a difference view suspends local contrast for both images and keeps your setting for the return to \e{Normal view}. The enhancement changes only the display. Object SNR, quality measurements, scores, saved masks and integration use the original data.
+Large previews take longer to load with local contrast enabled. Play and Step reuse the rendered pair. Switching to a difference view suspends local contrast for both images and keeps your setting for the return to \e{Normal view} or \e{Split view}. The enhancement changes only the display. Object SNR, quality measurements, scores, saved masks and integration use the original data.
 
-Use the selector above the preview to compare two aligned images on any of the three Blink tabs. On \e{Rejected originals}, prepare the light first. The script removes the gradient and aligns brightness first if you enable those options. It then subtracts the reference from the selected image, channel by channel.
+On any of the three Blink tabs, open the \e{Normal view} selector above the image and choose \e{Split view}. Drag the vertical line across a star or trail to compare the same detail in the two previews. Zoom and pan move both images together. The caption identifies the left and right images. Play swaps the sides at the selected interval. Step swaps them once and pauses.
+
+The pixel readout follows the side under the pointer. The object ROI on \e{Blink masters} spans both sides. On \e{Rejected originals}, the red mask stays with the prepared light. Each tab remembers its view and divider position in saved process instances.
+
+For pixel differences, the script subtracts the reference from the selected image in each channel after any gradient removal and brightness alignment. On \e{Rejected originals}, use \e{Prepare recovery} first to align the stars.
 
 \list{
    {\e{Normal view} shows the selected image as usual. This is the default.}
+   {\e{Split view} shows both previews at once with a movable divider.}
    {\e{Absolute difference} shows changes in either direction as light pixels on black.}
    {\e{Positive difference} shows only pixels where the selected image is brighter, such as a satellite trail.}
    {\e{Negative difference} shows only pixels where the selected image is dimmer, such as an obstruction.}
    {\e{Signed difference} shows equal pixels in mid-gray, brighter pixels above mid-gray and dimmer pixels below it.}
 }
 
-Play and Step alternate the chosen view with the unchanged reference preview. The caption identifies the displayed side. Enable \e{Display STF} to amplify faint differences while keeping the zero level fixed. Turn it off for a common linear scale across comparisons. The pixel readout describes the displayed preview. Image-only and list rotations temporarily use Normal view because they have no reference.
+In Normal and difference views, Play and Step alternate the chosen view with the unchanged reference preview. The caption identifies the displayed side. Enable \e{Display STF} to amplify faint differences while keeping the zero level fixed. Turn it off for a common linear scale across comparisons. The pixel readout describes the displayed preview. Image-only and list rotations temporarily use Normal view because they have no reference.
 
 The three preview tabs have independent display controls. Gradient removal starts off. Large nebulae or galaxies can influence the fit. Switch it off to check extended structure. Channels with too few usable background samples are left as they are. Display adjustments leave measurements, rejection decisions, integration and image files untouched.
 
