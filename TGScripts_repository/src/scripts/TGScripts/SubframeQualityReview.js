@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.13 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.14 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.13';
+const SQR_VERSION='1.1.14';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2774,11 +2774,8 @@ function sqrMergeAircraft(lines,bands,field){
          }
          if(!(peak>0))return true;
          // Mirror the weaker wing so a second star cannot inflate the
-         // width. A core spanning 40% of the run is already sustained.
+         // width. Always take the perpendicular cut through this peak.
          const width=1+2*Math.min(left,total-left-peak)/peak;
-         if(width>=0.4*light.length)return false;
-         // For a narrower core, compare against the perpendicular cut
-         // through this peak, not the valley between a pair of stars.
          const a=start+k,b=offset(a),radius=Math.floor(last/2);
          let across=0,n=0;
          for(let d=-radius;d<=radius;++d){
@@ -2786,7 +2783,14 @@ function sqrMergeAircraft(lines,bands,field){
             if(!Number.isFinite(sample(i,j)))continue;
             across+=Math.max(0,excess(i,j));++n;
          }
-         return n<radius+1||width<=1.5*across/peak;
+         if(n<radius+1)return true;
+         const crossWidth=across/peak;
+         if(width>1.5*crossWidth)return false;
+         // A short, broad flash can be only mildly elongated. Its core
+         // must still be wider along the flight, span both wings and
+         // maintain at least half the peak intensity on average.
+         const sustained=width>=0.4*light.length&&total>=0.5*peak*light.length;
+         return width<=crossWidth||!sustained;
       };
       const elongated=(start,end)=>{
          const a=(start+end)/2,b=offset(a),levels=[];
