@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.1.15 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.1.16 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.1.15';
+const SQR_VERSION='1.1.16';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2694,6 +2694,74 @@ function sqrTrailSearchScale(field){
    return {width,minLength:Math.max(32,Math.min(field.w,field.h)*.22),side:Math.max(5,Math.min(24,Math.ceil(.65*width/field.bin)+2))};
 }
 
+// A short pulse and a star with faint wings can have the same mean
+// brightness. Compare their longitudinal profiles, including sky on
+// both sides. Fit the background and amplitude for each trial shape.
+function sqrFavorsFlashProfile(light,margin){
+   const n=light.length,span=n-2*margin;
+   let flux=0,moment=0,mean=0;
+   for(let i=0;i<n;++i){
+      mean+=light[i];
+      if(i>=margin&&i<n-margin){
+         const weight=Math.max(0,light[i]);
+         flux+=weight;moment+=i*weight;
+      }
+   }
+   if(!(flux>0))return false;
+   const center=moment/flux;
+   mean/=n;
+   let energy=0;
+   for(let i=0;i<n;++i){
+      light[i]-=mean;
+      energy+=light[i]*light[i];
+   }
+   // A raised cosine can fade completely or switch off while still
+   // illuminated. Fit a constant pedestal inside the pulse along with
+   // the cosine. Allow a duration from 75% to 125% of the detected run.
+   let flashError=energy;
+   for(let h=36;h<=60;++h){
+      const half=h*span/96;
+      let count=0,sum=0,squares=0,flat=0,cosine=0;
+      for(let i=0;i<n;++i){
+         const x=(i-center)/half;
+         if(Math.abs(x)>=1)continue;
+         const c=Math.cos(Math.PI*x);
+         ++count;sum+=c;squares+=c*c;
+         flat+=light[i];cosine+=light[i]*c;
+      }
+      // Center the two basis functions. For a fading pulse the tip
+      // height lies between zero and half the peak (constant + cosine).
+      const aa=count*(1-count/n),ab=sum*(1-count/n),bb=squares-sum*sum/n;
+      const slope=aa*cosine-ab*flat;
+      if(!(slope>0))continue;
+      const base=Math.min(3,Math.max(1,(bb*flat-ab*cosine)/slope));
+      const dot=base*flat+cosine,norm=base*base*aa+2*base*ab+bb;
+      if(dot>0&&norm>0)flashError=Math.min(flashError,energy-dot*dot/norm);
+   }
+   // A projected elliptical Gaussian is Gaussian. Two equal components
+   // also model a blended pair, with zero separation for a single star.
+   // Preserve the source unless the pulse reduces squared error by 10%.
+   if(!(flashError<.9*energy))return false;
+   // Scale the search to the run. Sample sigma from 1/12 to 1/4
+   // of its length and component separations up to about 40%.
+   const step=span/192;
+   for(let s=16;s<=48;++s){
+      const inv=-.5/((s*step)*(s*step));
+      for(let j=0;j<=38;++j){
+         const d=j*step;
+         let sum=0,squares=0,dot=0;
+         for(let i=0;i<n;++i){
+            const x=i-center;
+            const v=Math.exp(inv*(x-d)*(x-d))+Math.exp(inv*(x+d)*(x+d));
+            sum+=v;squares+=v*v;dot+=light[i]*v;
+         }
+         const norm=squares-sum*sum/n;
+         if(dot>0&&norm>0&&flashError>=.9*(energy-dot*dot/norm))return false;
+      }
+   }
+   return true;
+}
+
 // Match only where both paths were observed. A short lamp trace can
 // deviate substantially if its slope is extrapolated to a distant endpoint.
 function sqrMergeAircraft(lines,bands,field){
@@ -2787,14 +2855,25 @@ function sqrMergeAircraft(lines,bands,field){
          if(n<radius+1)return true;
          const crossWidth=across/peak;
          if(width>1.5*crossWidth)return false;
-         // A broad flash may include a sample of sky at either end.
-         // Only discount the incomplete smoothing windows when both
-         // tips are at or below one local noise sigma. Keep the full
-         // run for the shape checks and mask.
-         const faintTips=signal[start-first]<=1&&signal[end-first]<=1;
-         const sustained=width>=0.4*light.length&&
-            (total>=0.5*peak*light.length||(faintTips&&interior>=0.5*peak*(light.length-2)));
-         return width<=crossWidth||!sustained;
+         if(width<=crossWidth||width<0.4*light.length)return true;
+         if(total>=0.5*peak*light.length)return false;
+         // Only the faint-tip fallback is ambiguous. Keep the full
+         // mask extent, but require a better pulse fit before accepting.
+         if(!(signal[start-first]<=1&&signal[end-first]<=1&&
+              interior>=0.5*peak*(light.length-2)))return true;
+         // Sum a narrow strip across the path, with one strip width
+         // of padding on each end to measure the wings of a star.
+         const strip=[],stripRadius=3,margin=2*stripRadius+1;
+         for(let i=start-margin;i<=end+margin;++i){
+            const j=Math.round(offset(i));
+            let sum=0;
+            for(let d=-stripRadius;d<=stripRadius;++d){
+               if(!Number.isFinite(sample(i,j+d)))return true;
+               sum+=excess(i,j+d);
+            }
+            strip.push(sum);
+         }
+         return !sqrFavorsFlashProfile(strip,margin);
       };
       const elongated=(start,end)=>{
          const a=(start+end)/2,b=offset(a),levels=[];
