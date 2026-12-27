@@ -1,9 +1,10 @@
-Astro Bucket List 1.0.6
+Astro Bucket List 1.1.0
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
 PixInsight 1.9.6 build 1725 or later with V8 and its standard PJSR astrometry,
-SkyChartGenerator and AnnotateImage components. Use the documentation button for the full guide.
+SkyChartGenerator and AnnotateImage components. Observing libraries require
+PixInsight 1.9.6 build 1727 or later. Use the documentation button for the full guide.
 In PixInsight's contained window mode, use the + in the title bar to
 maximize and restore the dialog.
 
@@ -50,7 +51,7 @@ Clear that option in Configuration > Observing to see the target.
 Both graph legends name the target beside the blue curve, even when
 several rows are selected. Once planning finishes, select Show current
 target only below View in Actions for a larger plot or imaging sequence.
-Export plan then saves just this target in any format, regardless of Results.
+Export plan and Export library then save only this target, regardless of Results.
 Add to list still requires the visible row to match Results. Clear the switch
 to restore the ranked rows, selections and normal export scope. The summary
 still covers the full plan.
@@ -82,7 +83,7 @@ The usable count, Usable targets only filter and Usable rows scope for
 export and Add to list share this setting across sites and collections.
 Clear the filter to see all candidates and their status.
 Rows appear in batches and update in the chosen ranking as targets are calculated.
-Export plan and Add to list become available when the whole plan is ready.
+Export plan, Export library and Add to list require a completed plan.
 Date/site changes discard stale results; inactive tabs pause.
 Stop cancels an unfinished calculation; Recalculate retries it.
 In Configuration > Observing > Default view, choose Altitude plot (initial
@@ -199,6 +200,32 @@ query described below. No network connection or external PDF renderer is used.
 Add to list uses the same Results scope to create a dated observing list or add
 targets to an existing one. It retains metadata and other memberships and avoids
 duplicates. Cancel changes nothing; confirm and Save to retain the grouping.
+
+EXPORT AN OBSERVING LIBRARY
+In Observing night > Actions, choose Export library (PixInsight 1.9.6 build
+1727 or later). Results and Show current target only work as for Export plan.
+Open the saved .xpsm file in PixInsight and double-click the dated library
+on Workspace01. Expand a numbered target to read its Markdown report.
+Each target is an independent plan for the same night.
+
+By default, each target includes an altitude graph with scheduled filter
+blocks, a centered Finder chart, a target shortcut and a process cube.
+Targets without coordinates have no images. DSS2 Red is optional and uses
+the verified preview cache or sends coordinates and field size over
+HTTPS to archive.stsci.edu. Choose fewer targets or omit images for a
+smaller file. Stop cancels before replacing the destination.
+
+Reports and images are snapshots. Review site coordinates and comments
+before sharing. Shortcuts store the script and collection paths. Save the
+collection if prompted or clear Target shortcut and process cube to omit
+these paths. The library does not contain a copy of the collection.
+
+Temporary AstroBucketList-night- files (.md, .xisf, .png) use the system
+temporary directory and are removed after export or cancellation. The
+script reports cleanup failures. Previews follow the usual cache rules.
+The script verifies the staged file and its attachments before replacement.
+Staging and recovery use .tgscripts-write- and .tgscripts-recovery- beside
+the destination. Failures report retained recovery paths.
 
 SAVED VIEWS
 Use View preset in Find, filter and sort to recall search text, all filters and
@@ -944,7 +971,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.0.6.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.1.0.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

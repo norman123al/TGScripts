@@ -2,11 +2,11 @@
 #include "lib/TGFileProtection.js"
 #ifndef ABL_LIBRARY
 #feature-id AstroBucketList : TG Scripts > Astro Bucket List
-#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, inspect solved images with interactive overlays, plan observing windows with local ephemerides, saved sites and custom horizons, export CSV/PDF plans, and retain imaging status.
+#feature-info Maintain astronomical imaging bucket lists with saved views, exchange Stellarium SOL files, look up local catalog and SIMBAD objects, create and edit finder chart labels, save chart presets, export SVG/PDF charts, view DSS images, inspect solved images with interactive overlays, plan observing windows with local ephemerides, saved sites and custom horizons, export observing plans and PixInsight libraries, and retain imaging status.
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 #endif
 
-/* Astro Bucket List 1.0.6 — PixInsight 1.9.6 build 1725+, PJSR V8.
+/* Astro Bucket List 1.1.0 — PixInsight 1.9.6 build 1725+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1725 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.0.6. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.1.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.0.6 — portable data model and astronomy functions.
+/* Astro Bucket List 1.1.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.0.6', EXT = '_astroBucketList';
+   const VERSION = '1.1.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2138,7 +2138,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.0.6 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.1.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2146,7 +2146,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.0.6"
+#define VERSION "1.1.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3093,7 +3093,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.0.6';
+const ABL_VERSION='1.1.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -3413,7 +3413,7 @@ function ablValidateDSS(data){
    }
 }
 function ablSHA256(data){return (new CryptographicHash(CryptographicHash.SHA256)).hash(data).toHex();}
-function ablDSSImage(url,cache,files){
+function ablDSSImage(url,cache,files,keepGoing=null){
    const maxBytes=128*1024*1024;
    let previous=cache.get(url);
    if(previous){
@@ -3422,7 +3422,7 @@ function ablDSSImage(url,cache,files){
       try{if(File.exists(previous.path)&&(new FileInfo(previous.path)).size===previous.bytes&&ablSHA256(File.readFile(previous.path))===previous.sha256)return previous.path;}catch(e){}
       cache.delete(url);
    }
-   let data=ablTransfer(url,maxBytes,90,'image/gif'),dimensions=ablValidateDSS(data),sha256=ablSHA256(data);
+   let data=ablTransfer(url,maxBytes,90,'image/gif',keepGoing),dimensions=ablValidateDSS(data),sha256=ablSHA256(data);
    let file=File.systemTempDirectory+'/AstroBucketList-'+ABL.uuid().slice(1,-1)+'.gif',check=null;
    files.push(file);
    try{
@@ -4776,8 +4776,10 @@ function ablMarkdownSequence(lines,night,result,options){
    const session=ablClipSession(result,requested,true);
    if(!session){lines.push('','**Imaging sequence** · No usable time in this range.');return;}
    const {mode,filters}=roundFor(result);
-   const {ordered,plan,cut,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=
-      ablScheduleRoundSet(session,night,result,site,imaging,mode,filters);
+   const run=ablScheduleRoundSet(session,night,result,site,imaging,mode,filters);
+   const {ordered,plan,cut,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=run;
+   // A library graph must show the exact blocks used to write this report.
+   if(options.onSchedule)options.onSchedule(ablPlotSchedule(run));
    const duration=ablSequenceDuration,stamp=t=>ablSequenceLocal(t,period).join(' ');
    const narrow=mode.startsWith('H')?' (H = Hα, '+(mode.includes('S')?'S = S II, ':'')+'O = O III)':'';
    lines.push('','### Imaging sequence · '+mode+narrow,'',
@@ -4860,7 +4862,7 @@ function ablPlanningMarkdown(night,rows,scope='All results',options={}){
       }
       if(rec.catalogSummary!==rec.objectType)ablMarkdownNotes(lines,'Catalog information',rec.catalogSummary);
       ablMarkdownNotes(lines,'Comments',rec.comments);
-      if(r.windows.length)ablMarkdownSequence(lines,night,r,{imaging,site,roundFor,requested});
+      if(r.windows.length)ablMarkdownSequence(lines,night,r,{imaging,site,roundFor,requested,onSchedule:options.onSchedule});
    }
    lines.push('','---','','Generated by Astro Bucket List '+ABL_VERSION+' for PixInsight.');
    if(simbad)lines.push('','This report uses data from SIMBAD, operated at CDS, Strasbourg, France.');
@@ -5178,6 +5180,94 @@ function ablDrawPlanningTimeAxis(g,period,plot,scale,range=period){
    }
    g.pen=new Pen(0xffaebaca);g.drawText(right-g.font.width(context),bottom+scale(38),context);
 }
+// Screen plots and exported snapshots share time bounds, filter stripes,
+// transit markers and legend layout. Only the live plot has a clock and cursor.
+const ABL_PLOT_MIN=-30,ABL_PLOT_MAX=90;
+function ablNightFrame(night,result,site,filters,schedule,canvas,font,scale,now){
+   const airmass=site.showAirmass,left=scale(48);
+   const width=Math.max(1,canvas.width-left-scale(airmass?43:16));
+   const range=ablPlanningPlotRange(night,site),duration=range.end-range.start;
+   const events=ablGraphEvents(night,result,site,range,filters,schedule,now);
+   const legend=ablGraphLegend(night,filters,schedule,airmass,events,font,left,left+width,scale,result?.record);
+   const top=legend.bottom+scale(filters?39:20),height=Math.max(1,canvas.height-top-scale(50));
+   return {left,top,width,height,range,filters,airmass,events,legend,x:t=>left+(t-range.start)/duration*width,
+      airY:value=>top+(5-value)*height/4,
+      y:alt=>top+(ABL_PLOT_MAX-alt)/(ABL_PLOT_MAX-ABL_PLOT_MIN)*height,
+      timeAt:px=>range.start+Math.max(0,Math.min(1,(px-left)/width))*duration};
+}
+function ablDrawNightPlot(g,night,r,plot,schedule,scale,cursorTime=null,cursorHeld=false){
+   const {left,top,width,height,range,x,y}=plot;
+   ablDrawPlanningBands(g,plot,night.darkIntervals,r.windows,scale);
+   if(plot.filters)ablDrawFilterBands(g,plot,schedule,scale);
+   for(let altitude=ABL_PLOT_MIN;altitude<=ABL_PLOT_MAX;altitude+=30){
+      g.pen=new Pen(0xff405063,scale(1));g.drawLine(left,y(altitude),left+width,y(altitude));
+      g.pen=new Pen(0xffaebaca);g.drawText(scale(4),y(altitude)+scale(4),altitude+'°');
+   }
+   ablDrawPlanningTimeAxis(g,night.period,plot,scale,range);
+   const limitY=y(night.preferences.minAltitude),dash=scale(6),step=scale(12);
+   g.pen=new Pen(0xff83b58d,scale(1));
+   for(let px=left;px<left+width;px+=step)g.drawLine(px,limitY,Math.min(left+width,px+dash),limitY);
+   g.pushState();
+   g.clipRect=new Rect(left,top,left+width+1,top+height+1);
+   g.clipping=true;g.antialiasing=true;
+   for(const event of plot.events){
+      const px=x(event.time);
+      g.pen=new Pen(event.color,scale(1),event.name==='Now'?PenStyle.Solid:PenStyle.Dash);
+      g.drawLine(px,top,px,top+height);
+      g.fillRect(px-scale(3),top,px+scale(3),top+scale(4),new Brush(event.color));
+   }
+   const drawCurve=(times,values,color)=>{
+      g.pen=new Pen(color,scale(2));
+      for(let i=1;i<times.length;++i){
+         const t0=times[i-1],t1=times[i];
+         if(t1<=range.start)continue;
+         if(t0>=range.end)break;
+         if(t1<=t0)continue;
+         const a=Math.max(t0,range.start),b=Math.min(t1,range.end);
+         const slope=(values[i]-values[i-1])/(t1-t0);
+         g.drawLine(x(a),y(values[i-1]+(a-t0)*slope),x(b),y(values[i-1]+(b-t0)*slope));
+      }
+   };
+   if(night.preferences.horizonEnabled)drawCurve(r.curve.horizonTimes,r.curve.horizonLimits,0xffe6a861);
+   const sunColor=plot.filters?0xffe5b197:0xffc9a58b;
+   drawCurve(night.times,night.sunAltitudes,sunColor);
+   drawCurve(night.times,night.moonAltitudes,0xffe8c465);
+   drawCurve(night.times,r.curve.altitudes,0xff72c8ff);
+   if(plot.airmass){
+      // Clip the curve at 5 instead of drawing a flat line along the
+      // edge. The time cursor still reports the full calculated value.
+      g.pen=new Pen(0xffeda2e3,scale(2),PenStyle.Dash);
+      let points=[];
+      const flush=()=>{if(points.length>1)g.drawPolyline(points);points=[];};
+      for(let i=0;i<night.times.length;++i){
+         const mass=r.airmass[i];
+         if(mass===null){flush();continue;}
+         points.push(new Point(x(night.times[i]),plot.airY(mass)));
+      }
+      flush();
+   }
+   if(cursorTime!==null){
+      const t=cursorTime,px=x(t),py=y(ablPlanningAt(r.curve.altitudes,t,night));
+      const color=cursorHeld?0xffffda82:0xfff3f6fa,radius=scale(4);
+      g.pen=new Pen(color,scale(1));g.drawLine(px,top,px,top+height);
+      g.fillEllipse(px-radius,py-radius,px+radius,py+radius,new Brush(color));
+      const label=ablSequenceLocal(t,night.period)[1],pad=scale(5),w=g.font.width(label)+pad*2;
+      const tx=px+w+pad<left+width?px+pad:px-w-pad;
+      const ty=py<top+height/2?top+height-g.font.height-pad*2:top+pad;
+      g.fillRect(tx,ty,tx+w,ty+g.font.height+pad,new Brush(0xef111820));
+      g.drawText(tx+pad,ty+g.font.ascent+pad/2,label);
+   }
+   g.popState();
+   if(plot.airmass){
+      g.pen=new Pen(0xffeda2e3,scale(1));
+      for(let mass=1;mass<=5;++mass){
+         const py=plot.airY(mass),right=left+width;
+         g.drawLine(right,py,right+scale(4),py);g.drawText(right+scale(7),py+scale(4),String(mass));
+      }
+   }
+   ablDrawGraphLegend(g,plot.legend,scale);
+}
+
 function ablPlanningHours(ms){return ms>0&&ms<360000?' <0.1 h':(ms/3600000).toFixed(1)+' h';}
 // Eligibility uses the full unrounded nightly total, including disjoint windows.
 function ablHasUsableTime(result,minutes){return result.usable>0&&result.usable>=minutes*60000;}
@@ -5369,6 +5459,9 @@ function ablPrepareRound(inputs,prefs,linked,manualL,balance=false){
       if(filters.some(f=>f.frames>86400))throw Error('Balancing exceeds 86400 frames per filter. Reduce the reference count or change the exposures.');
    }
    return filters;
+}
+function ablPlotSchedule({plan,ordered,localClock,efficiency,finish,pauses,waits}){
+   return plan.seconds||pauses.length?{blocks:plan.blocks,filters:ordered,localClock,efficiency,finish:localClock(finish),pauses,waits}:null;
 }
 function ablScheduleRoundSet(session,night,result,site,imaging,mode,filters){
    const offset=mode.indexOf(imaging[mode].start),ordered=filters.slice(offset).concat(filters.slice(0,offset));
@@ -6195,14 +6288,14 @@ class ABLSequencePanel extends Control { constructor(page){
       catch(e){updateChart(e.message);display(header+'<main>'+ABL.html(e.message)+'</main>');return;}
       const duration=ablSequenceDuration;
       const narrow=mode.startsWith('H');
-      const {ordered,optimize,cut,plan,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=
-         ablScheduleRoundSet(session,page.night,result,page.manager.planningPreferences,imaging,mode,filters);
+      const run=ablScheduleRoundSet(session,page.night,result,page.manager.planningPreferences,imaging,mode,filters);
+      const {ordered,optimize,cut,plan,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=run;
       const clock=t=>ablSequenceLocal(t,page.night.period)[1];
       const pauseText=pauses.length?'Meridian flip · '+pauses.map(([a,b])=>clock(a)+'–'+clock(b)).join(', '):'';
       // Both views share these exact blocks. Avoid building a hidden HTML
       // report, and never recompute the plan while painting or hovering.
       if(combined){
-         if(plan.seconds||pauses.length)this.plotSchedule={blocks:plan.blocks,filters:ordered,localClock,efficiency,finish:localClock(finish),pauses,waits};
+         this.plotSchedule=ablPlotSchedule(run);
          if(!plan.seconds){updateChart((pauseText?pauseText+' · ':'')+'No balanced group fits. Check Imaging sequence.');return;}
          const notices=[mode+' · Integration '+duration(plan.seconds)];
          if(pauseText)notices.push(pauseText);
@@ -6365,6 +6458,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const scope=this.exportScope.currentItem;
       const enabled=!!resultsReady()&&(scope===0||scope===1&&this.displayedUsableCount>0||scope===2&&this.tree.selectedNodes.length>0);
       if(this.exportButton)this.exportButton.enabled=this.focusOnly.checked?this.exportRows().length===1:enabled;
+      if(this.libraryButton)this.libraryButton.enabled=ablLibraryAvailable()&&this.exportButton.enabled;
       if(this.planListButton)this.planListButton.enabled=enabled;
    };
    this.chooseExportPath=()=>{
@@ -6373,22 +6467,34 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       d.defaultExtension='md';d.overwritePrompt=true;d.initialPath='Observing-plan-'+this.date+'.md';
       return manager.executeDialog(d)?d.filePath:'';
    };
-   this.exportPlan=()=>{
+   this.exportPlan=(library=false)=>{
       const focusId=()=>this.focusOnly.checked?displayedId:null,focus=focusId();
       this.refreshInput();let rows=this.exportRows();if(!rows.length||focus!==focusId())return false;
       const scope=focus?'Current target only':this.exportScope.itemText(this.exportScope.currentItem);
-      const night=this.night,key=this.completedKey,minimum=night.minimumUsableMinutes,path=this.chooseExportPath();if(!path)return false;
-      this.refreshInput();if(this.completedKey!==key||this.night!==night||night.minimumUsableMinutes!==minimum||focus!==focusId())throw Error('The plan changed. Review the current results before exporting.');
+      const night=this.night,key=this.completedKey,minimum=night.minimumUsableMinutes;
+      const currentRows=()=>{
+         this.refreshInput();
+         if(this.completedKey!==key||this.night!==night||night.minimumUsableMinutes!==minimum||focus!==focusId())
+            throw Error('The plan changed. Review the current results before exporting.');
+         const current=new Map(this.records.map(r=>[r.id,r]));
+         return rows.map(r=>({...r,record:current.get(r.record.id)??r.record}));
+      };
+      if(library){
+         const dialog=new ABLNightLibraryDialog(manager,night,rows,scope,currentRows,()=>this.sequence.reportOptions());
+         if(!manager.executeDialog(dialog))return false;
+         showMessage('Library saved to '+dialog.output+' · Open the .xpsm file in PixInsight on Workspace01.');return true;
+      }
+      const path=this.chooseExportPath();if(!path)return false;
+      rows=currentRows();
       const markdown=File.extractExtension(path).toLowerCase()==='.md';
       const options=markdown?this.sequence.reportOptions():ablPDFOptions(manager.previewPreferences);
-      if(markdown){
-         const current=new Map(this.records.map(r=>[r.id,r]));
-         rows=rows.map(r=>({...r,record:current.get(r.record.id)??r.record}));
-      }
       ablBusy(manager,'Exporting observing plan…',()=>ablExportPlan(night,rows,path,scope,options),false);
       showMessage('Plan exported: '+path+(options.report?' · '+options.report:''));return true;
    };
    this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),'Export the current target when focused, otherwise the chosen Results. Markdown (.md) includes comments and imaging sequences. CSV and PDF are also available. All formats include site coordinates.');this.exportButton.enabled=false;
+   this.libraryButton=ablButton(this.actionsGroup,'Export library…',()=>manager.safe(()=>this.exportPlan(true)),
+      ablLibraryAvailable()?'Save the focused target or chosen Results as a PixInsight library with one observing report per target.':'Library export requires PixInsight 1.9.6 build 1727 or later.');
+   this.libraryButton.enabled=false;
    this.addPlanToList=()=>{
       this.refreshInput();let ids=scopedRows().map(r=>r.record.id);if(!ids.length)return false;
       let d=new ABLListTransferDialog(manager,'add',ids);d.destination.currentItem=1;d.destination.onItemSelected();d.nameEdit.text='Observing night '+this.date;
@@ -6413,7 +6519,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    addRow(this.rankGroup,'Rank by:',rankWidth,this.sort);
    addRow(this.rankGroup,'Then by:',rankWidth,this.thenBy);
    addRow(this.rankGroup,'Results:',rankWidth,this.exportScope);
-   addRow(this.actionsGroup,'',0,this.exportButton,this.planListButton);
+   addRow(this.actionsGroup,'',0,this.exportButton,this.libraryButton,this.planListButton);
    this.view=ablPlanningViewCombo(this.actionsGroup);
    addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view);
    addRow(this.actionsGroup,'',0,this.focusOnly,this.stopButton,this.retryButton);
@@ -6718,20 +6824,8 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       if(this.cursorTime!==null)this.describeTime(this.cursorTime);else showMessage();
       this.graph.update();
    };
-   const minAltitudeShown=-30,maxAltitudeShown=90;
-   this.plotFrame=(now=Date.now())=>{
-      const filters=this.view.currentItem===2,site=manager.planningPreferences,airmass=site.showAirmass;
-      const scale=v=>this.logicalPixelsToPhysical(v),left=scale(48);
-      const width=Math.max(1,this.graph.width-left-scale(airmass?43:16));
-      const range=ablPlanningPlotRange(this.night,site),duration=range.end-range.start;
-      const events=ablGraphEvents(this.night,this.plotResult,site,range,filters,this.sequence.plotSchedule,now);
-      const legend=ablGraphLegend(this.night,filters,this.sequence.plotSchedule,airmass,events,this.font,left,left+width,scale,this.plotResult?.record);
-      const top=legend.bottom+scale(filters?39:20),height=Math.max(1,this.graph.height-top-scale(50));
-      return {left,top,width,height,range,filters,airmass,events,legend,x:t=>left+(t-range.start)/duration*width,
-         airY:value=>top+(5-value)*height/4,
-         y:alt=>top+(maxAltitudeShown-alt)/(maxAltitudeShown-minAltitudeShown)*height,
-         timeAt:px=>range.start+Math.max(0,Math.min(1,(px-left)/width))*duration};
-   };
+   this.plotFrame=(now=Date.now())=>ablNightFrame(this.night,this.plotResult,manager.planningPreferences,
+      this.view.currentItem===2,this.sequence.plotSchedule,this.graph,this.font,v=>this.logicalPixelsToPhysical(v),now);
    this.describeTime=time=>{
       const night=this.night,curve=this.plotResult.curve;
       const degrees=values=>ablPlanningAt(values,time,night).toFixed(1)+'°';
@@ -6786,76 +6880,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          g.fillRect(this.graph.boundsRect,new Brush(0xff171d25));g.font=this.font;g.pen=new Pen(0xffcbd3dc);
          if(!this.night||!this.plotResult){g.drawText(this.logicalPixelsToPhysical(18),this.logicalPixelsToPhysical(30),'Select a target with coordinates to display its night.');return;}
          const night=this.night,r=this.plotResult,plot=this.plotFrame();
-         const {left,top,width,height,range,x,y}=plot,scale=v=>this.logicalPixelsToPhysical(v);
-         ablDrawPlanningBands(g,plot,night.darkIntervals,r.windows,scale);
-         if(plot.filters)ablDrawFilterBands(g,plot,this.sequence.plotSchedule,scale);
-         for(let altitude=minAltitudeShown;altitude<=maxAltitudeShown;altitude+=30){
-            g.pen=new Pen(0xff405063,scale(1));g.drawLine(left,y(altitude),left+width,y(altitude));
-            g.pen=new Pen(0xffaebaca);g.drawText(scale(4),y(altitude)+scale(4),altitude+'°');
-         }
-         ablDrawPlanningTimeAxis(g,night.period,plot,scale,range);
-         const limitY=y(night.preferences.minAltitude),dash=scale(6),step=scale(12);
-         g.pen=new Pen(0xff83b58d,scale(1));
-         for(let px=left;px<left+width;px+=step)g.drawLine(px,limitY,Math.min(left+width,px+dash),limitY);
-         g.pushState();
-         g.clipRect=new Rect(left,top,left+width+1,top+height+1);
-         g.clipping=true;g.antialiasing=true;
-         for(const event of plot.events){
-            const px=x(event.time);
-            g.pen=new Pen(event.color,scale(1),event.name==='Now'?PenStyle.Solid:PenStyle.Dash);
-            g.drawLine(px,top,px,top+height);
-            g.fillRect(px-scale(3),top,px+scale(3),top+scale(4),new Brush(event.color));
-         }
-         const drawCurve=(times,values,color)=>{
-            g.pen=new Pen(color,scale(2));
-            for(let i=1;i<times.length;++i){
-               const t0=times[i-1],t1=times[i];
-               if(t1<=range.start)continue;
-               if(t0>=range.end)break;
-               if(t1<=t0)continue;
-               const a=Math.max(t0,range.start),b=Math.min(t1,range.end);
-               const slope=(values[i]-values[i-1])/(t1-t0);
-               g.drawLine(x(a),y(values[i-1]+(a-t0)*slope),x(b),y(values[i-1]+(b-t0)*slope));
-            }
-         };
-         if(night.preferences.horizonEnabled)drawCurve(r.curve.horizonTimes,r.curve.horizonLimits,0xffe6a861);
-         const sunColor=plot.filters?0xffe5b197:0xffc9a58b;
-         drawCurve(night.times,night.sunAltitudes,sunColor);
-         drawCurve(night.times,night.moonAltitudes,0xffe8c465);
-         drawCurve(night.times,r.curve.altitudes,0xff72c8ff);
-         if(plot.airmass){
-            // Clip the curve at 5 instead of drawing a flat line along the
-            // edge. The time cursor still reports the full calculated value.
-            g.pen=new Pen(0xffeda2e3,scale(2),PenStyle.Dash);
-            let points=[];
-            const flush=()=>{if(points.length>1)g.drawPolyline(points);points=[];};
-            for(let i=0;i<night.times.length;++i){
-               const mass=r.airmass[i];
-               if(mass===null){flush();continue;}
-               points.push(new Point(x(night.times[i]),plot.airY(mass)));
-            }
-            flush();
-         }
-         if(this.cursorTime!==null){
-            const t=this.cursorTime,px=x(t),py=y(ablPlanningAt(r.curve.altitudes,t,night));
-            const color=this.cursorHeld?0xffffda82:0xfff3f6fa,radius=scale(4);
-            g.pen=new Pen(color,scale(1));g.drawLine(px,top,px,top+height);
-            g.fillEllipse(px-radius,py-radius,px+radius,py+radius,new Brush(color));
-            const label=ablSequenceLocal(t,night.period)[1],pad=scale(5),w=g.font.width(label)+pad*2;
-            const tx=px+w+pad<left+width?px+pad:px-w-pad;
-            const ty=py<top+height/2?top+height-g.font.height-pad*2:top+pad;
-            g.fillRect(tx,ty,tx+w,ty+g.font.height+pad,new Brush(0xef111820));
-            g.drawText(tx+pad,ty+g.font.ascent+pad/2,label);
-         }
-         g.popState();
-         if(plot.airmass){
-            g.pen=new Pen(0xffeda2e3,scale(1));
-            for(let mass=1;mass<=5;++mass){
-               const py=plot.airY(mass),right=left+width;
-               g.drawLine(right,py,right+scale(4),py);g.drawText(right+scale(7),py+scale(4),String(mass));
-            }
-         }
-         ablDrawGraphLegend(g,plot.legend,scale);
+         ablDrawNightPlot(g,night,r,plot,this.sequence.plotSchedule,v=>this.logicalPixelsToPhysical(v),this.cursorTime,this.cursorHeld);
       }finally{g.end();}
    };
    this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.controlsBar);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
@@ -9400,11 +9425,11 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       }catch(e){/* cleanup retries removal when the dialog closes. */}
       return bitmap;
    };
-   this.io={read:ablRead,readListImport:ablReadListImport,write:ablWrite,lookup:ablLookup,finder:(o,fov)=>{
+   this.io={read:ablRead,readListImport:ablReadListImport,write:ablWrite,lookup:ablLookup,finder:(o,fov,keepGoing=null)=>{
       // A full 120-arcminute DSS2 field can exceed 24 MiB. Keep a bounded
       // allowance large enough for the full-resolution GIF and a longer,
       // cancellable transfer deadline for these survey images.
-      return ablDSSImage(ABL.finderURL(o,fov),this.chartCache,this.chartFiles);
+      return ablDSSImage(ABL.finderURL(o,fov),this.chartCache,this.chartFiles,keepGoing);
    }};
    // Cache each chart variant only for this manager session. A chart never
    // changes list metadata, imaging flags, Gaia configuration or source images.
@@ -10238,7 +10263,7 @@ function ablCubeStream(file,size,output=null){
    hash.initialize();
    while(size>0){
       const count=Math.min(size,4*1024*1024),bytes=file.read(DataType.ByteArray,count);
-      if(bytes.length!==count)throw Error('Incomplete process cube image.');
+      if(bytes.length!==count)throw Error('Incomplete XPSM data.');
       hash.update(bytes);
       if(output)output.write(bytes);
       size-=count;
@@ -10250,7 +10275,7 @@ function ablCubeAttachment(path){
    try{
       file.openForReading(path);
       const size=file.size;
-      if(!size)throw Error('Empty process cube image.');
+      if(!size)throw Error('Empty XPSM attachment.');
       return {path,size,digest:ablCubeStream(file,size),offset:0};
    }finally{if(file.isOpen)file.close();}
 }
@@ -10282,46 +10307,51 @@ function ablCubeHeader(id,unfolded,title,faces){
 }
 function ablCubeLayout(id,unfolded,title,faces){
    for(const face of faces)if(face.process)face.xml=face.process.toSource('XPSM 1.0').trim();
+   return ablXpsmLayout(faces,()=>ablCubeHeader(id,unfolded,title,faces));
+}
+function ablXpsmLayout(parts,makeHeader){
    // Offsets are measured in UTF-8 bytes from the beginning of the file.
    // Their decimal lengths can change the size of the XML itself.
    for(let pass=0;pass<12;++pass){
-      const header=ablCubeHeader(id,unfolded,title,faces);
+      const header=makeHeader();
       let end=header.length,stable=true;
-      for(const {attachment:a} of faces)if(a){
+      for(const {attachment:a} of parts)if(a){
          const offset=Math.ceil((end+(end===header.length?1:0))/64)*64;
          if(a.offset!==offset)stable=false;
          a.offset=offset;end=offset+a.size;
       }
       if(stable)return {header,end};
    }
-   throw Error('Cannot calculate process cube image offsets.');
+   throw Error('Cannot calculate XPSM attachment offsets.');
 }
-function ablWriteCubeFile(path,header,end,faces){
+function ablWriteXpsmFile(path,header,end,parts,progress){
    const out=new File;
    try{
       out.createForWriting(path);out.write(header);
-      for(const {attachment:a} of faces)if(a){
+      for(const {attachment:a} of parts)if(a){
+         if(progress)progress('Writing',a);
          if(out.position<a.offset)out.write(new ByteArray(a.offset-out.position,0));
          const source=new File;
          try{
             source.openForReading(a.path);
-            if(ablCubeStream(source,a.size,out)!==a.digest)throw Error('The image changed during export.');
+            if(ablCubeStream(source,a.size,out)!==a.digest)throw Error('An attachment changed during export.');
          }finally{if(source.isOpen)source.close();}
       }
       out.close();
       out.openForReading(path);
-      if(out.size!==end||ablCubeStream(out,header.length)!==ablSHA256(header))throw Error('Cannot verify the process cube header.');
-      for(const {attachment:a} of faces)if(a){
+      if(out.size!==end||ablCubeStream(out,header.length)!==ablSHA256(header))throw Error('Cannot verify the XPSM header.');
+      for(const {attachment:a} of parts)if(a){
+         if(progress)progress('Verifying',a);
          out.position=a.offset;
-         if(ablCubeStream(out,a.size)!==a.digest)throw Error('Cannot verify the exported image.');
+         if(ablCubeStream(out,a.size)!==a.digest)throw Error('Cannot verify the XPSM attachment.');
       }
    }finally{if(out.isOpen)out.close();}
 }
 
 // Stage beside the destination to allow same-volume renames. Avoid reading
 // the previous cube into memory. Keep the recovery file if rollback fails.
-function ablPublishCube(path,header,end,faces){
-   const check=p=>TGFileProtection.assertOutsideInstallation(p,'Process cube export');
+function ablPublishCube(path,header,end,parts,progress=null){
+   const check=p=>TGFileProtection.assertOutsideInstallation(p,'PixInsight icon export');
    path=check(path);
    const directory=File.extractDrive(path)+File.extractDirectory(path);
    const unique=prefix=>{
@@ -10332,7 +10362,9 @@ function ablPublishCube(path,header,end,faces){
    const staged=unique('.tgscripts-write-');
    let recovery='';
    try{
-      ablWriteCubeFile(staged,header,end,faces);
+      ablWriteXpsmFile(staged,header,end,parts,progress);
+      // A cancellation can still discard staging until the first rename.
+      if(progress)progress('Finishing');
       check(path);check(staged);
       if(File.exists(path)){
          const file=unique('.tgscripts-recovery-');
@@ -10350,13 +10382,13 @@ function ablPublishCube(path,header,end,faces){
    }finally{ablRemoveCubeTemp(staged);}
 }
 function ablRemoveCubeTemp(path){
-   try{if(File.exists(path))TGFileProtection.removeFile(path,'Temporary process cube file');}
+   try{if(File.exists(path))TGFileProtection.removeFile(path,'Temporary XPSM file');}
    catch(e){console.warningln('Temporary file remains at '+path+' · '+String(e));}
 }
 
 // Make a target-centered chart independently of navigation, group views and
 // image footprints. The DSS path always goes through the verified cache.
-function ablCubePreview(manager,record,sky){
+function ablCubePreview(manager,record,sky,keepGoing=null){
    const object=record.object,page=manager.finderPage;
    const settings=ablPreviewSettings(object,sky,manager.previewPreferences[sky?'sky':'dss']);
    let source;
@@ -10367,7 +10399,7 @@ function ablCubePreview(manager,record,sky){
       if(!page.tableGroup&&!page.centerPick&&page.objectKey===page.targetKey(object,null))
          options.labelEdits=page.labelEditor?.edits;
       source=manager.io.skyChart(object,ABL.chartFraming(object,true).field,settings.coverage,options);
-   }else source=manager.io.finder(object,ABL.dssField(object,settings.coverage));
+   }else source=manager.io.finder(object,ABL.dssField(object,settings.coverage),keepGoing);
    const bitmap=new Bitmap(typeof source==='string'?source:source.path);
    try{
       if(bitmap.isNull)throw Error('The preview could not be decoded.');
@@ -10421,6 +10453,237 @@ function ablExportCube(manager,record,options,path){
       ablPublishCube(path,header,end,faces);
    }finally{for(const file of temps)ablRemoveCubeTemp(file);}
 }
+
+// PixInsight Libraries, Reference and Document Icons, section 17 (XPSM 1.1).
+// Earlier builds can still use the separate XPSM 1.0 process cube exporter.
+function ablLibraryAvailable(build=CoreApplication.versionBuild){return build>=1727;}
+function ablLibraryId(night){return 'ABL_Night_'+night.period.date.replace(/-/g,'_');}
+function ablLibraryDescription(text){return '<description>'+ABL.html(ablMarkdownText(text))+'</description>';}
+function ablLibraryItem(id,type,index,content){
+   const x=16+(index%4)*156,y=16+Math.floor(index/4)*96;
+   return '<item id="'+id+'" type="'+type+'" xpos="'+x+'" ypos="'+y+'">'+content+'</item>';
+}
+function ablLibraryLocation(a){
+   return ' location="attachment:'+a.offset+':'+a.size+'" checksum="sha256:'+a.digest+'"';
+}
+
+// Recalculate just one transient curve at a time. Rasterize at a fixed
+// resolution, independent of the current view, monitor scale or cursor.
+function ablLibraryPlot(night,result,site,schedule){
+   const r=ablPlanningTarget(night,result.record);
+   r.airmass=r.curve.altitudes.map(ablRelativeAirmass);
+   const b=new Bitmap(1800,680);
+   try{
+      const g=new Graphics(b);
+      try{
+         const font=new Font;font.pixelSize=17;g.font=font;
+         const scale=v=>Math.round(1.5*v);
+         const plot=ablNightFrame(night,r,site,!!schedule,schedule,b,font,scale,null);
+         g.fillRect(0,0,b.width,b.height,new Brush(0xff171d25));
+         ablDrawNightPlot(g,night,r,plot,schedule,scale);
+      }finally{g.end();}
+      return b.toImage(false);
+   }finally{b.clear();}
+}
+
+function ablLibraryImage(image,id,temporary){
+   const file=temporary('.xisf');
+   ablCubeSnapshot(file,id,image);
+   const attachment=ablCubeAttachment(file),width=image.width,height=image.height,channels=image.numberOfNominalChannels;
+   const ratio=Math.min(1,144/Math.max(width,height)),bitmap=image.render();
+   let preview;
+   try{
+      preview=bitmap.scaledTo(Math.max(1,Math.round(width*ratio)),Math.max(1,Math.round(height*ratio)));
+      const path=temporary('.png');
+      preview.save(path);
+      const thumb='<thumbnail format="png" encoding="base64" width="'+preview.width+'" height="'+preview.height+'">'+
+         File.readFile(path).toBase64()+'</thumbnail>';
+      const metadata=' width="'+width+'" height="'+height+'" channels="'+channels+'" colorSpace="'+
+         (channels===1?'Gray':'RGB')+'" sampleFormat="UInt8" format="XISF"';
+      return {id,attachment,xml:(face=false)=>'<image'+(face?' id="'+id+'"':'')+
+         ablLibraryLocation(attachment)+metadata+'>'+thumb+'</image>'};
+   }finally{if(preview)preview.clear();bitmap.clear();}
+}
+
+// Within a library, instances belong to their item or face. Images on
+// multiple faces and in the tree point at a single verified attachment.
+function ablLibraryTargetXML(target,index){
+   const {id,description,report,shortcut,images}=target;
+   const items=[];
+   const add=(name,type,xml)=>items.push(ablLibraryItem(name,type,items.length,xml));
+   if(shortcut)add('Open_target','process',shortcut);
+   add('Observing_report','document','<document name="'+id+'.md">'+
+      ablLibraryDescription('Observing windows and imaging sequence')+
+      '<file path="'+id+'.md"'+ablLibraryLocation(report)+'/></document>');
+   for(const [name,image] of images)add(name,'image',image.xml());
+   if(shortcut){
+      const faces=['Open_target','Finder_chart','DSS2_Red','Altitude','Processing','Final'].map((name,i)=>{
+         const image=images.get(name);
+         const content=i===0?shortcut:image?image.xml(true):'';
+         return '<face index="'+(i+1)+'" id="'+name+'">'+content+'</face>';
+      });
+      add('Process_cube','polyhedron','<polyhedron faces="6" orientation="1,0,0,0" unfolded="false">'+
+         faces.join('')+'</polyhedron>');
+   }
+   return ablLibraryItem(id,'library',index,'<library>'+description+items.join('')+'</library>');
+}
+function ablLibraryHeader(night,scope,targets){
+   const title='Observing night '+night.period.date+' · '+night.preferences.siteName+' · '+scope+' · '+targets.length+
+      (targets.length===1?' target':' targets · Independent plans for the same night');
+   return ByteArray.stringToUTF8(['<?xml version="1.0" encoding="UTF-8"?>',
+      '<xpsm version="1.1" xmlns="http://www.pixinsight.com/xpsm">',
+      '<library id="'+ablLibraryId(night)+'" xpos="160" ypos="160" workspace="Workspace01" treeView="true" bullet="star-blue">',
+      ablLibraryDescription(title),...targets.map(ablLibraryTargetXML),'</library>','</xpsm>'].join('\n')+'\n');
+}
+
+function ablExportNightLibrary(manager,night,rows,scope,reportOptions,options,path,progress=()=>true){
+   if(!ablLibraryAvailable())throw Error('Library export requires PixInsight 1.9.6 build 1727 or later.');
+   if(!night||!rows.length)throw Error('Finish planning and choose at least one target.');
+   if(File.extractExtension(path).toLowerCase()!=='.xpsm')throw Error('Choose a filename ending in .xpsm.');
+   path=TGFileProtection.assertOutsideInstallation(path,'Observing library export');
+   if(options.link&&(manager.dirty||!manager.path||!File.exists(manager.path)))
+      throw Error('Save your collection before including target shortcuts.');
+   const targets=[],parts=[],temps=[];
+   const temporary=ext=>{
+      const file=TGFileProtection.assertOutsideInstallation(
+         File.uniqueFileName(File.systemTempDirectory,20,'AstroBucketList-night-',ext),'Temporary library file');
+      if(File.exists(file)||File.directoryExists(file))throw Error('Temporary library path is occupied.');
+      temps.push(file);return file;
+   };
+   const update=(label,fraction)=>{
+      if(!progress(label,fraction)||console.abortRequested)throw Error('Cancelled.');
+   };
+   // Keep only the XML metadata and small thumbnails in memory between
+   // targets. The shared writer streams each report and XISF into staging.
+   try{
+      for(const [i,result] of rows.entries()){
+         const r=result.record,heading=ABL.objectHeading(r.designation,r.name);
+         const tick=phase=>update((i+1)+' / '+rows.length+' · '+r.designation+' · '+phase,.8*i/rows.length);
+         tick('Observing report');
+         // A rank prefix preserves the table order in a sorted tree view and
+         // distinguishes designations that collapse to the same identifier.
+         const id='T'+String(i+1).padStart(String(rows.length).length,'0')+'_'+ablCubeId(r).slice(4);
+         const description=ablLibraryDescription(heading+' · '+result.status+
+            (result.best?' · '+ablPlanningRange(result.best,night.period,true):''));
+         let schedule=null;
+         const text=ablPlanningMarkdown(night,[result],scope,{...reportOptions,onSchedule:s=>{schedule=s;}});
+         const file=temporary('.md');
+         File.writeTextFile(file,text);
+         const report=ablCubeAttachment(file);
+         parts.push({attachment:report});
+         const images=new Map;
+         let shortcut='';
+         if(options.link){
+            const xml=ablCubeInstance(manager.path,r).toSource('XPSM 1.0').trim();
+            if(!/^<instance\b[^>]*\bclass="Script"/.test(xml))throw Error('Cannot serialize the target shortcut.');
+            shortcut=xml.replace(/^(<instance\b[^>]*?)\s+id="[^"]*"/,'$1');
+         }
+         const attach=(name,create)=>{
+            tick(name.replace(/_/g,' '));
+            const image=create();
+            try{
+               const part=ablLibraryImage(image,id+'_'+name,temporary);
+               images.set(name,part);parts.push(part);
+            }finally{image.free();}
+         };
+         if(!result.missing){
+            if(options.plot)attach('Altitude',()=>ablLibraryPlot(night,result,reportOptions.site??night.preferences,schedule));
+            if(options.finder)attach('Finder_chart',()=>ablCubePreview(manager,r,true));
+            if(options.dss)attach('DSS2_Red',()=>ablCubePreview(manager,r,false,()=>progress(
+               (i+1)+' / '+rows.length+' · '+r.designation+' · DSS2 Red',.8*i/rows.length)));
+         }
+         targets.push({id,description,report,shortcut,images});
+      }
+      update('Preparing library',.8);
+      const {header,end}=ablXpsmLayout(parts,()=>ablLibraryHeader(night,scope,targets));
+      let done=0;
+      ablPublishCube(path,header,end,parts,phase=>update(phase+' library…',.8+.2*done++/(2*parts.length)));
+   }finally{for(const file of temps)ablRemoveCubeTemp(file);}
+}
+
+class ABLNightLibraryDialog extends Dialog { constructor(manager,night,rows,scope,currentRows,reportOptions){
+   super(manager);
+   this.windowTitle='Export observing library';this.autoDefaultButton=false;
+   const px=n=>this.logicalPixelsToPhysical(n);
+   this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=9;
+   const count=rows.length,located=rows.filter(r=>!r.missing).length;
+   const label=(parent,text)=>{
+      const l=new Label(parent);l.useRichText=false;l.wordWrapping=true;l.setFixedWidth(px(490));
+      l.text=text;parent.sizer.add(l);return l;
+   };
+   label(this,night.period.date+' · '+night.preferences.siteName+' · '+scope+' · '+count+(count===1?' target':' targets'));
+   const group=ablGroup(this,'One library per target');this.sizer.add(group);
+   label(group,'Each target includes a Markdown report with its observing windows, status and imaging sequence when available.');
+   const option=(text,checked,enabled=true)=>{
+      const c=new CheckBox(group);c.text=text;c.enabled=enabled;c.checked=enabled&&checked;group.sizer.add(c);return c;
+   };
+   this.plot=option('Altitude graph with planned filter exposures',true,located>0);
+   this.finder=option('Finder chart',true,located>0);
+   this.dss=option('DSS2 Red survey image',false,located>0);
+   this.dss.toolTip='For uncached images, send target coordinates and field size to archive.stsci.edu over HTTPS.';
+   this.link=option('Target shortcut and process cube',true);
+   this.link.toolTip='Reopen the target using the saved script and collection paths. Clear to omit these paths.';
+   if(located<count)label(group,'Targets without coordinates will have no graph, chart or survey image.');
+   const hint=label(this,'');
+   const warn=()=>{
+      hint.text='Reports include site coordinates and comments.'+(this.link.checked?' Shortcuts store script and collection paths.':'')+
+         (this.dss.checked?' DSS sends coordinates and field size to archive.stsci.edu for up to '+located+' targets.':' No network requests.')+
+         (count>10&&(this.finder.checked||this.dss.checked)?' Including images for many targets can take several minutes.':'');
+   };
+   this.dss.onCheck=this.link.onCheck=this.finder.onCheck=warn;warn();
+   hint.setFixedHeight(this.font.height*4);
+   this.activity=label(this,'Ready to export a PixInsight library (.xpsm).');
+   this.activity.setFixedHeight(this.font.height*2);
+   this.meter=new Control(this);this.meter.setFixedHeight(px(8));this.fraction=0;
+   this.meter.onPaint=()=>{
+      const g=new Graphics(this.meter);
+      try{
+         g.fillRect(this.meter.boundsRect,new Brush(0xffc2c8ce));
+         if(this.fraction>0)g.fillRect(0,0,Math.round(this.meter.width*this.fraction),this.meter.height,new Brush(0xff227bb7));
+      }finally{g.end();}
+   };
+   this.sizer.add(this.meter);
+   this.values=()=>({link:this.link.checked,plot:this.plot.checked,finder:this.finder.checked,dss:this.dss.checked});
+   this.progress=(label,fraction)=>{
+      this.activity.text=label;this.fraction=fraction;this.meter.update();CoreApplication.processEvents();
+      return !this.stopped;
+   };
+   this.stop=()=>{this.stopped=true;this.cancelButton.enabled=false;this.activity.text='Stopping…';};
+   this.onClose=()=>{if(!this.running)return true;this.stop();return false;};
+   this.onHide=()=>{if(this.running)this.stopped=true;};
+   this.choosePath=()=>{
+      const file=new SaveFileDialog;file.caption='Export observing library';
+      file.filters=[['PixInsight process icons','*.xpsm']];file.defaultExtension='xpsm';
+      file.initialPath=ablLibraryId(night)+'.xpsm';file.overwritePrompt=true;
+      return manager.executeDialog(file)?file.filePath:'';
+   };
+   this.run=()=>{
+      if(this.running)return;
+      const options=this.values();
+      if(options.link&&(!manager.path||manager.dirty||!File.exists(manager.path))){
+         if(!manager.confirm('The shortcuts reopen targets from the saved collection. Save the collection now?')||!manager.save())return;
+      }
+      const path=this.choosePath();if(!path)return;
+      const results=currentRows(),report=reportOptions();
+      ablSessionRange(night.period,report.from,report.to);
+      this.running=true;this.stopped=false;this.exportButton.enabled=group.enabled=false;this.cancelButton.text='Stop';
+      try{
+         ablBusy(null,'Exporting observing library…',()=>ablExportNightLibrary(manager,night,results,scope,report,options,path,this.progress),false);
+      }catch(e){
+         const cancelled=this.stopped||console.abortRequested;
+         this.progress(cancelled?'Export stopped. No library was saved.':'Export failed during '+this.activity.text,0);
+         if(cancelled)return;
+         throw e;
+      }finally{
+         this.running=false;this.exportButton.enabled=group.enabled=this.cancelButton.enabled=true;this.cancelButton.text='Cancel';
+      }
+      this.output=path;this.ok();
+   };
+   this.exportButton=ablButton(this,'Export…',()=>manager.safe(()=>this.run()));
+   this.cancelButton=ablButton(this,'Cancel',()=>this.running?this.stop():this.cancel());
+   const buttons=new HorizontalSizer;buttons.spacing=6;buttons.addStretch();buttons.add(this.exportButton);buttons.add(this.cancelButton);
+   this.sizer.add(buttons);this.adjustToContents();this.setFixedSize();
+}}
 
 class ABLCubeDialog extends Dialog { constructor(manager,record){
    super(manager);
