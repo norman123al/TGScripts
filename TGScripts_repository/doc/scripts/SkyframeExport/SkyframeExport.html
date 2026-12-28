@@ -7,7 +7,7 @@
    <meta name="author" content="Thorsten Glebe" />
    <meta name="description" content="Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG." />
    <meta name="robots" content="INDEX,FOLLOW" />
-   <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
+   <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
    <script type="text/javascript" src="../../pidoc/scripts/pidoc-utility.js"></script>
    <link type="text/css" href="../../pidoc/css/pidoc-common.css" rel="stylesheet" />
@@ -64,7 +64,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Skyframe Export 0.11.3 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
+<p>Skyframe Export 0.12.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
 <p>The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.</p>
    </div>
 </div>
@@ -190,6 +190,7 @@
 <li>Check a row to include it. Select its name to edit its appearance on the right. You can style an unchecked layer before adding it. The swatches and sizes summarize the current styles.</li>
 <li class="pidoc_spaced_list_item">Clear <strong>Coordinate grid</strong> to hide the sky grid and its coordinates. With this layer enabled, you can show its lines and coordinate labels independently. Density controls the spacing of the markings. Higher values add more markings.</li>
 <li class="pidoc_spaced_list_item">Other sky layers show constellation lines and names, constellation borders, the ecliptic and the galactic equator. Constellation borders have no labels.</li>
+<li class="pidoc_spaced_list_item">Select <strong>Constellation lines</strong> and enable <strong>Labels</strong>. With PixInsight 1.9.6 build 1727 or later, <strong>Content</strong> offers full names, official three-letter IAU abbreviations such as UMa, or uppercase abbreviations such as UMA. Clear <strong>Lines</strong> for names alone. New Instance icons remember this setting. Older icons use full names.</li>
 <li class="pidoc_spaced_list_item">Choose any combination of eight local catalogs. These cover named stars, Messier, NGC/IC, Caldwell, Collinder, Galactic supernova remnants, WISE H II regions and Mandel-Wilson nebulae. The up and down arrows change the drawing order. Earlier catalogs take priority for duplicate objects. Later markers draw over earlier ones.</li>
 <li class="pidoc_spaced_list_item">Use the checkboxes in the right-hand titles to show or hide lines, markers and labels. Choose a color from the list or use the multicolor button for a custom color. Opacity ranges from 0 for transparent to 255 for opaque. Set the line width and label size in pixels. You can use bold or italic labels.</li>
 <li class="pidoc_spaced_list_item">For a catalog, <strong>Content</strong> offers the default AnnotateImage labels or a single field such as Name. Fields vary by catalog. An object without a value for the selected field may have no label.</li>
@@ -248,6 +249,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Instances_and_controls', this );">[hide]</p>
    <div id="Instances_and_controls">
 <p>Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. Switching between clean and annotated images affects only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.</p>
+<p>On PixInsight 1.9.6 build 1727 or later, keep several New Instance icons in a PixInsight Library. For example, save separate icons for a wide field with abbreviated labels and a close-up with full names. Open a stored image in the workspace before choosing it in Source image. Launch a stored instance or drop it on the target, then check the object name, frame and destination.</p>
 <p>Reset restores the original defaults, including the input folder, 25 MB limit, default layer settings and both annotation options disabled. The red X closes the dialog. During spike detection, preview or export the stop square requests cancellation at the next processing boundary. The help symbol opens this guide.</p>
    </div>
 </div>
@@ -279,7 +281,7 @@
 </div>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-22 16:24:09 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 11:08:50 UTC</p>
 </div>
 <br/>
 <br/>

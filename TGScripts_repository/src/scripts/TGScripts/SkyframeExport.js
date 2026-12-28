@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.11.3"
+#define VERSION "0.12.0"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -12,6 +12,7 @@
 // are covered by the script signature. Revalidate them on PixInsight updates.
 #define ANNOT_SETTINGS_MODULE "SkyframeExportAnnotation"
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
+#include <pjsr/astrometry/ObjectNameIndex.js>
 #include <pjsr/astrometry/UtilityControls.js>
 #include <pjsr/astrometry/Entity.js>
 #include <pjsr/utility/ScriptErrors.js>
@@ -28,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.11.3 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.12.0 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.11.3', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.12.0', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -558,6 +559,7 @@ const SF_LAYERS = {
    wise: {name:'WISE H II regions', catalog:WISEHIICatalog, color:0xffff94ca},
    mandel: {name:'Mandel-Wilson', catalog:MandelWilsonCatalog, color:0xffccafff}
 };
+const SF_CONSTELLATION_LABELS = ['Full names','IAU abbreviations (UMa)','Uppercase abbreviations (UMA)'];
 function sfNewLayer(id) {
    const spec = SF_LAYERS[id];
    return spec.catalog ? new CatalogLayer(new spec.catalog) : spec.make();
@@ -578,6 +580,7 @@ function sfAnnotationSettings(saved) {
          labelSize:integer(s.labelSize,1,400,spec.catalog ? (spec.size || 16) : g.labelSize),
          labelBold:bool(s.labelBold,false), labelItalic:bool(s.labelItalic,false),
          density:integer(s.density,1,20,layer.density || 4),
+         nameStyle:id==='figures' ? integer(s.nameStyle,0,SF_CONSTELLATION_LABELS.length-1,0) : undefined,
          field:layer.catalog && layer.catalog.fields.includes(s.field) ? s.field : ''
       });
    };
@@ -596,6 +599,11 @@ function sfConfigureAnnotation(engine,settings,width,height) {
       for (const key of ['showMarkers','showLabels','lineColor','labelColor','lineWidth','labelSize','labelBold','labelItalic'])
          layer.gprops[key] = s[key];
       if (layer instanceof GridLayerBase) layer.density = s.density;
+      if (s.id==='figures' && s.nameStyle) {
+         sfRequire(typeof layer.abbreviatedNames==='boolean','Constellation abbreviations require AnnotateImage 2.4.3 or later.');
+         layer.abbreviatedNames = true;
+         layer.gprops.labelUppercase = s.nameStyle===2;
+      }
       if (layer.catalog && s.field) {
          layer.gprops.labelFields = Array(8).fill(null);
          layer.gprops.labelFields[4] = s.field;
@@ -1078,7 +1086,6 @@ class SkyframeAnnotationDialog extends Dialog {
       this.italic = check(labels,'Italic');
       row(labels,'Font size',this.sizeSpin,sfLabel(labels,'px'),null,this.bold,this.italic);
       this.field = new ComboBox(labels);
-      this.field.toolTip = 'Use the usual AnnotateImage labels or select a single catalog field. Some objects have no value for a given field.';
       row(labels,'Content',[this.field,100]);
 
       const general = box('All layers');
@@ -1098,7 +1105,11 @@ class SkyframeAnnotationDialog extends Dialog {
       this.density.onValueUpdated = n => this.change('density',n);
       this.bold.onCheck = b => this.change('labelBold',b);
       this.italic.onCheck = b => this.change('labelItalic',b);
-      this.field.onItemSelected = n => this.change('field',n>0 ? this.field.itemText(n) : '');
+      this.field.onItemSelected = n => {
+         if (this.loading || n<0) return;
+         if (this.active.layer.id==='figures') this.change('nameStyle',n);
+         else this.change('field',n>0 ? this.field.itemText(n) : '');
+      };
       const right = new VerticalSizer;
       right.scaledSpacing = 8;
       right.add(marks); right.add(labels); right.add(general); right.addStretch();
@@ -1177,12 +1188,20 @@ class SkyframeAnnotationDialog extends Dialog {
          this.sizeSpin.value = s.labelSize;
          this.bold.checked = s.labelBold; this.italic.checked = s.labelItalic;
          this.field.clear();
-         this.field.addItem(layer.catalog ? 'Default labels' : s.id==='borders' ? 'No labels' :
-            s.id==='figures' ? 'Constellation names' : 'Coordinates');
-         this.field.enabled = !!layer.catalog;
-         if (layer.catalog)
-            for (const field of layer.catalog.fields) this.field.addItem(field);
-         this.field.currentItem = s.field ? layer.catalog.fields.indexOf(s.field)+1 : 0;
+         if (s.id==='figures') {
+            for (const style of SF_CONSTELLATION_LABELS) this.field.addItem(style);
+            this.field.enabled = typeof layer.abbreviatedNames==='boolean';
+            this.field.currentItem = s.nameStyle;
+            this.field.toolTip = this.field.enabled ? 'Show full constellation names or official three-letter IAU abbreviations.' :
+               'Abbreviations require PixInsight 1.9.6 build 1727 or later.';
+         } else {
+            this.field.addItem(layer.catalog ? 'Default labels' : s.id==='borders' ? 'No labels' : 'Coordinates');
+            this.field.enabled = !!layer.catalog;
+            this.field.toolTip = layer.catalog ? 'Use the default labels or select one catalog field. Some objects have no value for a given field.' : '';
+            if (layer.catalog)
+               for (const field of layer.catalog.fields) this.field.addItem(field);
+            this.field.currentItem = s.field ? layer.catalog.fields.indexOf(s.field)+1 : 0;
+         }
       } finally { this.loading = false; }
    }
    change(key,value) {
