@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.5.1 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.5.3 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.5.1';
+const SQR_VERSION='1.5.3';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -2155,36 +2155,21 @@ function sqrWBPPFromXML(text){
    if(!records.length)throw new Error('No WBPP setup found. Choose a WBPP process icon or library, not the processing-history ProcessContainer.');
    return records;
 }
-// XPSM libraries can append gigabytes of binary attachments to a small
-// UTF-8 document. Bound the XML, stop at its closing tag and decode once.
-// Scan one byte per character to retain offsets across UTF-8 boundaries.
+// XPSM 1.1 (Process Polyhedrons §13.4): the first zero byte or EOF
+// ends the UTF-8 document. Decode once, even if a character spans chunks.
 function sqrWBPPFile(path){
    const file=new File,bytes=new ByteArray;
    try{
       file.openForReading(path);
-      let pos=0,terminator='';
       while(bytes.length<file.size){
-         const count=Math.min(65536,file.size-bytes.length,SQR_MAX_WBPP_XML-bytes.length);
-         if(!count)throw new Error('The process-icon XML exceeds 64 MiB. Save just the WBPP icon.');
-         bytes.add(file.read(DataType.ByteArray,count));
-         const chunk=bytes.toString(pos),base=pos;
-         let i=0;
-         while(i<chunk.length){
-            if(terminator){
-               const end=chunk.indexOf(terminator,i);
-               if(end<0){i=Math.max(i,chunk.length-terminator.length+1);break;}
-               i=end+terminator.length;terminator='';continue;
-            }
-            i=chunk.indexOf('<',i);
-            if(i<0){i=chunk.length;break;}
-            if(chunk.length-i<9&&bytes.length<file.size&&!chunk.startsWith('</xpsm>',i))break;
-            if(chunk.startsWith('</xpsm>',i))return sqrWBPPFromXML(bytes.utf8ToString(0,base+i+7));
-            if(chunk.startsWith('<!--',i)){terminator='-->';i+=4;}
-            else if(chunk.startsWith('<![CDATA[',i)){terminator=']]>';i+=9;}
-            else if(chunk.startsWith('<?',i)){terminator='?>';i+=2;}
-            else ++i;
-         }
-         pos=base+i;
+         // Allow a delimiter immediately after an XML document of exactly 64 MiB.
+         const remaining=SQR_MAX_WBPP_XML-bytes.length;
+         const chunk=file.read(DataType.ByteArray,Math.min(65536,file.size-bytes.length,remaining+1));
+         const end=chunk.linearSearch(0);
+         if(end>=0)chunk.remove(end,chunk.length-end);
+         if(chunk.length>remaining)throw new Error('The process-icon XML exceeds 64 MiB. Save just the WBPP icon.');
+         bytes.add(chunk);
+         if(end>=0)break;
       }
       return sqrWBPPFromXML(bytes.utf8ToString());
    }finally{if(file.isOpen)file.close();}
@@ -7866,12 +7851,12 @@ function sqrReferenceDisplay(path,o,rect,cache,bands){
    }catch(e){if(bitmap)bitmap.clear();throw e;}finally{if(source)source.free();crop.free();}
 }
 function sqrFrames(path,reference,o,rect,isMaster=false,cache=null,bands=null,refBands=null){
-   if(cache&&!sqrDifferenceMode(o.blinkView)){
+   // The trail comparison renders both sides from one original below.
+   if(cache&&o.reference!=='trail'&&!sqrDifferenceMode(o.blinkView)){
       const display=sqrReferenceDisplay(reference,o,rect,cache,refBands);
       return [sqrRotationFrame(path,o,rect,display,isMaster,bands).bitmap,display.bitmap];
    }
-   // The cached reference is already stretched and reduced to eight bits.
-   // Render both inputs together once, then blink only the finished bitmaps.
+   // Difference views require linear pixels. Trail views own both bitmaps.
    if(cache?.data){cache.data.bitmap.clear();cache.data=null;}
    return sqrRegionFrames(path,reference,o,[rect],isMaster,bands,refBands)[0];
 }
@@ -7890,11 +7875,35 @@ function sqrPreviewSource(path,isMaster,o){
       return im;
    }catch(e){im.free();throw e;}
 }
+// Never feed a zeroed repair through a neighborhood filter. Render the
+// original first, then mask the same display pixels for the second bitmap.
+function sqrTrailPreviewPair(source,rect,o,bands,gradient){
+   const crop=new Image;
+   let original=null;
+   try{
+      sqrAssignPreview(crop,source,rect);
+      if(gradient)sqrFlattenPreview(crop,source,rect,gradient);
+      const stretch=o.displaySTF?crop.computeAutoStretch():null;
+      original=sqrFinishBlinkPreview(crop,stretch,o.localContrast,rect);
+      sqrApplyTrailBands(crop,bands,rect);
+      const repaired=crop.render();
+      repaired.sqrChannels=original.sqrChannels=crop.numberOfNominalChannels;
+      repaired.sqrDifference=null;
+      return [repaired,original];
+   }catch(e){if(original)original.clear();throw e;}finally{crop.free();}
+}
 // Read each source once for a complete regional cycle. Keep only rendered
 // bitmaps afterwards; temporary images are released on success and failure.
 function sqrRegionFrames(path,reference,o,regions,isMaster=false,bands=null,refBands=null){
    let a=null,b=null,frames=[];
-   try{a=sqrPreviewSource(path,isMaster,o);if(reference)b=sqrReadImage(reference,true);
+   try{
+      if(reference&&o.reference==='trail'&&bands?.length&&!sqrDifferenceMode(o.blinkView)){
+         b=sqrReadImage(reference,true);
+         const gradient=o.removeGradient?sqrBlinkGradient(b):null;
+         for(const rect of regions)frames.push(sqrTrailPreviewPair(b,rect,o,bands,gradient));
+         return frames;
+      }
+      a=sqrPreviewSource(path,isMaster,o);if(reference)b=sqrReadImage(reference,true);
       const referenceSlope=o.removeGradient&&b?sqrBlinkGradient(b):null;
       const gradients=o.removeGradient?[o.reference==='trail'&&b?referenceSlope:sqrBlinkGradient(a),referenceSlope]:null;
       for(let rect of regions)frames.push(sqrRenderFrames(a,b,o,rect,bands,refBands,gradients));return frames;
