@@ -4,14 +4,14 @@
 
 \brief {Create luminance-guided protection masks for bright stars and diffraction spikes.}
 
-\keywords {stars, diffraction spikes, luminance, curvelets, mask, growth, preview}
+\keywords {stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view}
 
 \description {
 Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.14.0 runs with the V8 scripting engine. Curvelet assist requires PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.15.0 runs with the V8 scripting engine. Curvelet assist requires PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
 }
 
 \usage {
@@ -19,7 +19,7 @@ Star Spike Protection Mask 1.14.0 runs with the V8 scripting engine. Curvelet as
 
 2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.
 
-3. Click the magnifier to open Preview. Under Blink source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Step forward or Play to inspect a spike.
+3. Click the magnifier to open Preview. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.
 
 4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.
 
@@ -36,7 +36,7 @@ Launch the installed script from Script > TG Scripts > StarSpikeProtectionMask. 
 
 
 \section {Interface and symbol buttons} {
-Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. The Preview tab lets you choose which image to blink against the source. Values in pixels refer to the full-resolution source at every preview zoom.
+Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. In Preview, compare the source with the mask or spike-removed image by dragging a divider or blinking between frames. Values in pixels refer to the full-resolution source at every preview zoom.
 
 Triangle: New instance: drag to the workspace to store the current settings.
 
@@ -145,13 +145,17 @@ Show a save dialog after interactive mask creation. If disabled, save the genera
 }
 
 \section {Preview and source comparison} {
-The magnifier calculates the full-resolution mask, including growth and blur. Choose Protection mask under Blink source with to inspect its coverage. Choose Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan. Use the mouse wheel to zoom and drag to pan.
+The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.
+
+Click the Split view button beside Display STF to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
 
 At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.
 
-Step forward pauses and switches once. Play alternates the frames and Stop holds the displayed frame. Interval (s) sets how long each frame is shown, from 0.10 to 10.00 seconds, with a default of 0.75. You can change the interval or comparison during playback. Leaving the tab stops playback.
+Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or leaving the tab pauses playback.
 
-Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness. The new-instance triangle saves the comparison, interval and STF preference.
+Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness.
+
+The new-instance triangle saves the comparison, interval, STF preference, Split view setting and divider position. Reset returns to a single frame with the divider centered for the next split.
 
 Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.
 }
@@ -161,7 +165,7 @@ In the bottom row, click the picture with a plus sign to create a separate spike
 
 To edit the open source view, click the picture with a pencil. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal uses the script's protection mask and preserves alpha channels. Any previously enabled image mask is restored after the operation.
 
-The green checkmark and view-target instances create protection masks. The blink selector affects only the preview. Each bottom-row button performs the same action whichever comparison is displayed.
+The green checkmark and view-target instances create protection masks. Split view, blinking and Display STF affect only the preview. Each bottom-row button performs the same action whichever comparison is displayed.
 }
 
 

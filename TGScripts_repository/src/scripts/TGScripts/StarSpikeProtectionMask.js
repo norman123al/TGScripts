@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.14.0
+/* Star Spike Protection Mask 1.15.0
  * Native PixInsight / PJSR script. Curvelet assist requires 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.14.0";
+var SPM_VERSION = "1.15.0";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -195,6 +195,8 @@ function SPMOptions() {
    this.sourceSTF = true;
    this.blinkInterval = .75;
    this.compareRemoval = false;
+   this.splitView = false;
+   this.splitPosition = .5;
    this.sourceId = "";
 }
 
@@ -206,16 +208,18 @@ var SPM_PARAMETER_TYPES = {
    minArea:"number",coreThreshold:"number",adaptThresholds:"boolean",
    minArms:"number",spikeContrast:"number",curveletAssist:"boolean",autoAngle:"boolean",angleDegrees:"number",
    maxLength:"number",
-   coreRadiusPercent:"number",growRadius:"number",blurSigma:"number",saveAsXisf:"boolean",sourceSTF:"boolean",blinkInterval:"number",compareRemoval:"boolean",sourceId:"string"
+   coreRadiusPercent:"number",growRadius:"number",blurSigma:"number",saveAsXisf:"boolean",
+   sourceSTF:"boolean",blinkInterval:"number",compareRemoval:"boolean",
+   splitView:"boolean",splitPosition:"number",sourceId:"string"
 };
 SPMOptions.prototype.exportParameters=function() {
    SPMValidate(this);
    Parameters.clear();
-   Parameters.set("spmSchemaVersion",9);
+   Parameters.set("spmSchemaVersion",10);
    for(var key in SPM_PARAMETER_TYPES)Parameters.set(key,this[key]);
 };
 SPMOptions.prototype.importParameters=function() {
-   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>9)
+   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>10)
       throw new Error("This instance requires a newer version of Star Spike Protection Mask.");
    for(var key in SPM_PARAMETER_TYPES)if(Parameters.has(key)) {
       var type=SPM_PARAMETER_TYPES[key];
@@ -285,7 +289,7 @@ function SPMValidate(o) {
    range('spikeContrast',0.0001,.3); range('angleDegrees',0,90);
    range('maxLength',30,3000); range('growRadius',0,12);
    range('blurSigma',0,25); range('coreRadiusPercent',10,200);
-   range('blinkInterval',.1,10);
+   range('blinkInterval',.1,10); range('splitPosition',0,1);
    ['minArea','minArms','maxLength','growRadius'].forEach(function(k){
       if(Math.floor(o[k])!=o[k])throw new Error("Expected an integer setting: "+k);
    });
@@ -1218,12 +1222,119 @@ SPMEngine.prototype.render=function() {
    return win;
 };
 
+/** Keep the source in ImageView and paint the comparison on the same pixel
+ * grid. The divider tracks a fraction of the visible image, excluding margins
+ * and scrollbars. Only a left drag on its handle overrides normal navigation.
+ */
+function SPMInstallSplit(page,o) {
+   const view=page.viewer, vp=view.scrollbox.viewport;
+   const unit=vp.logicalPixelsToPhysical(1), hit=vp.logicalPixelsToPhysical(7);
+   const resize=new Cursor(StdCursor.HorizontalSize);
+   let drag=null, cursor=null, reduced=null;
+   function layout() {
+      if (!page.split.checked || !page.overlay || !view.isValid) return null;
+      const bitmap=page.overlay;
+      const origin=view.imageToViewport(0,0), end=view.imageToViewport(bitmap.width,bitmap.height);
+      const left=Math.max(0,origin.x), right=Math.min(vp.width,end.x);
+      const top=Math.max(0,origin.y), bottom=Math.min(vp.height,end.y);
+      if (right<=left || bottom<=top) return null;
+      const margin=Math.min(hit,(right-left)/4);
+      const x=Math.round(Math.max(left+margin,Math.min(right-margin,left+o.splitPosition*(right-left))));
+      return {bitmap,origin,left,right,top,bottom,x,scale:(end.x-origin.x)/bitmap.width};
+   }
+   function hover(on) {
+      if (on && !cursor) { cursor=vp.cursor; vp.cursor=resize; }
+      if (!on && cursor) { vp.cursor=cursor; cursor=null; }
+   }
+   function clear() {
+      drag=null;
+      hover(false);
+      if (reduced) { reduced.image.clear(); reduced=null; }
+   }
+   // Report the visible pixel for ImageView's adaptive cursor contrast.
+   view.onCursorBackground=(x,y)=>{
+      const s=layout();
+      if (!s || x<0 || y<0 || x>=s.bitmap.width || y>=s.bitmap.height) return null;
+      const right=view.imageToViewport(x,y).x>=s.x;
+      return right===(page.frame==="source") ? s.bitmap.pixel(Math.floor(x),Math.floor(y)) : null;
+   };
+   view.onCustomPaint=g=>{
+      const s=layout();
+      if (!s) return;
+      const {bitmap,origin,x,top,bottom,scale}=s;
+      g.pushState();
+      try {
+         g.resetTransformation();
+         g.clipRect=page.frame==="source" ? new Rect(x,0,vp.width,vp.height) : new Rect(0,0,x,vp.height);
+         g.translateTransformation(origin.x,origin.y);
+         if (scale>=1)
+            g.drawScaledBitmap(0,0,Math.round(bitmap.width*scale),Math.round(bitmap.height*scale),bitmap);
+         else {
+            // Match ImageView's integer reduction. Cache just this rendition
+            // so dragging and swapping sides never resample the source.
+            const zoom=-Math.round(1/scale);
+            if (!reduced || reduced.source!==bitmap || reduced.zoom!==zoom) {
+               if (reduced) { reduced.image.clear(); reduced=null; }
+               const im=bitmap.toImage();
+               try { reduced={source:bitmap,zoom,image:im.render(zoom,false,true)}; }
+               finally { im.free(); }
+            }
+            g.drawBitmap(0,0,reduced.image);
+         }
+      } finally { g.popState(); }
+      g.pushState();
+      try {
+         g.resetTransformation();
+         const y=Math.round((top+bottom)/2);
+         g.antialiasing=true;
+         for (const pen of [new Pen(0xd0111820,3*unit),new Pen(0xfffafafa,unit)]) {
+            g.pen=pen;
+            g.drawLine(x,top,x,bottom);
+            if (bottom-top>2*hit) for (const dx of [-1,1]) for (const dy of [-1,1])
+               g.drawLine(x+dx*hit,y,x+dx*3*unit,y+dy*4*unit);
+         }
+      } finally { g.popState(); }
+   };
+   const down=vp.onMousePress, move=vp.onMouseMove, up=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+   const over=(s,x,y)=>s && y>=s.top && y<=s.bottom && Math.abs(x-s.x)<=hit;
+   function slide(s,x) {
+      o.splitPosition=Math.max(0,Math.min(1,(x-drag-s.left)/(s.right-s.left)));
+      vp.update();
+   }
+   vp.onMousePress=function(x,y,button,buttons,mods) {
+      const s=layout();
+      if (button===MouseButton.Left && !mods && !view.scrolling && over(s,x,y)) {
+         page.stop();
+         drag=x-s.x; hover(true);
+      } else { hover(false); down.call(this,x,y,button,buttons,mods); }
+   };
+   vp.onMouseMove=function(x,y,buttons,mods) {
+      const s=layout();
+      if (drag!==null && s) { slide(s,x); return; }
+      hover(false);
+      move.call(this,x,y,buttons,mods);
+      if (!buttons && !mods && over(s,x,y)) hover(true);
+   };
+   vp.onMouseRelease=function(x,y,button,buttons,mods) {
+      if (drag!==null && button===MouseButton.Left) {
+         const s=layout();
+         if (s) slide(s,x);
+         drag=null; hover(over(layout(),x,y));
+      } else up.call(this,x,y,button,buttons,mods);
+   };
+   vp.onLeave=function() { hover(false); if (leave) leave.call(this); };
+   vp.onHide=function() { clear(); if (hide) hide.call(this); };
+   return clear;
+}
+
 /** One viewport and timer compare the source with either mask or removal. */
 class SPMComparisonPage extends Control {
  constructor(owner,o) {
    super(owner.tabs);
    this.comparison=o.compareRemoval?"removed":"mask";
-   this.frame=this.comparison;
+   // In Split view, frame names the left side. The source stays in ImageView
+   // when the sides swap, so blinking only changes the overlay's clip region.
+   this.frame=o.splitView?"source":this.comparison;
    this.viewer=new ImageView(this);
    this.viewer.setScaledMinSize(660,370);
    this.stf=new CheckBox(this.viewer);
@@ -1231,12 +1342,20 @@ class SPMComparisonPage extends Control {
    this.stf.toolTip="Use the source view's screen stretch, or AutoSTF for a neutral source STF.";
    this.stf.checked=o.sourceSTF;
    this.viewer.appendTopControl(this.stf);
+   this.split=new ToolButton(this.viewer);
+   this.split.setScaledFixedSize(24,24);
+   this.split.icon=this.scaledResource(CoreApplication.versionBuild>=1727?
+      ":/real-time-preview/split-view.png":":/icons/window-split.png");
+   this.split.checkable=true;this.split.checked=o.splitView;
+   this.split.toolTip="Split view. Drag the divider to compare the source with the mask or spike-removed image. Play or Step swaps sides. Turn off to show the left image alone.";
+   this.viewer.appendTopControl(this.split);
+   this.clearSplit=SPMInstallSplit(this,o);
    this.interval=new NumericEdit(this);
    this.interval.label.text="Interval (s)";
    this.interval.setRange(.1,10);this.interval.setPrecision(2);this.interval.setValue(o.blinkInterval);
    this.interval.edit.setScaledFixedWidth(64);
    this.interval.toolTip="Time per frame, from 0.10 to 10.00 seconds.";
-   const label=new Label(this);label.text="Blink source with";
+   const label=new Label(this);label.text="Compare source with";
    this.compare=new ComboBox(this);
    this.compare.addItem("Protection mask");this.compare.addItem("Spike-removed image");
    this.compare.currentItem=o.compareRemoval?1:0;
@@ -1244,21 +1363,31 @@ class SPMComparisonPage extends Control {
    this.play=new ToolButton(this);this.play.setScaledFixedSize(24,24);
    this.step=new ToolButton(this);this.step.setScaledFixedSize(24,24);
    this.step.icon=this.scaledResource(":/icons/step-forward.png");
-   this.step.toolTip="Pause and show the other frame.";
+   this.step.toolTip="Pause and show the other frame. In Split view, swap sides.";
    this.timer=new Timer(o.blinkInterval,true,this);
    this.stop=()=>{
-      this.timer.stop();this.play.icon=playIcon;this.play.toolTip="Start blinking.";
+      this.timer.stop();this.play.icon=playIcon;this.play.toolTip="Start blinking. In Split view, swap sides at each interval.";
    };
    this.showFrame=kind=>{
       if(!owner.frames)return false;
       try {
-         const bitmap=owner.frames.bitmap(kind,o.sourceSTF);
-         if(this.viewer.isValid)this.viewer.regenerate(bitmap);
-         else {this.viewer.setImage(bitmap);this.viewer.zoomToFit();}
+         const split=this.split.checked;
+         const base=owner.frames.bitmap(split?"source":kind,o.sourceSTF);
+         const overlay=split?owner.frames.bitmap(this.comparison,o.sourceSTF):null;
+         if(overlay!==this.overlay)this.clearSplit();
+         this.overlay=overlay;
          this.frame=kind;this.displayedSTF=o.sourceSTF;
-         const title=kind==="source"?"Source image":"Spike removal preview";
-         this.viewer.setStatusMessage(kind==="mask"?"Mask — black protects; white allows processing":
-            title+(o.sourceSTF?" — STF on":" — STF off"));
+         if(!this.viewer.isValid){this.viewer.setImage(base);this.viewer.zoomToFit();}
+         else if(base!==this.baseBitmap)this.viewer.regenerate(base);
+         else this.viewer.forceRedraw();
+         this.baseBitmap=base;
+         const comparison=this.comparison==="mask"?"Protection mask":"Spike-removed image";
+         if(split) {
+            const left=kind==="source"?"Source image":comparison;
+            const right=kind==="source"?comparison:"Source image";
+            this.viewer.setStatusMessage("Left · "+left+"    |    Right · "+right);
+         } else this.viewer.setStatusMessage(kind==="mask"?"Mask — black protects; white allows processing":
+            (kind==="source"?"Source image":comparison)+(o.sourceSTF?" — STF on":" — STF off"));
          return true;
       } catch(err) {
          this.stop();this.viewer.setStatusMessage("Cannot display the preview: "+String(err));return false;
@@ -1277,17 +1406,23 @@ class SPMComparisonPage extends Control {
       this.timer.stop();this.timer.interval=v;if(playing)this.timer.start();
    };
    this.stf.onCheck=v=>{o.sourceSTF=v;this.refresh();};
+   this.split.onClick=()=>{
+      this.stop();
+      o.splitView=this.split.checked;
+      this.showFrame(o.splitView?"source":this.frame);
+   };
    this.compare.onItemSelected=index=>{
       o.compareRemoval=index===1;this.comparison=o.compareRemoval?"removed":"mask";
-      if(!owner.frames){this.frame=this.comparison;return;}
-      if(this.showFrame(this.comparison) && this.timer.isRunning)this.timer.start();
+      const kind=this.split.checked && this.frame==="source"?"source":this.comparison;
+      if(!owner.frames){this.frame=kind;return;}
+      if(this.showFrame(kind) && this.timer.isRunning)this.timer.start();
    };
    this.refresh=()=>{
-      if(owner.frames && (!this.viewer.isValid || (this.frame!=="mask" && this.displayedSTF!==o.sourceSTF)))
+      if(owner.frames && (!this.viewer.isValid || ((this.split.checked || this.frame!=="mask") && this.displayedSTF!==o.sourceSTF)))
          this.showFrame(this.frame);
    };
    this.onShow=()=>this.refresh();
-   this.onHide=()=>this.stop();
+   this.onHide=()=>{this.stop();this.clearSplit();};
    const row=new HorizontalSizer;row.spacing=8;
    row.add(label);row.add(this.compare);row.addSpacing(8);
    row.add(this.interval);row.add(this.play);row.add(this.step);row.addStretch();
@@ -1296,10 +1431,11 @@ class SPMComparisonPage extends Control {
    this.clear();
  }
  setReady(ready) {
-   this.play.enabled=ready;this.step.enabled=ready;this.stf.enabled=ready;
+   this.play.enabled=ready;this.step.enabled=ready;this.stf.enabled=ready;this.split.enabled=ready;
  }
  clear() {
-   this.stop();this.frame=this.comparison;this.viewer.clear();this.setReady(false);
+   this.stop();this.clearSplit();this.overlay=this.baseBitmap=null;
+   this.frame=this.split.checked?"source":this.comparison;this.viewer.clear();this.setReady(false);
    this.viewer.setStatusMessage("Click Update preview to build the mask.");
  }
 }
@@ -1400,7 +1536,8 @@ class SPMDialog extends Dialog {
       self.sourceView=null;self.invalidate();
       const page=self.previewPage;
       page.interval.setValue(o.blinkInterval);page.timer.interval=o.blinkInterval;
-      page.stf.checked=o.sourceSTF;page.compare.currentItem=0;page.compare.onItemSelected(0);
+      page.stf.checked=o.sourceSTF;page.split.checked=o.splitView;
+      page.compare.currentItem=0;page.compare.onItemSelected(0);
       self.tabs.currentPageIndex=0;
       self.status.text="Default parameters restored. Update preview or create a mask.";
    };
@@ -1476,7 +1613,8 @@ class SPMDialog extends Dialog {
          if(self.tabs.currentPageIndex===0)self.tabs.currentPageIndex=1;
          self.ensureLayoutUpdated();
          self.previewPage.refresh();
-         self.status.text=e.stars.length+" stars. Choose a blink comparison, create the mask, or run spike removal.";
+         self.status.text=(e.stars.length===1?"1 star":e.stars.length+" stars")+
+            " selected. Compare the preview with the source, create the mask, or run spike removal.";
       }catch(err){self.clearPreview();throw err;}
       finally{if(temporary)temporary.forceClose();}
    };
