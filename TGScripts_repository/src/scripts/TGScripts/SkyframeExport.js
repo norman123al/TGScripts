@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.16.0"
+#define VERSION "0.16.3"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.16.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.16.3 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.16.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.16.3', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -564,6 +564,9 @@ function sfNewLayer(id) {
    const spec = SF_LAYERS[id];
    return spec.catalog ? new CatalogLayer(new spec.catalog) : spec.make();
 }
+function sfCanAbbreviate(layer) {
+   return typeof layer.abbreviatedNames==='boolean';
+}
 function sfAnnotationSettings(saved) {
    const bool = (v,d) => typeof v==='boolean' ? v : d;
    const integer = (v,lo,hi,d) => Number.isInteger(v) && v>=lo && v<=hi ? v : d;
@@ -571,6 +574,8 @@ function sfAnnotationSettings(saved) {
    const add = (id,s) => {
       if (!remaining.delete(id)) return;
       const spec = SF_LAYERS[id], layer = sfNewLayer(id), g = layer.gprops;
+      const nameStyle = id==='figures' && sfCanAbbreviate(layer) ?
+         integer(s.nameStyle,0,SF_CONSTELLATION_LABELS.length-1,0) : 0;
       layers.push({
          id, enabled:bool(s.enabled,!!spec.enabled),
          showMarkers:bool(s.showMarkers,true), showLabels:id!=='borders' && bool(s.showLabels,true),
@@ -580,7 +585,7 @@ function sfAnnotationSettings(saved) {
          labelSize:integer(s.labelSize,1,400,spec.catalog ? (spec.size || 16) : g.labelSize),
          labelBold:bool(s.labelBold,false), labelItalic:bool(s.labelItalic,false),
          density:integer(s.density,1,20,layer.density || 4),
-         nameStyle:id==='figures' ? integer(s.nameStyle,0,SF_CONSTELLATION_LABELS.length-1,0) : undefined,
+         nameStyle:id==='figures' ? nameStyle : undefined,
          field:layer.catalog && layer.catalog.fields.includes(s.field) ? s.field : ''
       });
    };
@@ -599,8 +604,7 @@ function sfConfigureAnnotation(engine,settings,width,height) {
       for (const key of ['showMarkers','showLabels','lineColor','labelColor','lineWidth','labelSize','labelBold','labelItalic'])
          layer.gprops[key] = s[key];
       if (layer instanceof GridLayerBase) layer.density = s.density;
-      if (s.id==='figures' && s.nameStyle) {
-         sfRequire(typeof layer.abbreviatedNames==='boolean','Constellation abbreviations require AnnotateImage 2.4.3 or later.');
+      if (s.id==='figures' && s.showLabels && s.nameStyle && sfCanAbbreviate(layer)) {
          layer.abbreviatedNames = true;
          layer.gprops.labelUppercase = s.nameStyle===2;
       }
@@ -845,6 +849,8 @@ function sfSetAnnotation(pair,enabled,ref,f,status,preview,settings,saveAnnotate
          const bitmap = sfBitmap(annotated || win,new Rect(0,0,clean.width,clean.height));
          if (pair.bitmap) pair.bitmap.clear();
          pair.bitmap = bitmap;
+         // The preview survives the transfer of both windows to the workspace.
+         pair.bitmapAnnotated = !!annotated;
       }
       if (pair.win!==base) sfClose(pair.win);
       if (pair.annotated!==annotated) sfClose(pair.annotated);
@@ -1202,7 +1208,7 @@ class SkyframeAnnotationDialog extends Dialog {
          this.field.clear();
          if (s.id==='figures') {
             for (const style of SF_CONSTELLATION_LABELS) this.field.addItem(style);
-            this.field.enabled = typeof layer.abbreviatedNames==='boolean';
+            this.field.enabled = sfCanAbbreviate(layer);
             this.field.currentItem = s.nameStyle;
             this.field.toolTip = this.field.enabled ? 'Show full constellation names or official three-letter IAU abbreviations.' :
                'Abbreviations require PixInsight 1.9.6 build 1727 or later.';
@@ -1485,8 +1491,8 @@ class SkyframeCanvas extends Control {
    paintSplit(g,v) {
       const r = this.splitBounds(), dp = this.displayPixelRatio;
       const pair = this.output;
-      const clean = pair.annotated ? this.comparison : pair.bitmap;
-      const marked = pair.annotated ? pair.bitmap : this.comparison;
+      const clean = pair.bitmapAnnotated ? this.comparison : pair.bitmap;
+      const marked = pair.bitmapAnnotated ? pair.bitmap : this.comparison;
       const draw = (bmp,left,right) => {
          g.pushState();
          try {
@@ -2174,8 +2180,11 @@ class SkyframeDialog extends Dialog {
       if (this.running) return;
       this.updateName();
       if (!this.preview) { this.annotationSettings = settings; return; }
-      const keepComparison = this.canvas.showComparison && enabled===!!this.preview.annotated;
       const keepSplit = this.canvas.split;
+      // Remember the image, since changing the export selection can swap
+      // which bitmap is primary. Outside split mode follow a new selection.
+      const keepSingle = keepSplit || enabled===this.preview.bitmapAnnotated;
+      const wasMarked = this.preview.bitmapAnnotated !== this.canvas.showComparison;
       this.stopping = false;
       this.busy(true);
       try {
@@ -2197,6 +2206,7 @@ class SkyframeDialog extends Dialog {
          if (!this.stopping) this.report(e);
          return;
       } finally { this.busy(false); }
+      const keepComparison = keepSingle && (wasMarked !== this.preview.bitmapAnnotated);
       if ((keepSplit || keepComparison) && this.prepareComparison()) {
          this.canvas.split = keepSplit;
          this.canvas.showComparison = keepComparison;
@@ -2347,7 +2357,7 @@ class SkyframeDialog extends Dialog {
          this.summary.toolTip = id+'   '+f.W+' × '+f.H+' px   ·   Plate solution '+(this.ref===this.source ? 'from source' : 'from BlindSolver');
          if (this.preview) {
             const p = this.preview;
-            const marked = !!p.annotated !== this.canvas.showComparison;
+            const marked = p.bitmapAnnotated !== this.canvas.showComparison;
             const split = this.canvas.split;
             this.splitButton.show();
             this.splitButton.checked = split;
