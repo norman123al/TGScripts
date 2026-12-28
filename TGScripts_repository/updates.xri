@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="6fb2389d9125f0001e084c3e5e67bb742f6a5886" type="script" releaseDate="20261228142633">
+      <package fileName="TGScripts_repository.tar.gz" sha1="e5775a79b69227090ad38736dbfee29c4aee9e7c" type="script" releaseDate="20261228163600">
          <title>
-            TGScripts - Skyframe Export 0.16.3
+            TGScripts - Stellar Color Match 0.17.6
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,13 +39,13 @@
          </remove>
          <description>
             <p>
-               Skyframe Export 0.16.3 adds a split preview. Drag the divider to compare the clean image on the left with annotations on the right. Press Space to switch between the two images without changing your export settings.
+               Stellar Color Match 0.17.6 adds LocalContrastTransformation and multiscale sharpening for starless luminance. Adjust detail across a range of scales and use an optional luminance mask to protect selected regions.
             </p>
             <p>
-               Zoom up to 100:1 for precise spike tracing and output inspection. Hold Shift and drag to pan. An animated indicator appears when an operation takes longer than one second.
+               Drag the split divider to compare original and processed images. Draft 1:2 and reuse of completed processing steps speed up preview updates. The viewer keeps the same region in view when you switch between Draft and full-resolution Screen.
             </p>
             <p>
-               Choose full constellation names, official IAU abbreviations or uppercase abbreviations. Older annotation engines fall back to full names. Split preview remembers the previous image when export options change and keeps both sides in place through export.
+               Save portable presets in PixInsight Libraries without tying them to specific images. Background stays selected when you choose the inputs. Turning off a filter with a reversed range or leaving split comparison no longer blocks preview updates.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -54,4 +54,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-28T14:33:23.994Z" encoding="Base64">+Ij2CpcbQVZYrR+AsYp3J6iCaW/chLH0parPWfilGeQ+a5xmkObpsBuXM2aezHYp+kkpAatIZDHMUlxlHOClCw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-28T16:38:02.954Z" encoding="Base64">S0ldLUzQqgZLeae9j4Jdbv3KtLZz/mHU0zlmFT/GNT4foDWmYqD6anhjsAA+pAx6YULtQ0R9B3U1eWHLSUT0Cg==</Signature>
