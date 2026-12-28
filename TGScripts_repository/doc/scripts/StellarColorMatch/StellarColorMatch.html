@@ -3,11 +3,11 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | StellarColorMatch</title>
-   <meta name="keywords" content="stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch" />
+   <meta name="keywords" content="stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch" />
    <meta name="author" content="" />
    <meta name="description" content="Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen." />
    <meta name="robots" content="INDEX,FOLLOW" />
-   <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
+   <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
    <script type="text/javascript" src="../../pidoc/scripts/pidoc-utility.js"></script>
    <link type="text/css" href="../../pidoc/css/pidoc-common.css" rel="stylesheet" />
@@ -28,7 +28,7 @@
 <p>Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch</p>
+<p><strong>Keywords:</strong> stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -60,7 +60,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Stellar Color Match 0.12.3 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
+<p>Stellar Color Match 0.13.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
 <p><strong>Previews leave both originals unchanged.</strong> The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.</p>
    </div>
 </div>
@@ -126,11 +126,12 @@
    <h3 class="pidoc_sectionTitle">7&emsp;Enhance starless luminance</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Enhance_starless_luminance', this );">[hide]</p>
    <div id="Enhance_starless_luminance">
-<p>Open <strong>Starless detail</strong>. Both filters start off. The number on the tab counts the enabled filters. You can use either filter alone or both together, even with starless saturation optimization off. You can choose the target before enabling a filter.</p>
-<p><strong>Apply to</strong> controls both detail filters. Without a selected mask it is fixed at <strong>Full image</strong>. Enabling LHE or UnsharpMask then processes luminance across the entire starless image. After selecting a grayscale mask, choose <strong>Starless image with mask</strong> to limit these changes or <strong>Starless image without mask</strong> to keep full coverage. The mask is read-only.</p>
+<p>Open <strong>Starless detail</strong>. All filters start off. The number on the tab counts the enabled filters. You can use one filter or combine several, even with starless saturation optimization off. You can choose the target before enabling a filter.</p>
+<p><strong>Apply to</strong> controls all detail filters. Without a selected mask it is fixed at <strong>Full image</strong>. Enabling a filter then processes luminance across the entire starless image. After selecting a grayscale mask, choose <strong>Starless image with mask</strong> to limit these changes or <strong>Starless image without mask</strong> to keep full coverage. The mask is read-only.</p>
 <p><strong>LocalHistogramEqualization (LHE)</strong> enhances local contrast. Start with a circular kernel radius of 64 pixels, a contrast limit of 2.00 and an amount of 0.30. Smaller radii emphasize finer structures. High contrast limits can make background noise more visible. The script uses an 8-bit local histogram.</p>
+<p><strong>Laplacian</strong> enables LocalContrastTransformation (LCT). On stretched luminance, start with Amount 0.25, Edge limit 0.15 and scales 2 to 64 pixels. Negative amounts soften detail. Lower the edge limit to protect strong transitions. Raise the minimum scale or Noise threshold to avoid strengthening fine noise. Noise is measured in standard deviations and zero disables this protection. Midtones defaults to 0.50 and reduces changes in deep shadows and highlights. Protect highlights further reduces changes around bright cores.</p>
 <p><strong>UnsharpMask</strong> sharpens edges. Start with a Gaussian sigma of 2.00 pixels and an amount of 0.35. Smaller sigma values target finer detail. Inspect bright edges at 1:1 and reduce the amount if halos or noise become prominent.</p>
-<p>The script extracts CIE Y luminance using the starless RGB working space. It runs LHE first and UnsharpMask second on that grayscale image. In masked mode it blends their combined result with the original luminance once. Black preserves the original pixel, white admits the full result and gray scales the change proportionally. It replaces only luminance in the RGB copy. Changing luminance can affect measured HSV saturation.</p>
+<p>The script extracts CIE Y luminance using the starless RGB working space. It runs LHE, LCT and UnsharpMask in that order on that grayscale image. In masked mode it blends their combined result with the original luminance once. Black preserves the original pixel, white admits the full result and gray scales the change proportionally. It replaces only luminance in the RGB copy. Changing luminance can affect measured HSV saturation.</p>
 <p>The <strong>Optimize</strong> selector controls saturation separately. Select <strong>Starless image with mask</strong> for both operations to protect the same regions throughout. Each unmasked operation can also change areas where the mask is black. The script measures saturation after luminance processing, applies any color optimization and then measures the final reference for star matching.</p>
 <p>Turn off <strong>Screen stars</strong> to blink the original and processed versions or inspect <strong>Starless difference</strong>. Statistics show the mean CIE Y before and after the detail step and the number of changed luminance samples. The RGB difference and saturation statistics compare the original starless image with the result of all enabled starless adjustments.</p>
    </div>
@@ -178,7 +179,7 @@
    <h3 class="pidoc_sectionTitle">11&emsp;Save a process icon</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Save_a_process_icon', this );">[hide]</p>
    <div id="Save_a_process_icon">
-<p>Drag the blue <strong>New Instance</strong> triangle at bottom left onto the PixInsight desktop. You can do this before or after a preview. The icon stores input and mask identifiers and dimensions, the reference rectangle, Screen stars and Auto preview choices, optimization mode and goal, both detail filters and their scope, star MTF, color settings, SCNR amounts, blink interval and output choices. Image pixels and preview bitmaps are excluded. Older icons without these controls open with both filters off and MTF at 0.50.</p>
+<p>Drag the blue <strong>New Instance</strong> triangle at bottom left onto the PixInsight desktop. You can do this before or after a preview. The icon stores input and mask identifiers and dimensions, the reference rectangle, Screen stars and Auto preview choices, optimization mode and goal, all detail filters and their scope, star MTF, color settings, SCNR amounts, blink interval and output choices. Image pixels and preview bitmaps are excluded. Older icons without these controls open with new filters off and MTF at 0.50.</p>
 <p>Open the icon globally. <strong>Auto preview</strong> starts a fresh preview unless you saved the icon in manual refresh mode. Older icons default to automatic previews and enable Screen stars when both inputs are available. Automatic mode measures the images again. To save a particular star gain, switch to Manual before dragging the triangle. Save the process icons or your project in PixInsight to retain the icon across sessions.</p>
 <p>The icon remembers direct application for the saved starless target. You must still build a complete preview and click the green check mark. Icons created before version 0.6.0 default to a new window.</p>
 <p>If a saved input is missing or has incompatible dimensions or color type, its selector stays empty. If a saved adjustment required an unavailable mask, the script shows a warning, previews that adjustment on the full starless image and defaults to creating a new output window. Select a replacement mask and choose the masked options again to restore protection. On a matching starless image, <strong>Saved reference</strong> reuses the saved coordinates if the named preview was moved or deleted.</p>
@@ -217,7 +218,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Green_and_magenta', this );">[hide]</p>
    <div id="Green_and_magenta">
 <p>Both controls default to 0.80. Reset restores these amounts. Existing process icons retain the values saved in them. Green runs SCNR with Maximum Neutral to reduce green above both red and blue. Magenta inverts the stars, runs green SCNR with Maximum Neutral and inverts the result again. This raises green where it falls below both red and blue. Green values already between red and blue are left alone. The script restores the weighted stellar brightness measured after any MTF adjustment before adjusting chroma.</p>
-<p>Set either amount to zero to skip that pass. Reduce the amount if the layer includes intentional green or magenta. To reproduce a direct Screen combination, turn off both detail filters and starless saturation optimization, set MTF to 0.50, set both amounts to zero and choose Manual with gain 1.00. Neither SCNR pass processes the starless image.</p>
+<p>Set either amount to zero to skip that pass. Reduce the amount if the layer includes intentional green or magenta. To reproduce a direct Screen combination, turn off all detail filters and starless saturation optimization, set MTF to 0.50, set both amounts to zero and choose Manual with gain 1.00. Neither SCNR pass processes the starless image.</p>
    </div>
 </div>
 
@@ -229,7 +230,7 @@
 <p>The original and optimized starless previews use the starless source's display transform. The original and adjusted stars previews use the stars source's transform. Both Screen frames use the new window's transform by default and the starless window's transform for direct application. This affects the display only. Separate output windows without a custom profile can therefore look different from a layer preview.</p>
 <p>The script uses 64-bit floating-point working copies for 32-bit integer data. This preserves the precision of protected starless samples during optimization and avoids rounding the background where stars contribute zero to Screen.</p>
 <p>Direct application preserves the starless window's original pixel format and metadata, including its embedded profile. Converting the floating-point result to an integer target rounds the pixels to the target precision. Use a new window to retain floating-point precision. The script ignores display stretches and masks attached to the input windows. During direct application it temporarily disables any enabled mask on the starless window and restores it afterward.</p>
-<p>The script uses hidden working images and preview bitmaps. It makes no network connections, launches no external programs and writes no files, settings, temporary files or recovery data of its own. PixInsight manages its usual memory and swap storage. The script was tested with PixInsight 1.9.6 build 1725 and V8.</p>
+<p>The script uses hidden working images and preview bitmaps. It makes no network connections, launches no external programs and writes no files, settings, temporary files or recovery data of its own. PixInsight manages its usual memory and swap storage. The script requires PixInsight 1.9.6 build 1727 or later and V8.</p>
    </div>
 </div>
 
@@ -244,7 +245,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-22 15:49:27 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:52:24 UTC</p>
 </div>
 <br/>
 <br/>

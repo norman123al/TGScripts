@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.12.3 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.13.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.12.3';
+const SCM_VERSION = '0.13.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -20,12 +20,16 @@ const SCM_WITHOUT_MASK='Starless image without mask';
 const SCM_BACKGROUND=1; // Reference list starts with Automatic and Background.
 
 const SCM_TONE={mtf:0.50,detailMask:false,lhe:false,radius:64,contrast:2,lheAmount:0.30,
-   usm:false,sigma:2,usmAmount:0.35};
+   usm:false,sigma:2,usmAmount:0.35,
+   lct:false,lctAmount:0.25,edge:0.15,minScale:2,maxScale:64,midtones:0.50,noise:0,protect:true};
+function scmFilters(o) {
+   return [o.lhe && 'LHE',o.lct && 'LCT',o.usm && 'UnsharpMask'].filter(Boolean);
+}
 function scmDefaults() {
    return { auto:true, relative:1, gain:1, green:0.80, magenta:0.80, roi:null, background:false, optimize:0, goal:0.70, mask:null,
       ...SCM_TONE };
 }
-function scmUsesMask(o) { return o.optimize===2 || ((o.lhe || o.usm) && o.detailMask); }
+function scmUsesMask(o) { return o.optimize===2 || (scmFilters(o).length>0 && o.detailMask); }
 function scmCheck(ok,message) { if (!ok) throw new Error(message); }
 function scmValid(v) { return v && !v.isNull; }
 function scmClose(w) { if (scmValid(w)) w.forceClose(); }
@@ -39,10 +43,12 @@ function scmGray(v) {
 }
 function scmSettingsValid(o) {
    const valid=(x,low,high)=>Number.isFinite(x) && x>=low && x<=high;
-   return [o.auto,o.detailMask,o.lhe,o.usm,o.background].every(x=>typeof x==='boolean') &&
+   return [o.auto,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.background].every(x=>typeof x==='boolean') &&
       !(o.background && o.roi) &&
       valid(o.mtf,0.01,0.99) && Number.isInteger(o.radius) && valid(o.radius,16,512) &&
-      valid(o.contrast,1,8) && valid(o.lheAmount,0.01,1) && valid(o.sigma,0.5,20) &&
+      valid(o.lctAmount,-1,1) && valid(o.edge,0.01,1) && valid(o.noise,0,10) &&
+      valid(o.midtones,0,1) && [o.minScale,o.maxScale].every(n=>Number.isInteger(n) && valid(n,1,512)) &&
+      o.minScale<=o.maxScale && valid(o.contrast,1,8) && valid(o.lheAmount,0.01,1) && valid(o.sigma,0.5,20) &&
       valid(o.usmAmount,0.01,0.95) && [o.relative,o.gain,o.green,o.magenta].every(Number.isFinite) &&
       [0,1,2].includes(o.optimize) && Number.isFinite(o.goal) && o.goal>=0.15 && o.goal<=0.95 &&
       o.relative>=0.5 && o.relative<=1.5 && o.gain>=0 && o.gain<=4 &&
@@ -56,6 +62,7 @@ function scmValidate(a,s,o,starlessOnly=false) {
       scmCheck(a.image.width===s.image.width && a.image.height===s.image.height,
          'Register the images and crop them to the same dimensions.');
    }
+   scmCheck(o.minScale<=o.maxScale,'The minimum Laplacian scale must be at most the maximum scale.');
    scmCheck(scmSettingsValid(o),'The color, midtones or detail settings are out of range.');
    if (scmUsesMask(o))
       scmCheck(scmGray(o.mask) && o.mask.image.width===a.image.width && o.mask.image.height===a.image.height,
@@ -332,6 +339,16 @@ function scmDetail(view,source,o,progress) {
          p.histogramBins=LocalHistogramEqualization.Bit8; p.circularKernel=true;
          scmRun(p,y,'LocalHistogramEqualization');
       }
+      if (o.lct && o.lctAmount!==0) {
+         progress('Adjusting edge-aware contrast in starless luminance');
+         const p=new LocalContrastTransformation;
+         p.linear=false;
+         p.amount=o.lctAmount; p.edgeThreshold=o.edge;
+         p.minScale=o.minScale; p.maxScale=o.maxScale;
+         p.midtonesProtection=o.midtones; p.highlightProtection=o.protect;
+         p.noiseThreshold=o.noise;
+         scmRun(p,y,'LocalContrastTransformation');
+      }
       if (o.usm) {
          progress('Sharpening starless luminance');
          const p=new UnsharpMask;
@@ -365,7 +382,7 @@ function scmDetail(view,source,o,progress) {
                   for (let i=0;i<n;++i) if (a[i]===z[i]) { r[i]=R[i]; g[i]=G[i]; b[i]=B[i]; }
                });
       }
-      return {lhe:o.lhe,usm:o.usm,masked:o.detailMask,meanBefore:sum/total,meanAfter:result/total,
+      return {lhe:o.lhe,lct:o.lct,usm:o.usm,masked:o.detailMask,meanBefore:sum/total,meanAfter:result/total,
          changed,protectedCount};
    } finally { scmClose(gray); before.free(); }
 }
@@ -653,7 +670,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null) 
       progress('Measuring the starless reference');
       const original=a.image;
       let sky=original;
-      const detail=o.lhe || o.usm;
+      const detail=scmFilters(o).length>0;
       const initial=scmSample(sky,o.roi,true,progress,!!o.optimize && !detail);
       let ref=initial, baseGain=1, luminance=null;
       const skyBits=scmWorkingBits(sky);
@@ -996,7 +1013,7 @@ class SCMDialog extends Dialog {
       section=page('Starless detail');
       g=group('Starless luminance only');
       this.detailScope=field(g,'Apply to',new ComboBox(g),
-         'LHE and UnsharpMask adjust luminance across the full starless image by default. Select a grayscale Mask above to enable the masked option. Starless saturation has its own setting.');
+         'All detail filters adjust luminance across the full starless image by default. Select a grayscale Mask above to enable the masked option. Starless saturation has its own setting.');
       const toggle=(parent,label,tip)=>{
          const box=new CheckBox(parent);
          box.text=label;
@@ -1005,6 +1022,16 @@ class SCMDialog extends Dialog {
          parent.sizer.add(box);
          return box;
       };
+      this.filters=new TabBox(section);
+      section.sizer.add(this.filters);
+      const filterPage=name=>{
+         const p=new Control(this.filters);
+         p.sizer=new VerticalSizer;
+         p.sizer.spacing=4;
+         this.filters.addPage(p,name);
+         return p;
+      };
+      section=filterPage('LHE / USM');
       g=group('Local contrast');
       this.lhe=toggle(g,'LocalHistogramEqualization (LHE)',
          'Enhance local contrast on starless luminance before sharpening and saturation optimization.');
@@ -1016,6 +1043,17 @@ class SCMDialog extends Dialog {
          'Sharpen starless luminance after any local contrast adjustment and before saturation optimization.');
       this.sigma=number(g,'Sigma',0.5,20,'Gaussian standard deviation in pixels. Smaller values sharpen finer details.');
       this.usmAmount=number(g,'Amount',0.01,0.95,'Sharpening strength. Start low and inspect edges and noise at 1:1.');
+      section.sizer.addStretch();
+      section=filterPage('Laplacian');
+      g=group('Edge-aware contrast');
+      this.lct=toggle(g,'LocalContrastTransformation','Enhance or soften structures in nonlinear starless luminance after LHE and before sharpening. The combined result is masked once.');
+      this.lctAmount=number(g,'Amount',-1,1,'Increase contrast above zero or soften below zero. Start at 0.25.');
+      this.edge=number(g,'Edge limit',0.01,1,'Smaller differences are treated as detail. Lower this threshold to protect stronger edges.');
+      this.minScale=number(g,'Min scale',1,512,'Smallest detail size in pixels. Raise it to avoid emphasizing fine noise.',false,true);
+      this.maxScale=number(g,'Max scale',1,512,'Largest detail size in pixels. Must be at least Min scale.',false,true);
+      this.midtones=number(g,'Midtones',0,1,'Midtones protection. Higher values concentrate processing on midtones, protecting shadows and highlights.');
+      this.noise=number(g,'Noise σ',0,10,'Noise threshold in standard deviations. Increase to suppress contrast changes in noisy regions. Zero disables it.');
+      this.protect=toggle(g,'Protect highlights','Reduce changes near bright cores and saturated luminance.');
       section.sizer.addStretch();
       section=this.panel;
       g=group('Saturation before and after');
@@ -1184,7 +1222,7 @@ class SCMDialog extends Dialog {
       };
       this.optimize.onItemSelected=()=>this.invalidate(this.roi.currentItem!==0);
       this.detailScope.onItemSelected=()=>{
-         if (this.lhe.checked || this.usm.checked) this.invalidate();
+         if (scmFilters(this.options()).length) this.invalidate();
       };
       this.maskList.onViewSelected=()=>{
          // Read the previous scopes before removing the masked choices.
@@ -1300,8 +1338,10 @@ class SCMDialog extends Dialog {
    loadAdjustments(o) {
       this.lhe.checked=o.lhe;
       this.usm.checked=o.usm;
+      this.lct.checked=o.lct;
+      this.protect.checked=o.protect;
       this.maskChoices(o);
-      for (const key of ['relative','gain','green','magenta','goal','mtf','radius','contrast','lheAmount','sigma','usmAmount'])
+      for (const key of ['relative','gain','green','magenta','goal','mtf','radius','contrast','lheAmount','sigma','usmAmount','lctAmount','edge','minScale','maxScale','midtones','noise'])
          this[key].setValue(o[key]);
    }
    resetOptions() {
@@ -1327,6 +1367,9 @@ class SCMDialog extends Dialog {
          inPlace:this.inPlace.checked,
          mtf:this.mtf.value,lhe:this.lhe.checked,usm:this.usm.checked,detailMask:this.detailScope.currentItem===1,
          radius:this.radius.value,contrast:this.contrast.value,lheAmount:this.lheAmount.value,
+         lct:this.lct.checked,lctAmount:this.lctAmount.value,edge:this.edge.value,
+         minScale:this.minScale.value,maxScale:this.maxScale.value,midtones:this.midtones.value,
+         noise:this.noise.value,protect:this.protect.checked,
          sigma:this.sigma.value,usmAmount:this.usmAmount.value,
          optimize:this.optimize.currentItem,goal:this.goal.value,mask:this.maskList.currentView};
    }
@@ -1343,8 +1386,10 @@ class SCMDialog extends Dialog {
       this.roi.enabled=this.usesReference();
       this.relative.enabled=screen && auto;
       this.mode.enabled=this.mtf.enabled=this.green.enabled=this.magenta.enabled=screen;
-      const detail=this.lhe.checked || this.usm.checked;
-      this.settings.setPageLabel(1,'Starless detail'+(detail ? ' ('+(Number(this.lhe.checked)+Number(this.usm.checked))+')' : ''));
+      const count=scmFilters(this.options()).length, detail=count>0;
+      for (const key of ['lctAmount','edge','minScale','maxScale','midtones','noise','protect'])
+         this[key].enabled=this.lct.checked;
+      this.settings.setPageLabel(1,'Starless detail'+(detail ? ' ('+count+')' : ''));
       this.radius.enabled=this.contrast.enabled=this.lheAmount.enabled=this.lhe.checked;
       this.sigma.enabled=this.usmAmount.enabled=this.usm.checked;
       this.goal.enabled=optimize!==0;
@@ -1517,7 +1562,7 @@ class SCMDialog extends Dialog {
       else if (index===SCM_OPT || index===SCM_BASE)
          this.summary.text=(m.background ? 'Background' : 'Reference')+' P90  '+scmPrecise(m.initialP90)+' → '+scmPrecise(m.finalP90)+
             '    ·    Gain  '+m.baseGain.toFixed(2)+'×'+(m.luminance ?
-               '    ·    '+[m.luminance.lhe && 'LHE',m.luminance.usm && 'UnsharpMask'].filter(Boolean).join(' + ') : '')+'\n'+(c ?
+               '    ·    '+scmFilters(m.luminance).join(' + ') : '')+'\n'+(c ?
                'Changed pixels  '+c.changed+' / '+c.total+'    ·    '+scmPrecise(c.changed/c.total) :
                'Enable saturation optimization or starless detail to compare changes.');
       else {
@@ -1553,7 +1598,7 @@ class SCMDialog extends Dialog {
          add('Starless pixels',c.total,c.total);
          const y=m.luminance;
          if (y) {
-            add('Luminance processing',undefined,[y.lhe && 'LHE',y.usm && 'UnsharpMask'].filter(Boolean).join(' + '));
+            add('Luminance processing',undefined,scmFilters(y).join(' + '));
             add('Detail scope',undefined,y.masked ? SCM_WITH_MASK : 'Full image');
             add('Mean CIE Y, detail step',scmPrecise(y.meanBefore),scmPrecise(y.meanAfter));
             add('Changed luminance samples',undefined,count(y.changed));
@@ -1683,7 +1728,8 @@ class SCMDialog extends Dialog {
 
 #ifndef SCM_LIBRARY
 function scmMain() {
-   CoreApplication.ensureMinimumVersion(1,9,5);
+   CoreApplication.ensureMinimumVersion(1,9,6);
+   scmCheck(typeof LocalContrastTransformation==='function','Stellar Color Match requires PixInsight 1.9.6 build 1727 or later.');
    if (Parameters.isViewTarget) throw new Error('Run '+SCM_TITLE+' globally to select both images.');
    const d=new SCMDialog(scmReadInstance());
    try { d.execute(); }
