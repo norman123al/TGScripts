@@ -5,12 +5,12 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* LRGB Stretch Balance 0.3.2 | TG Scripts | PixInsight 1.9.5, V8
+/* LRGB Stretch Balance 0.4.0 | TG Scripts | PixInsight 1.9.5, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.3.2';
+const LSB_VERSION = '0.4.0';
 const LSB_DIFFERENCE = 4;
 const LSB_SKY = 5;
 const LSB_BLINK_INTERVAL = 0.75;
@@ -591,6 +591,103 @@ function lsbViewList(parent,color) {
 }
 const LSB_LABELS=['Protected LRGB','Stretched RGB','Stretched L','LRGB before protection','Protection difference','Sky reference'];
 
+// ImageView renders Protected LRGB and owns all navigation. Paint the
+// comparison on one side of the visible image using the same pixel grid.
+function lsbInstallSplit(dialog) {
+   const view=dialog.viewer, vp=view.scrollbox.viewport;
+   const unit=vp.logicalPixelsToPhysical(1), hit=vp.logicalPixelsToPhysical(7);
+   const resize=new Cursor(StdCursor.HorizontalSize);
+   let drag=null, cursor=null, reduced=null;
+   function layout() {
+      if (!dialog.split.checked || !dialog.review || !view.isValid) return null;
+      const bitmap=dialog.review.frames[dialog.comparisonFrame];
+      if (!bitmap) return null;
+      const origin=view.imageToViewport(0,0), end=view.imageToViewport(bitmap.width,bitmap.height);
+      const left=Math.max(0,origin.x), right=Math.min(vp.width,end.x);
+      const top=Math.max(0,origin.y), bottom=Math.min(vp.height,end.y);
+      if (right<=left || bottom<=top) return null;
+      const margin=Math.min(hit,(right-left)/4);
+      const x=Math.round(lsbBound(left+dialog.splitPosition*(right-left),left+margin,right-margin));
+      return {bitmap,origin,left,right,top,bottom,x,scale:(end.x-origin.x)/bitmap.width};
+   }
+   function hover(on) {
+      if (on && !cursor) { cursor=vp.cursor; vp.cursor=resize; }
+      if (!on && cursor) { vp.cursor=cursor; cursor=null; }
+   }
+   function clear() {
+      drag=null;
+      hover(false);
+      if (reduced) { reduced.image.clear(); reduced=null; }
+   }
+   view.onCustomPaint=g=>{
+      const s=layout();
+      if (!s) return;
+      const {bitmap,origin,x,top,bottom,scale}=s;
+      g.pushState();
+      try {
+         g.resetTransformation();
+         g.clipRect=dialog.frame===0 ? new Rect(x,0,vp.width,vp.height) : new Rect(0,0,x,vp.height);
+         g.translateTransformation(origin.x,origin.y);
+         if (scale>=1)
+            g.drawScaledBitmap(0,0,Math.round(bitmap.width*scale),Math.round(bitmap.height*scale),bitmap);
+         else {
+            // Match ImageView's integer reduction. Cache just this rendition
+            // so dragging and swapping sides never resample the source.
+            const zoom=-Math.round(1/scale);
+            if (!reduced || reduced.source!==bitmap || reduced.zoom!==zoom) {
+               if (reduced) { reduced.image.clear(); reduced=null; }
+               const im=bitmap.toImage();
+               try { reduced={source:bitmap,zoom,image:im.render(zoom,false,true)}; }
+               finally { im.free(); }
+            }
+            g.drawBitmap(0,0,reduced.image);
+         }
+      } finally { g.popState(); }
+      g.pushState();
+      try {
+         g.resetTransformation();
+         const y=Math.round((top+bottom)/2);
+         g.antialiasing=true;
+         for (const pen of [new Pen(0xd0111820,3*unit),new Pen(0xfffafafa,unit)]) {
+            g.pen=pen;
+            g.drawLine(x,top,x,bottom);
+            if (bottom-top>2*hit) for (const dx of [-1,1]) for (const dy of [-1,1])
+               g.drawLine(x+dx*hit,y,x+dx*3*unit,y+dy*4*unit);
+         }
+      } finally { g.popState(); }
+   };
+   const down=vp.onMousePress, move=vp.onMouseMove, up=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+   const over=(s,x,y)=>s && y>=s.top && y<=s.bottom && Math.abs(x-s.x)<=hit;
+   function slide(s,x) {
+      dialog.splitPosition=lsbBound((x-drag-s.left)/(s.right-s.left),0,1);
+      vp.update();
+   }
+   vp.onMousePress=function(x,y,button,buttons,mods) {
+      const s=layout();
+      if (button===MouseButton.Left && !mods && !view.scrolling && over(s,x,y)) {
+         if (dialog.blinking) dialog.setBlinking(false);
+         drag=x-s.x; hover(true);
+      } else { hover(false); down.call(this,x,y,button,buttons,mods); }
+   };
+   vp.onMouseMove=function(x,y,buttons,mods) {
+      const s=layout();
+      if (drag!==null && s) { slide(s,x); return; }
+      hover(false);
+      move.call(this,x,y,buttons,mods);
+      if (!buttons && !mods && over(s,x,y)) hover(true);
+   };
+   vp.onMouseRelease=function(x,y,button,buttons,mods) {
+      if (drag!==null && button===MouseButton.Left) {
+         const s=layout();
+         if (s) slide(s,x);
+         drag=null; hover(over(layout(),x,y));
+      } else up.call(this,x,y,button,buttons,mods);
+   };
+   vp.onLeave=function() { hover(false); if (leave) leave.call(this); };
+   vp.onHide=function() { clear(); if (hide) hide.call(this); };
+   return clear;
+}
+
 // Keep the nested MAS settings and sky rectangle together as a single Script
 // parameter. Base64 keeps JSON punctuation out of the process argument list.
 function lsbReadInstance() {
@@ -726,7 +823,17 @@ class LSBDialog extends Dialog {
       this.compare=lsbChoice(page,LSB_LABELS);
       this.compare.adjustToContents();
       this.compare.setFixedWidth();
-      this.compare.toolTip='Play and Step alternate Protected LRGB with the selected comparison. Protection difference shows the largest absolute channel change between LRGB before protection and Protected LRGB. It is automatically stretched for display. Black pixels are unchanged. Sky reference outlines the shared background region in yellow.';
+      this.compare.toolTip='Select the displayed image or the left side in Split view. Play and Step alternate the comparison with Protected LRGB. Protection difference stretches the largest absolute channel change for display. Black pixels are unchanged. Sky reference outlines the shared background region in yellow.';
+      this.split=lsbButton(page,CoreApplication.versionBuild>=1727 ?
+         ':/real-time-preview/split-view.png' : ':/icons/window-split.png',()=>{
+         if (!this.split.enabled) return;
+         this.setBlinking(false);
+         this.clearSplit();
+         this.showFrame(this.split.checked && this.frame===0 ? this.comparisonFrame : this.frame);
+      });
+      this.split.checkable=true;
+      this.split.toolTip='Split view. Drag the divider to compare the selected image with Protected LRGB. Play or Step swaps sides. Turn off to show the left image alone.';
+      this.clearSplit=lsbInstallSplit(this);
       this.blinkInterval=new NumericEdit(page);
       this.blinkInterval.label.text='Interval (s):';
       this.blinkInterval.setRange(0.10,10);
@@ -740,7 +847,7 @@ class LSBDialog extends Dialog {
          this.setBlinking(false);
          this.advanceFrame();
       });
-      this.step.toolTip='Pause playback and switch between the protected result and the selected comparison.';
+      this.step.toolTip='Pause playback and switch images. In Split view, swap the two sides.';
       this.compare.onItemSelected=index=>{this.setBlinking(false); this.showFrame(index);};
       this.summary=lsbLabel(page,'');
       this.summary.wordWrapping=true;
@@ -749,6 +856,7 @@ class LSBDialog extends Dialog {
       const playback=new HorizontalSizer;
       playback.spacing=8;
       playback.add(this.compare,0,Alignment.Center);
+      playback.add(this.split,0,Alignment.Center);
       playback.addStretch();
       for (const c of [this.blinkInterval,this.play,this.step]) playback.add(c,0,Alignment.Center);
       page.sizer.add(this.viewer,100);
@@ -810,7 +918,8 @@ class LSBDialog extends Dialog {
    exportInstance() {
       const input=v=>lsbExists(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
       const saved={...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
-         interval:this.blinkInterval.value,comparison:LSB_LABELS[this.comparisonFrame]};
+         interval:this.blinkInterval.value,comparison:LSB_LABELS[this.comparisonFrame],
+         split:this.split.checked,splitPosition:this.splitPosition};
       if (saved.roi) saved.skyName=this.roi.itemText(this.roi.currentItem);
       const payload=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
       Parameters.clear();
@@ -854,6 +963,8 @@ class LSBDialog extends Dialog {
       this.setParameters(saved);
       this.setBlinkInterval(saved.interval);
       this.comparisonFrame=Math.max(1,LSB_LABELS.indexOf(saved.comparison));
+      this.split.checked=saved.split===true;
+      this.splitPosition=Number.isFinite(saved.splitPosition) ? lsbBound(saved.splitPosition,0,1) : 0.5;
       this.invalidate();
       if (missing.length)
          this.status.text='Saved image unavailable or changed. Select '+missing.join(' and ')+' and check the sky reference.';
@@ -903,6 +1014,7 @@ class LSBDialog extends Dialog {
       this.references();
       this.mode.currentItem=0;
       this.comparisonFrame=1; // Stretched RGB is the initial blink partner.
+      this.split.checked=false; this.splitPosition=0.5;
       this.setBlinkInterval(LSB_BLINK_INTERVAL);
       this.ceiling.setValue(o.ceiling); this.saturation.setValue(o.saturation); this.rise.setValue(o.rise);
       this.setParameters(o); this.invalidate();
@@ -924,7 +1036,7 @@ class LSBDialog extends Dialog {
       for (let i=0;i<2;++i) this.fields.scale[i].enabled=this.fields.recovery[i].value>0;
       this.preview.enabled=!busy && !!lsbExists(this.l.currentView) && !!lsbExists(this.rgb.currentView);
       this.blinkInterval.enabled=!busy;
-      this.compare.enabled=this.play.enabled=this.step.enabled=ready;
+      this.compare.enabled=this.split.enabled=this.play.enabled=this.step.enabled=ready;
       // The display frames are comparisons. Apply always uses the protected output.
       this.apply.enabled=ready && this.review.ok && !this.review.applied;
       this.instance.enabled=this.help.enabled=this.reset.enabled=!busy;
@@ -935,6 +1047,7 @@ class LSBDialog extends Dialog {
    showFrame(index) {
       if (!this.review) return;
       const frames=this.review.frames;
+      if (index!==0) this.comparisonFrame=index;
       if (index===LSB_SKY && !frames[index]) {
          frames[index]=new Bitmap(frames[0]);
          const g=new Graphics(frames[index]);
@@ -944,13 +1057,18 @@ class LSBDialog extends Dialog {
             g.strokeRect(r,new Pen(0xffffd66b,width));
          } finally { g.end(); }
       }
-      this.viewer.regenerate(frames[index]);
       this.frame=index;
       this.compare.currentItem=index;
-      if (index!==0) this.comparisonFrame=index;
-      this.viewer.setStatusMessage(LSB_LABELS[index]+'    ·    '+frames[index].width+' × '+frames[index].height+' px');
+      const split=this.split.checked, base=split ? 0 : index;
+      if (this.baseFrame!==base) {
+         this.viewer.regenerate(frames[base]);
+         this.baseFrame=base;
+      } else this.viewer.forceRedraw();
+      this.viewer.setStatusMessage(split ?
+         'Left · '+LSB_LABELS[index]+'    |    Right · '+LSB_LABELS[index===0 ? this.comparisonFrame : 0] :
+         LSB_LABELS[index]+'    ·    '+frames[index].width+' × '+frames[index].height+' px');
       const r=this.review, g=r.guard, fraction=(100*g.changed/g.total).toFixed(3)+'%';
-      this.summary.text=index===LSB_DIFFERENCE ?
+      this.summary.text=(split ? this.comparisonFrame : index)===LSB_DIFFERENCE ?
          (g.changed ? 'Black is unchanged. Brighter gray shows larger corrections.\n'+
             'Changed pixels  '+fraction+'     ·     Largest channel change  '+g.peakChange.toPrecision(4) :
             'No pixels changed. The two LRGB images are identical.') :
@@ -972,7 +1090,7 @@ class LSBDialog extends Dialog {
       this.blinking=on && !!this.review && !this.running;
       this.play.icon=this.scaledResource(this.blinking ? ':/icons/media-stop.png' : ':/icons/play.png');
       this.play.toolTip=this.blinking ? 'Stop playback on the current frame.' :
-         'Blink the protected result and the selected comparison.';
+         this.split.checked ? 'Swap the two sides at each blink interval.' : 'Blink the protected result and the selected comparison.';
       if (this.blinking) this.timer.start();
       this.sync();
    }
@@ -1018,8 +1136,9 @@ class LSBDialog extends Dialog {
          this.review=lsbBuild(this.l.currentView,this.rgb.currentView,o,m=>this.progress(m));
          if (o.auto) this.setParameters(this.review.plan);
          this.viewer.setImage(this.review.frames[0]);
+         this.baseFrame=0;
          this.viewer.zoomToFit();
-         this.showFrame(0);
+         this.showFrame(this.split.checked ? this.comparisonFrame : 0);
          this.measurements();
          this.status.text=this.review.ok ?
             'Apply to RGB writes Protected LRGB to '+this.review.inputs[1].id+' from any view. It resets the RGB display STF and leaves L linear.' :
@@ -1051,6 +1170,7 @@ class LSBDialog extends Dialog {
    }
    dispose() {
       this.timer.stop();
+      this.clearSplit();
       this.viewer.clear();
       lsbDispose(this.review);
       this.review=null;

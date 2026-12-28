@@ -1,10 +1,10 @@
 \documentclass{PIScriptDoc}
 \script{LRGBStretchBalance}
-\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, New Instance, process icon}
+\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, split view, New Instance, process icon}
 \brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
 
 \description{
-LRGB Stretch Balance 0.3.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+LRGB Stretch Balance 0.4.0 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
 
 LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
 
@@ -12,7 +12,7 @@ LRGBCombination receives the stretched L as its only source channel and uses the
 }
 
 \section{Prepare the images}{
-Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.3.2 was tested with PixInsight 1.9.6 build 1725.
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.4.0 was tested with PixInsight 1.9.6 build 1727.
 
 For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
 
@@ -39,10 +39,20 @@ Inspect bright stars, faint color and nebular cores at 1:1. Select Protection di
 6. Click the green check mark beside the gears from any view, even during playback. It stops playback, writes the full-resolution \s{Protected LRGB} to RGB and closes the dialog. The comparison images, difference map and sky outline are for inspection only. The red X discards the working image. During processing, the red X becomes a Stop square that requests cancellation at the next processing checkpoint. Hover over each symbol for a description.
 }
 
+\section{Split view}{
+After building a preview, click the \s{Split view} button beside the image selector. The last comparison appears on the left, initially \s{Stretched RGB}, and \s{Protected LRGB} appears on the right. The labels above the image identify both sides.
+
+Choose \s{LRGB before protection} and drag the vertical divider across a bright star to judge the color correction. Both sides show the same field at the same zoom. Drag away from the divider to pan. Zoom to 1:1 to inspect individual pixels. For subtle changes, choose \s{Protection difference} and slide the divider across the affected region.
+
+The selector follows the left image. Selecting \s{Protected LRGB} moves the comparison to the right. \s{Play} swaps sides at each blink interval. \s{Step} pauses playback and swaps sides once. Dragging the divider also pauses playback. Click \s{Split view} again to show just the image on the left.
+
+You can change comparisons and move the divider without rebuilding. \s{Apply to RGB} always writes the full-resolution protected result, whichever side it occupies.
+}
+
 \section{Saving a process icon}{
 Drag the blue \s{New Instance} triangle at the bottom left of the dialog onto an empty area of the PixInsight desktop. You can save the current settings before or after building a preview. Dragging stops blinking and leaves both images unchanged.
 
-The icon stores the input view identifiers and dimensions, sky reference, MAS settings, protection limits, blink interval and comparison choice. It contains no image or preview pixels. To keep the icon across sessions, save the process icons or the PixInsight project.
+The icon stores the input view identifiers and dimensions, sky reference, MAS settings, protection limits, blink interval, comparison choice, split mode and divider position. It contains no image or preview pixels. To keep the icon across sessions, save the process icons or the PixInsight project.
 
 Open the icon globally to restore the dialog. Check the inputs and select \s{Build preview}. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to \s{Manual}, then drag the triangle.
 
