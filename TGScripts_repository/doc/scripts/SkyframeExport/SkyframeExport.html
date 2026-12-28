@@ -3,11 +3,11 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | SkyframeExport</title>
-   <meta name="keywords" content="AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver" />
+   <meta name="keywords" content="AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, split view, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver" />
    <meta name="author" content="Thorsten Glebe" />
    <meta name="description" content="Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG." />
    <meta name="robots" content="INDEX,FOLLOW" />
-   <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
+   <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
    <script type="text/javascript" src="../../pidoc/scripts/pidoc-utility.js"></script>
    <link type="text/css" href="../../pidoc/css/pidoc-common.css" rel="stylesheet" />
@@ -32,7 +32,7 @@
 <p>Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver</p>
+<p><strong>Keywords:</strong> AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, split view, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -64,7 +64,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Skyframe Export 0.11.3 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
+<p>Skyframe Export 0.16.3 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
 <p>The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.</p>
    </div>
 </div>
@@ -130,10 +130,10 @@
 <ul class="pidoc_list">
 <li><strong>Select the direction.</strong> Nearest 45° makes the smallest adjustment to reach a horizontal, vertical or diagonal alignment. Choose 0° for horizontal, 45° for a downwards diagonal to the right, or 90° for vertical to place a specific axis.</li>
 <li class="pidoc_spaced_list_item"><strong>Use the gears</strong> to align the measured pattern. The detector follows the source axis closest to horizontal. The adjustment accounts for the current angle and any reflection. Hover over the gears to see the measured angle and star count.</li>
-<li class="pidoc_spaced_list_item"><strong>Use the brush</strong> to pick an individual spike. Point at the star and scroll to magnify it. Right-drag to pan. Left-drag along the spike and release to apply the selected direction. Click the brush again to cancel tracing.</li>
+<li class="pidoc_spaced_list_item"><strong>Use the brush</strong> to pick an individual spike. Point at the star and scroll to magnify it. Hold <strong>Shift</strong> and drag to pan, or use the right mouse button. Left-drag along the spike and release to apply the selected direction. Click the brush again to cancel tracing.</li>
 </ul>
 
-<p>A gold line marks the trace. The readout shows its length in original pixels and its angle on the screen. For better precision, use opposite ends of the same spike axis, keeping both endpoints on the image. At 1:1 and above you see the source pixels, including on images whose initial overview was reduced. At 16:1 each original pixel spans sixteen display pixels.</p>
+<p>A gold line marks the trace. The readout shows its length in original pixels and its angle on the screen. For better precision, use opposite ends of the same spike axis, keeping both endpoints on the image. At 1:1 and above you see the source pixels, including on images whose initial overview was reduced. At 100:1 each original pixel spans 100 display pixels.</p>
 <p>Alignment can move north away from the top of the frame. Check the crop after rotation and use the up arrow to return to north up and east left.</p>
    </div>
 </div>
@@ -145,7 +145,8 @@
 <p>Click the picture button to prepare a hidden image window and display its verified sRGB pixels in the preview area. The script runs the full export steps, including JPEG encoding, so a large image may take a few moments.</p>
 <p>Scroll over a detail to zoom around the pointer. Drag with the left mouse button to pan. The preview shows the unsaved view at the final JPEG dimensions. The heading gives the shared dimensions and megapixel count. Zooming and panning change only the display.</p>
 <p>Press <strong>Space</strong> or click the <strong>blue tag</strong> immediately left of the picture button to switch between <strong>Clean preview</strong> and <strong>Annotated preview</strong>. The header identifies the displayed image. Zoom and pan stay fixed so you can check whether a label covers a detail. After editing a text field, click the preview image to return keyboard focus to it.</p>
-<p>You can compare the images even when <strong>Create annotated view</strong> is off. In that case the first switch renders the configured layers on a temporary copy. The script closes that copy and keeps its display bitmap in memory for quick comparisons. The Export checkboxes still determine which views and JPEGs you get. Switching previews leaves the measured files and New Instance settings unchanged.</p>
+<p>Click the <strong>split button</strong> just left of the blue tag to compare the clean image on the left with the annotated image on the right. Drag the divider to inspect a label or double-click the divider to center it. Both sides share the same zoom and pan. The clean image stays on the left and the annotations stay on the right through export, including while the completion message is open. Click the split button again to return to the previous single image, even if you changed <strong>Create annotated view</strong> while comparing. Pressing <strong>Space</strong> or clicking the blue tag in split mode switches to the other single image.</p>
+<p>You can compare the images even when <strong>Create annotated view</strong> is off. In that case the first comparison renders the configured layers on a temporary copy. The script closes that copy and keeps its display bitmap in memory for quick comparisons. The Export checkboxes still determine which views and JPEGs you get. Switching previews leaves the measured files and New Instance settings unchanged.</p>
 
 <ul class="pidoc_list">
 <li><strong>Width, height and aspect ratio</strong> apply to all exported views and JPEGs. The panel shows the exact ratio and its decimal value. Rounding to whole pixels can change the ratio slightly. With an annotated view, <strong>Plate solutions</strong> confirms that the script verified both views at these dimensions.</li>
@@ -190,6 +191,7 @@
 <li>Check a row to include it. Select its name to edit its appearance on the right. You can style an unchecked layer before adding it. The swatches and sizes summarize the current styles.</li>
 <li class="pidoc_spaced_list_item">Clear <strong>Coordinate grid</strong> to hide the sky grid and its coordinates. With this layer enabled, you can show its lines and coordinate labels independently. Density controls the spacing of the markings. Higher values add more markings.</li>
 <li class="pidoc_spaced_list_item">Other sky layers show constellation lines and names, constellation borders, the ecliptic and the galactic equator. Constellation borders have no labels.</li>
+<li class="pidoc_spaced_list_item">Select <strong>Constellation lines</strong> and enable <strong>Labels</strong>. With PixInsight 1.9.6 build 1727 or later, <strong>Content</strong> offers full names, official three-letter IAU abbreviations such as UMa, or uppercase abbreviations such as UMA. Clear <strong>Lines</strong> for names alone. New Instance icons remember this setting. Older icons use full names. If the installed AnnotateImage engine lacks abbreviation support, Skyframe Export uses full names and disables the <strong>Content</strong> selector. When <strong>Labels</strong> is off, the name format has no effect on constellation lines.</li>
 <li class="pidoc_spaced_list_item">Choose any combination of eight local catalogs. These cover named stars, Messier, NGC/IC, Caldwell, Collinder, Galactic supernova remnants, WISE H II regions and Mandel-Wilson nebulae. The up and down arrows change the drawing order. Earlier catalogs take priority for duplicate objects. Later markers draw over earlier ones.</li>
 <li class="pidoc_spaced_list_item">Use the checkboxes in the right-hand titles to show or hide lines, markers and labels. Choose a color from the list or use the multicolor button for a custom color. Opacity ranges from 0 for transparent to 255 for opaque. Set the line width and label size in pixels. You can use bold or italic labels.</li>
 <li class="pidoc_spaced_list_item">For a catalog, <strong>Content</strong> offers the default AnnotateImage labels or a single field such as Name. Fields vary by catalog. An object without a value for the selected field may have no label.</li>
@@ -205,8 +207,8 @@
    <h3 class="pidoc_sectionTitle">10&emsp;Zoom and pan controls</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Zoom_and_pan_controls', this );">[hide]</p>
    <div id="Zoom_and_pan_controls">
-<p>The brush and output preview share four symbol buttons on the bottom toolbar. From left to right they zoom out, zoom in, show 1:1 and fit the whole image. The readout shows Fit or the current magnification. Zoom ranges from the fitted view through 1:1 to 16:1. Above 1:1 you can see individual pixels without smoothing.</p>
-<p>From Fit, double-click a star to center it at 1:1. Double-click again to return to Fit. Right-drag or middle-drag to pan in either mode. In the output preview you can also left-drag. During tracing the left button draws the line. In normal framing mode the wheel resizes the crop.</p>
+<p>The brush and output preview share four symbol buttons on the bottom toolbar. From left to right they zoom out, zoom in, show 1:1 and fit the whole image. The readout shows Fit or the current magnification. Zoom ranges from the fitted view through 1:1 to 100:1. The last three steps are 32:1, 64:1 and 100:1. Above 1:1 you can see individual pixels without smoothing.</p>
+<p>From Fit, double-click a star to center it at 1:1. Double-click again to return to Fit. In either mode, hold <strong>Shift</strong> and drag with the left mouse button to pan. This also works over the split divider. You can still pan with the right or middle button. In the output preview you can also left-drag. During tracing the left button draws the line. In normal framing mode the wheel resizes the crop.</p>
    </div>
 </div>
 
@@ -247,8 +249,10 @@
    <h3 class="pidoc_sectionTitle">14&emsp;Instances and controls</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Instances_and_controls', this );">[hide]</p>
    <div id="Instances_and_controls">
-<p>Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. Switching between clean and annotated images affects only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.</p>
-<p>Reset restores the original defaults, including the input folder, 25 MB limit, default layer settings and both annotation options disabled. The red X closes the dialog. During spike detection, preview or export the stop square requests cancellation at the next processing boundary. The help symbol opens this guide.</p>
+<p>Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. The split view, divider position and choice of preview image affect only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.</p>
+<p>On PixInsight 1.9.6 build 1727 or later, keep several New Instance icons in a PixInsight Library. For example, save separate icons for a wide field with abbreviated labels and a close-up with full names. Open a stored image in the workspace before choosing it in Source image. Launch a stored instance or drop it on the target, then check the object name, frame and destination.</p>
+<p>Reset restores the original defaults, including the input folder, 25 MB limit, default layer settings and both annotation options disabled. The red X closes the dialog. The help symbol opens this guide.</p>
+<p>When an operation takes more than a second, a small animated ring appears over the work area. The status line names the current step. The ring is part of the dialog and never appears in your views or JPEGs. While PixInsight is busy with a single processing step, animation and cancellation may pause until that step returns control. Click the stop square to request cancellation at the next processing boundary.</p>
    </div>
 </div>
 
@@ -279,7 +283,7 @@
 </div>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-12-22 16:24:09 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 13:29:15 UTC</p>
 </div>
 <br/>
 <br/>
