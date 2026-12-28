@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.15.0"
+#define VERSION "0.16.0"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.15.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.16.0 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.15.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.16.0', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -1620,6 +1620,47 @@ function sfDetails(p,f) {
    return rows;
 }
 
+// A dialog child, independent of the canvas and of all export bitmaps.
+class SkyframeActivity extends Control {
+   constructor(dialog) {
+      super(dialog);
+      this.setScaledFixedSize(56,56);
+      this.hide();
+      this.timer = new Timer(.1,true,this);
+      this.timer.onTimeout = () => {
+         if (!this.started || Date.now()-this.started<1000) return;
+         const area = dialog.canvas.visible ? dialog.canvas : dialog.solveHint;
+         const yOffset = area===dialog.solveHint ? this.height : 0;
+         this.move(Math.round(area.position.x+(area.width-this.width)/2),
+                   Math.round(area.position.y+(area.height-this.height)/2)-yOffset);
+         if (!this.visible) this.show();
+         this.update();
+      };
+      this.onPaint = () => {
+         const g = new Graphics(this);
+         try {
+            const r = this.width/2, step = Math.floor((Date.now()-this.started)/100);
+            g.antialiasing = true;
+            g.fillCircle(r,r,r-1,new Brush(0xca121c29));
+            for (let i=0;i<12;++i) {
+               const a = (step+i)*Math.PI/6;
+               g.fillCircle(r+r*.63*Math.cos(a),r+r*.63*Math.sin(a),r*.12,
+                  new Brush(((46+19*i)<<24)|0x8ddcff));
+            }
+         } finally { g.end(); }
+      };
+   }
+   start() {
+      this.started = Date.now();
+      this.timer.start();
+   }
+   stop() {
+      this.started = 0;
+      this.timer.stop();
+      this.hide();
+   }
+}
+
 class SkyframeDialog extends Dialog {
    constructor(source,saved=null) {
       super();
@@ -1902,6 +1943,7 @@ class SkyframeDialog extends Dialog {
       this.sizer.add(top); this.sizer.add(body,100);
       this.sizer.add(sfRow(this.instance,this.reset,[this.status,100],...this.zoomTools,this.gridButton,this.splitButton,this.tagButton,this.showCrop,
          this.run,this.dismiss,this.help));
+      this.activity = new SkyframeActivity(this);
       this.onClose = () => {
          if (!this.running) { this.clearPreview(); return true; }
          this.stopping = true;
@@ -2327,10 +2369,13 @@ class SkyframeDialog extends Dialog {
       } finally { this.syncing = false; }
    }
    report(e) {
+      this.activity.stop();
       new MessageBox(e.message || String(e),SF_TITLE,StdIcon.Error,StdButton.Ok).execute();
    }
    busy(on) {
       this.running = on;
+      if (on) this.activity.start();
+      else this.activity.stop();
       const waiting = !!this.pending;
       this.solveButton.visible = this.solveHint.visible = waiting;
       this.solveButton.enabled = waiting && !on;
@@ -2362,7 +2407,13 @@ class SkyframeDialog extends Dialog {
       this.stopping = false;
       this.busy(true);
       try {
-         const out = sfExport(this.source,this.ref,this.frameState,this.options(),message=>this.progress(message),this.preview,sfConfirmOverwrite);
+         const out = sfExport(this.source,this.ref,this.frameState,this.options(),message=>this.progress(message),this.preview,paths=>{
+            this.activity.stop();
+            if (!sfConfirmOverwrite(paths)) return false;
+            this.activity.start();
+            return true;
+         });
+         this.activity.stop();
          if (!out) {
             this.status.text = 'Export canceled. Existing JPEGs were kept.';
             return;

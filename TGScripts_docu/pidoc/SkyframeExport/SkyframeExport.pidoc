@@ -6,7 +6,7 @@
 \brief{Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG.}
 
 \description{
-Skyframe Export 0.15.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
+Skyframe Export 0.16.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
 
 The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.
 }
@@ -170,7 +170,9 @@ Drag the blue New Instance triangle to the workspace to save the framing, prefer
 
 On PixInsight 1.9.6 build 1727 or later, keep several New Instance icons in a PixInsight Library. For example, save separate icons for a wide field with abbreviated labels and a close-up with full names. Open a stored image in the workspace before choosing it in Source image. Launch a stored instance or drop it on the target, then check the object name, frame and destination.
 
-Reset restores the original defaults, including the input folder, 25 MB limit, default layer settings and both annotation options disabled. The red X closes the dialog. During spike detection, preview or export the stop square requests cancellation at the next processing boundary. The help symbol opens this guide.
+Reset restores the original defaults, including the input folder, 25 MB limit, default layer settings and both annotation options disabled. The red X closes the dialog. The help symbol opens this guide.
+
+When an operation takes more than a second, a small animated ring appears over the work area. The status line names the current step. The ring is part of the dialog and never appears in your views or JPEGs. While PixInsight is busy with a single processing step, animation and cancellation may pause until that step returns control. Click the stop square to request cancellation at the next processing boundary.
 }
 
 \section{Local files and privacy}{
