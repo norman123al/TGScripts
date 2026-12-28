@@ -1,10 +1,10 @@
 \documentclass{PIScriptDoc}
 \script{LRGBStretchBalance}
-\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, protection by limit, split view, New Instance, process icon}
+\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, protection by limit, split view, New Instance, process icon, Save library, XPSM}
 \brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
 
 \description{
-LRGB Stretch Balance 0.5.0 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+LRGB Stretch Balance 0.6.0 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
 
 LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
 
@@ -12,7 +12,7 @@ LRGBCombination receives the stretched L as its only source channel and uses the
 }
 
 \section{Prepare the images}{
-Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.5.0 was tested with PixInsight 1.9.6 build 1727.
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.6.0 was tested with PixInsight 1.9.6 build 1727.
 
 For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
 
@@ -57,6 +57,20 @@ The icon stores the input view identifiers and dimensions, sky reference, MAS se
 Open the icon globally to restore the dialog. Check the inputs and select \s{Build preview}. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to \s{Manual}, then drag the triangle.
 
 The script selects open images with matching identifiers, dimensions and color type. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, \s{Saved sky rectangle} retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.
+}
+
+\section{Saving a PixInsight library}{
+On PixInsight 1.9.6 build 1727 or later, click \s{Save library} beside the blue \s{New Instance} triangle. The library always includes the current process icon. You can save the settings before applying the result and continue reviewing the same preview.
+
+\s{Keep two setups.} After a successful automatic preview, select \s{Also save Manual} to preserve the calculated MAS values and the actual sky rectangle. The \s{Automatic} icon repeats the stretch search. If you start in Manual mode, you can add an Automatic icon for comparison.
+
+\s{Reuse on other images} removes input identifiers, dimensions, sky coordinates and file references from both icons. This lets you keep the settings for another target. Check the new inputs and automatic sky reference when you reopen the preset.
+
+\s{Optional image references} link to saved, unmodified local images. Each file must contain one image. Both boxes start unchecked. Save any changes to the linear images before opening the script if you want to link them. Enter optional processing notes to include in the library description.
+
+Click the disk button and choose a new .xpsm file outside the PixInsight installation. Replacing a file replaces its entire contents. To add more settings to an existing library, drag \s{New Instance} into its open window.
+
+Open the .xpsm file in PixInsight. Open both linear images first, using their references if included. The script cannot see images inside a library. Run the desired process icon globally, check the inputs and sky, and select \s{Build preview}. Moving the script or a linked image can break its path.
 }
 
 \section{Choosing the background}{
@@ -134,7 +148,13 @@ Build a preview after changing the input images, sky region, background limit, s
 \section{Undo, masks and storage}{
 Previewing and comparing use hidden PixInsight windows and display bitmaps. Input masks and display stretches do not affect the calculations. Applying writes the protected pixel data over the whole RGB image in one undoable processing step. The script temporarily disables masking during this write and restores the previous mask state. It resets the RGB display STF to identity to avoid a second visual stretch. Undo restores the original linear pixels. Reapply a display STF if needed after Undo.
 
-The script makes no network connections, launches no external programs and writes no image files, logs, settings, temporary files or recovery files of its own. PixInsight manages its usual process history and swap storage in the locations configured in the application. Saving the result to disk is a separate user action. Large frames need memory for working images and several full-resolution preview bitmaps. Close unused images if memory is limited.
+PixInsight manages its usual process history and swap storage in the locations configured in the application. Save the RGB image separately in PixInsight. Large frames need memory for working images and several full-resolution preview bitmaps. Close unused images if memory is limited.
+
+The script makes no network connections. \s{Save library} writes the .xpsm file you choose. It contains the script path, settings, notes and any selected image paths. Review these before sharing. Even a reusable preset includes the script path. The script checks linked file headers and embeds no image pixels.
+
+During save, the script verifies a temporary .tgscripts-write-*.tmp file in the destination folder. When replacing a file, it also keeps a temporary .tgscripts-recovery-*.tmp copy there. It removes temporary files after success and keeps the recovery copy if restoration fails.
+
+On Windows, saving uses the system utility System32/mountvol.exe with the /L option to check drive identities and protect the PixInsight installation. This read-only query changes no mounts.
 }
 
 \section{Acknowledgment}{

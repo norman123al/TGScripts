@@ -4,13 +4,14 @@
 #feature-info Match two registered linear images with MultiscaleAdaptiveStretch. Review the LRGB result before applying it to RGB with Undo.
 #endif
 #include <pjsr/controls/ImageView.js>
+#include "lib/TGFileProtection.js"
 
-/* LRGB Stretch Balance 0.5.0 | TG Scripts | PixInsight 1.9.5, V8
+/* LRGB Stretch Balance 0.6.0 | TG Scripts | PixInsight 1.9.5+, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.5.0';
+const LSB_VERSION = '0.6.0';
 const LSB_DIFFERENCE = 4;
 const LSB_LIMITS = 5;
 const LSB_SKY = 6;
@@ -757,6 +758,174 @@ function lsbReadInstance() {
    }
 }
 
+function lsbStoreInstance(settings) {
+   Parameters.set('lsbSettings',ByteArray.stringToUTF8(JSON.stringify(settings)).toBase64());
+}
+
+// Let PixInsight serialize the current script, including its actual path and
+// checksum. In an XPSM library the item owns the instance identifier.
+function lsbLibraryProcess(settings) {
+   const previous=(new Script).parameters;
+   try {
+      // Do not copy unrelated launch parameters into a shareable preset.
+      Parameters.clear();
+      lsbStoreInstance(settings);
+      const xml=(new Script).toSource('XPSM 1.0').trim();
+      lsbCheck(/^<instance\b[^>]*\bclass="Script"/.test(xml),'PixInsight could not serialize this script.');
+      return xml.replace(/^(<instance\b[^>]*?)\s+id="[^"]*"/,'$1');
+   } finally {
+      Parameters.clear();
+      for (const [key,value] of previous) Parameters.set(key,value);
+   }
+}
+
+function lsbXML(text) {
+   return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function lsbLinkPath(view) {
+   if (!lsbExists(view) || !view.isMainView) return '';
+   const w=view.window, path=w.filePath;
+   return !w.isNew && !w.isModified && !w.fileURL && path &&
+      /^(?:[A-Za-z]:)?\/(?!\/)/.test(path.replace(/\\/g,'/')) ? path : '';
+}
+
+function lsbImageReference(view,path) {
+   lsbCheck(path && lsbLinkPath(view)===path && File.exists(path),
+      'An input changed or its file is missing. Save the image locally or clear its link.');
+   // A reference identifies a file, with no way to select an image in a container.
+   const file=new FileFormatInstance(new FileFormat(File.extractExtension(path),true,false));
+   try {
+      const items=file.open(path,'verbosity 0'), im=view.image;
+      lsbCheck(items && items.length===1 && items[0].width===im.width && items[0].height===im.height &&
+         items[0].numberOfChannels===im.numberOfChannels,
+         'Use a matching single-image file for '+view.id+' or clear its link.');
+   } finally { if (file.isOpen) file.close(); }
+   return '<imageReference url="'+lsbXML(File.fileURI(path))+'"/>';
+}
+
+function lsbLibraryXML(owner,options,id) {
+   lsbCheck(CoreApplication.versionBuild>=1727,'PixInsight libraries require build 1727 or later.');
+   const saved=owner.instanceSettings(), plan=owner.review?.ok ? owner.review.plan : null;
+   const items=[];
+   function add(name,type,xml) {
+      const i=items.length;
+      items.push('<item id="'+name+'" type="'+type+'" xpos="'+(24+(i%2)*210)+'" ypos="'+
+         (24+Math.floor(i/2)*96)+'">'+xml+'</item>');
+   }
+   if (!options.portable) {
+      if (options.lPath) add('Luminance','imageReference',lsbImageReference(owner.l.currentView,options.lPath));
+      if (options.rgbPath) add('RGB','imageReference',lsbImageReference(owner.rgb.currentView,options.rgbPath));
+   }
+   function preset(settings) {
+      if (options.portable) {
+         settings={...settings,lView:null,rgbView:null,roi:null};
+         delete settings.skyName;
+      }
+      add(settings.auto?'Automatic':'Manual','process',lsbLibraryProcess(settings));
+   }
+   preset(saved);
+   if (options.alternative) {
+      if (saved.auto) {
+         lsbCheck(plan,'Build a successful automatic preview before including a Manual setup.');
+         owner.review.inputs.forEach(lsbUnchanged);
+         preset({...saved,auto:false,l:plan.l,rgb:plan.rgb,roi:plan.roi});
+      } else preset({...saved,auto:true});
+   }
+   let description='**'+LSB_TITLE+' '+LSB_VERSION+'**\n\nOpen the linear L and RGB images first. Run a setup globally, check the inputs and sky reference, then build a fresh preview.';
+   if (options.portable) description+='\n\nReusable settings with automatic sky selection.';
+   const notes=options.notes.trim().replace(/\r\n?/g,'\n');
+   if (notes) {
+      lsbCheck(!/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(notes),'Remove control characters from the notes.');
+      // A fenced block keeps user text literal in the Markdown description.
+      let fence='~~~';
+      for (const run of notes.match(/~+/g)||[]) if (run.length>=fence.length) fence=run+'~';
+      description+='\n\n**Processing notes**\n\n'+fence+'\n'+notes+'\n'+fence;
+   }
+   return ['<?xml version="1.0" encoding="UTF-8"?>','<xpsm version="1.1" xmlns="http://www.pixinsight.com/xpsm">',
+      '<library id="'+id+'" xpos="160" ypos="160" workspace="Workspace01" treeView="true" bullet="star-blue">',
+      '<description>'+lsbXML(description)+'</description>',...items,'</library>','</xpsm>',''].join('\n');
+}
+
+function lsbSaveLibrary(owner,options,path) {
+   lsbCheck(File.extractExtension(path).toLowerCase()==='.xpsm','Choose a file with the .xpsm extension.');
+   const name=File.extractName(path).replace(/[^A-Za-z0-9_]+/g,'_').slice(0,60);
+   const id=/^[A-Za-z_]/.test(name) ? name : 'LRGB_'+name;
+   const xml=lsbLibraryXML(owner,options,id);
+   TGFileProtection.writeTextFile(path,xml,'LRGB library');
+}
+
+class LSBLibraryDialog extends Dialog {
+   constructor(owner) {
+      super(owner);
+      this.windowTitle='Save LRGB library';
+      this.autoDefaultButton=false;
+      this.sizer=new VerticalSizer; this.sizer.margin=12; this.sizer.spacing=9;
+      const group=lsbBox(this,'Process icons');
+      this.sizer.add(group);
+      const option=(parent,text,checked)=>{
+         const c=new CheckBox(parent);
+         c.text=text; c.checked=checked; parent.sizer.add(c);
+         return c;
+      };
+      const auto=owner.mode.currentItem===0;
+      group.sizer.add(lsbLabel(group,'Current settings · '+(auto?'Automatic':'Manual')));
+      this.alternative=option(group,auto?'Also save Manual with the calculated MAS values':'Also save Automatic to repeat the stretch search',false);
+      this.alternative.enabled=!auto || !!owner.review?.ok;
+      if (!this.alternative.enabled) this.alternative.toolTip='Build a successful automatic preview first.';
+      this.portable=option(group,'Reuse on other images (omit input IDs and sky rectangle)',false);
+      const links=lsbBox(this,'Optional image references');
+      this.sizer.add(links);
+      const link=(name,v)=>{
+         const path=lsbLinkPath(v);
+         const title=path ? File.extractNameAndExtension(path) : '';
+         const c=option(links,name+'   ·   '+(path ? (title.length>48 ? title.slice(0,22)+'…'+title.slice(-22) : title).replace(/&/g,'&&') :
+            lsbExists(v)?'Save changes to a local file first':'No input selected'),false);
+         c.path=path;
+         c.toolTip=path || 'Only saved, unmodified local images can be linked.';
+         c.enabled=!!path;
+         return c;
+      };
+      this.l=link('Luminance',owner.l.currentView);
+      this.rgb=link('RGB',owner.rgb.currentView);
+      this.portable.onCheck=on=>{links.enabled=!on;};
+      this.sizer.add(lsbLabel(this,'Processing notes (optional)'));
+      this.notes=new TextBox(this);
+      this.notes.setScaledMinSize(440,78);
+      this.sizer.add(this.notes,100);
+      const hint=lsbLabel(this,'The library stores the script path and any linked image paths. Images stay on disk. Open them before running a setup.'+
+         (CoreApplication.platform==='Windows'?' Saving checks the destination drive with Windows mountvol.exe /L.':''));
+      hint.useRichText=false; hint.wordWrapping=true; hint.setScaledFixedWidth(460);
+      this.sizer.add(hint);
+      const save=lsbButton(this,':/icons/save.png',()=>this.save(owner));
+      save.toolTip='Save as a PixInsight library (.xpsm).';
+      const cancel=lsbButton(this,':/process-interface/cancel.png',()=>this.cancel());
+      cancel.toolTip='Cancel without saving a library.';
+      this.sizer.add(lsbRow(null,save,cancel));
+      this.adjustToContents();
+   }
+   options() {
+      const portable=this.portable.checked;
+      return {alternative:this.alternative.enabled && this.alternative.checked,portable,
+         lPath:!portable && this.l.checked ? this.l.path : '',
+         rgbPath:!portable && this.rgb.checked ? this.rgb.path : '',notes:this.notes.text};
+   }
+   save(owner) {
+      const file=new SaveFileDialog;
+      file.caption='Save LRGB library';
+      file.filters=[['PixInsight process icons','.xpsm']];
+      file.selectedFileExtension='.xpsm';
+      file.initialPath='LRGB_Stretch_Balance.xpsm'; file.overwritePrompt=true;
+      if (!file.execute()) return;
+      try {
+         lsbSaveLibrary(owner,this.options(),file.filePath);
+         this.ok();
+      } catch(e) {
+         new MessageBox(e.message || String(e),this.windowTitle,StdIcon.Error,StdButton.Ok).execute();
+      }
+   }
+}
+
 class LSBDialog extends Dialog {
    constructor(saved=null) {
       super();
@@ -924,7 +1093,7 @@ class LSBDialog extends Dialog {
       this.instance=new ToolButton(this);
       this.instance.setScaledFixedSize(24,24);
       this.instance.icon=this.scaledResource(':/process-interface/new-instance.png');
-      this.instance.toolTip='New Instance. Drag the triangle to the PixInsight workspace to save the current settings as a process icon.';
+      this.instance.toolTip='New Instance. Drag the triangle to the PixInsight workspace or an open library to save the current settings as a process icon.';
       this.instance.onMousePress=(x,y,button)=>{
          if (button!==MouseButton.Left || this.running) return;
          this.instance.hasFocus=true;
@@ -937,6 +1106,19 @@ class LSBDialog extends Dialog {
             this.status.text='Could not create a process icon. '+(e.message || String(e));
          }
       };
+      if (CoreApplication.versionBuild>=1727) {
+         this.library=lsbButton(this,':/library/library-icon.png',()=>{
+            if (this.running) return;
+            this.setBlinking(false);
+            try {
+               if (new LSBLibraryDialog(this).execute())
+                  this.status.text='Library saved. Open the .xpsm file in PixInsight, then open both linear images before running a setup.';
+            } catch(e) {
+               this.status.text='Could not open Save library. '+(e.message || String(e));
+            }
+         });
+         this.library.toolTip='Save library. Export settings, optional image references and notes to a PixInsight library (.xpsm).';
+      }
       this.preview=lsbButton(this,':/icons/gears.png',()=>this.build());
       this.preview.toolTip='Build preview from temporary copies of L and RGB. Both input images stay unchanged.';
       this.apply=lsbButton(this,':/process-interface/execute.png',()=>this.accept());
@@ -952,7 +1134,7 @@ class LSBDialog extends Dialog {
       this.sizer=new VerticalSizer; this.sizer.margin=10; this.sizer.spacing=8;
       this.sizer.add(lsbRow(this.panel,[this.tabs,100]),100);
       this.sizer.add(this.status);
-      this.sizer.add(lsbRow(this.instance,this.reset,null,this.preview,this.apply,this.closeButton,this.help));
+      this.sizer.add(lsbRow(this.instance,...(this.library?[this.library]:[]),this.reset,null,this.preview,this.apply,this.closeButton,this.help));
       this.l.onViewSelected=this.rgb.onViewSelected=()=>{this.references();this.invalidate();};
       this.roi.onItemSelected=this.mode.onItemSelected=this.enhance.onCheck=this.mask.onCheck=()=>this.invalidate();
       this.onClose=()=>{if (this.running) { this.interrupted=true; return false; } this.setBlinking(false); return true;};
@@ -964,15 +1146,17 @@ class LSBDialog extends Dialog {
          Math.max(this.smartMinHeight,Math.min(screen.height-70,Math.round(670*scale))));
    }
 
-   exportInstance() {
+   instanceSettings() {
       const input=v=>lsbExists(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
       const saved={...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
          interval:this.blinkInterval.value,comparison:LSB_LABELS[this.comparisonFrame],
          split:this.split.checked,splitPosition:this.splitPosition};
       if (saved.roi) saved.skyName=this.roi.itemText(this.roi.currentItem);
-      const payload=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
+      return saved;
+   }
+   exportInstance() {
       Parameters.clear();
-      Parameters.set('lsbSettings',payload);
+      lsbStoreInstance(this.instanceSettings());
    }
    restoreInstance(saved) {
       const missing=[];
@@ -1091,6 +1275,7 @@ class LSBDialog extends Dialog {
       // The display frames are comparisons. Apply always uses the protected output.
       this.apply.enabled=ready && this.review.ok && !this.review.applied;
       this.instance.enabled=this.help.enabled=this.reset.enabled=!busy;
+      if (this.library) this.library.enabled=!busy;
       this.closeButton.icon=this.scaledResource(busy ? ':/icons/media-stop.png' : ':/process-interface/cancel.png');
       this.closeButton.toolTip=busy ? 'Stop after the current operation. Keep both inputs unchanged.' :
          'Cancel and discard the preview without changing either input.';
