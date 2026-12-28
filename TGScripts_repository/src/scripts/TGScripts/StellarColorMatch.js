@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.13.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.14.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.13.0';
+const SCM_VERSION = '0.14.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -853,6 +853,17 @@ function scmIcon(parent,icon,action,tip='') {
    if (action) b.onClick=action;
    return b;
 }
+function scmSplitIcon(scale) {
+   const n=Math.round(16*scale), bmp=new Bitmap(n,n);
+   bmp.fill(0);
+   const g=new Graphics(bmp);
+   try {
+      g.fillRect(0,2*scale,n/2-scale,n-2*scale,new Brush(0xff656565));
+      g.fillRect(n/2+scale,2*scale,n,n-2*scale,new Brush(0xff1674b7));
+      g.fillRect(n/2-scale/2,0,n/2+scale/2,n,new Brush(0xff222222));
+   } finally { g.end(); }
+   return bmp;
+}
 function scmSwitchIcon(scale,on) {
    const w=Math.round(34*scale), h=Math.round(18*scale), r=h/2;
    const bmp=new Bitmap(w,h);
@@ -1088,6 +1099,19 @@ class SCMDialog extends Dialog {
       this.viewer.setScaledMinSize(400,295);
       this.viewer.scrollbox.setScaledMinSize(100,80);
       this.viewer.statusMessage.wordWrapping=true;
+      this.split=this.viewer.customMode_Button;
+      this.split.icon=scmSplitIcon(scale);
+      this.split.toolTip='Split comparison. Drag to move the divider between original (left) and processed (right). Use the wheel to zoom and Space + drag to pan. Play or Step returns to blinking.';
+      this.split.show();
+      this.divider=0.5;
+      this.viewer.onModeChanged=mode=>{
+         if (mode===ImageView.CustomMode) this.setBlinking(false);
+         this.refreshSplit();
+      };
+      this.viewer.onCustomMousePress=p=>{ this.dragging=true; this.dragSplit(p); };
+      this.viewer.onCustomMouseMove=p=>{ if (this.dragging) this.dragSplit(p); };
+      this.viewer.onCustomMouseRelease=p=>{ if (this.dragging) this.dragSplit(p); this.dragging=false; };
+      this.viewer.onCustomPaint=g=>this.paintSplit(g);
       // PixInsight supplies the title-bar + only in contained window mode.
       if (!CoreApplication.isContainedMode) {
          this.expand=scmIcon(this.viewer,':/icons/add.png',()=>this.toggleSize(),
@@ -1119,6 +1143,7 @@ class SCMDialog extends Dialog {
       this.step=scmIcon(right,':/icons/step-forward.png',()=>{
          if (!this.step.enabled) return;
          this.setBlinking(false);
+         this.exitSplit();
          this.advance();
       });
       this.step.toolTip='Step. Pause blinking and switch to the other frame in this pair.';
@@ -1146,6 +1171,8 @@ class SCMDialog extends Dialog {
          this.setBlinking(false);
          if (this.pending) this.pending.blink=false;
       };
+      this.busy=scmLabel(this,'');
+      this.busy.toolTip='Rendering the preview. Stop cancels after the current operation.';
       this.status=scmLabel(this,'');
       this.status.wordWrapping=true;
       this.status.minHeight=Math.ceil(2.4*this.font.height);
@@ -1198,7 +1225,7 @@ class SCMDialog extends Dialog {
       this.sizer=new VerticalSizer;
       this.sizer.margin=10; this.sizer.spacing=8;
       this.sizer.add(scmRow(this.panel,[this.tabs,100]),100);
-      this.sizer.add(this.status);
+      this.sizer.add(scmRow(this.busy,[this.status,100]));
       const actions=scmRow(this.instance,this.reset,null,this.screenLabel,this.screenStars);
       actions.addSpacing(10);
       actions.add(this.autoPreview);
@@ -1400,6 +1427,7 @@ class SCMDialog extends Dialog {
       this.create.enabled=ready && screen && !!this.review.output;
       this.frame.enabled=ready && this.indices.length>1;
       const next=ready ? this.partner() : null;
+      this.split.enabled=next!==null && this.current!==SCM_DIFF;
       this.play.enabled=this.step.enabled=next!==null;
       this.counterpart.text=next===null ? '' : '↔ '+SCM_FRAMES[next];
       this.blinkInterval.enabled=!this.running;
@@ -1413,7 +1441,81 @@ class SCMDialog extends Dialog {
       this.timer.interval=this.blinkInterval.value;
       if (this.blinking && !this.running) this.timer.start();
    }
+   exitSplit() {
+      if (this.viewer.mode===ImageView.CustomMode) this.viewer.mode=ImageView.PanMode;
+   }
+   releaseSplit() {
+      this.dragging=false;
+      this.pair=null;
+      if (this.reduced) this.reduced.clear();
+      this.reduced=null;
+   }
+   splitBounds() {
+      const port=this.viewer.scrollbox.viewport, bmp=this.pair[0];
+      const a=this.viewer.imageToViewport(0,0), b=this.viewer.imageToViewport(bmp.width,bmp.height);
+      return {a,b,left:Math.max(0,a.x),right:Math.min(port.width,b.x),top:Math.max(0,a.y),bottom:Math.min(port.height,b.y)};
+   }
+   dragSplit(p) {
+      if (!this.pair) return;
+      const {left,right}=this.splitBounds();
+      if (right>left) {
+         const x=this.viewer.imageToViewport(p.x,p.y).x;
+         this.divider=Math.max(0.01,Math.min(0.99,(x-left)/(right-left)));
+         this.viewer.scrollbox.viewport.update();
+      }
+   }
+   paintSplit(g) {
+      if (!this.pair) return;
+      const {a,b,left,right,top,bottom}=this.splitBounds();
+      if (right<=left || bottom<=top) return;
+      const x=Math.round(left+this.divider*(right-left));
+      const bmp=this.pair[0], scale=(b.x-a.x)/bmp.width;
+      const zoom=scale<0.999 ? -Math.round(1/scale) : Math.round(scale);
+      // Match ImageView's integer reduction and pixel geometry on both halves.
+      if (this.reduced && this.reducedZoom!==zoom) { this.reduced.clear(); this.reduced=null; }
+      if (zoom<0 && !this.reduced) {
+         const image=bmp.toImage();
+         try { this.reduced=image.render(zoom,false,true); this.reducedZoom=zoom; }
+         finally { image.free(); }
+      }
+      g.pushState();
+      try {
+         g.resetTransformation();
+         g.pushState();
+         try {
+            g.clipRect=new Rect(0,0,x,Math.ceil(bottom));
+            g.clipping=true;
+            g.translateTransformation(a.x,a.y);
+            if (zoom<0) g.drawBitmap(0,0,this.reduced);
+            else g.drawScaledBitmap(0,0,b.x-a.x,b.y-a.y,bmp);
+         } finally { g.popState(); }
+         const t=Math.max(1,Math.round(this.displayPixelRatio)), mid=Math.round((top+bottom)/2);
+         g.fillRect(x-t,top,x+2*t,bottom,new Brush(0x99111111));
+         g.fillRect(x,top,x+t,bottom,new Brush(0xffffffff));
+         g.fillRect(x-4*t,mid-10*t,x+5*t,mid+10*t,new Brush(0xff1674b7));
+         g.fillRect(x,mid-6*t,x+t,mid+6*t,new Brush(0xffffffff));
+      } finally { g.popState(); }
+   }
+   refreshSplit() {
+      this.releaseSplit();
+      if (!this.review || !this.indices.includes(this.current)) return;
+      const index=this.current, r=this.review;
+      let show=index, label=SCM_FRAMES[index];
+      if (this.viewer.mode===ImageView.CustomMode && this.partner()!==null && index!==SCM_DIFF) {
+         const pair=index===0 || index===1 ? [1,0] : index===2 || index===SCM_RAW_STARS ?
+            [SCM_RAW_STARS,2] : [SCM_BASE,SCM_OPT];
+         for (const i of pair) this.ensureFrame(i);
+         show=pair[1];
+         this.pair=pair.map(i=>r.frames[i]);
+         label=SCM_FRAMES[pair[0]]+'   |   '+SCM_FRAMES[show];
+      }
+      const bmp=r.frames[show];
+      if (this.viewer.isValid) this.viewer.regenerate(bmp);
+      else { this.viewer.setImage(bmp); this.viewer.zoomToFit(); }
+      this.viewer.setStatusMessage(label+'    ·    '+bmp.width+' × '+bmp.height+' px');
+   }
    setBlinking(active) {
+      if (active) this.exitSplit();
       this.timer.stop();
       this.blinking=active && !this.running && !!this.review && this.partner()!==null;
       this.play.icon=this.scaledResource(this.blinking ? ':/icons/media-stop.png' : ':/icons/play.png');
@@ -1450,6 +1552,7 @@ class SCMDialog extends Dialog {
    dispose(keepView=false) {
       this.cancelRefresh();
       this.setBlinking(false);
+      this.releaseSplit();
       if (!keepView) this.viewer.clear();
       if (this.referenceBitmap) this.referenceBitmap.clear();
       this.referenceBitmap=null;
@@ -1543,16 +1646,22 @@ class SCMDialog extends Dialog {
       const r=this.review;
       if (!r || !this.indices.includes(index)) return;
       if (!advancing) this.starlessPartner=index===SCM_DIFF ? SCM_DIFF : SCM_BASE;
+      if (index===SCM_DIFF || (index===SCM_BASE && !r.optimized)) this.exitSplit();
+      this.ensureFrame(index);
+      this.current=index;
+      const item=this.indices.indexOf(index);
+      if (this.frame.currentItem!==item) this.frame.currentItem=item;
+      this.refreshSplit();
+      this.summarize(index,r);
+   }
+   ensureFrame(index) {
+      const r=this.review;
       if (index===2 && !r.frames[2]) r.frames[2]=scmRender(r.adjusted,r.inputs[1].view.window);
       if (index===SCM_RAW_STARS && !r.frames[index]) r.frames[index]=scmRender(this.stars.currentView.window);
       if (index===SCM_BASE && !r.frames[index]) r.frames[index]=scmReference(this.base.currentView,r.stats.region);
       if (index===SCM_OPT && !r.frames[index]) r.frames[index]=scmReference(r.optimized.mainView,r.stats.region,r.inputs[0].view.window);
-      this.current=index;
-      const item=this.indices.indexOf(index);
-      if (this.frame.currentItem!==item) this.frame.currentItem=item;
-      if (this.viewer.isValid) this.viewer.regenerate(r.frames[index]);
-      else { this.viewer.setImage(r.frames[index]); this.viewer.zoomToFit(); }
-      this.viewer.setStatusMessage(SCM_FRAMES[index]+'    ·    '+r.frames[index].width+' × '+r.frames[index].height+' px');
+   }
+   summarize(index,r) {
       const m=r.stats, c=r.changes;
       if (index===SCM_DIFF)
          this.summary.text=c.changed ?
@@ -1666,7 +1775,11 @@ class SCMDialog extends Dialog {
          console.abortEnabled=true;
          const o=this.options();
          const a=this.base.currentView,s=this.stars.currentView;
+         const started=Date.now();
+         this.busy.text='◐';
          this.review=scmBuild(a,s,o,message=>{
+            const elapsed=Date.now()-started;
+            if (elapsed>=1000) this.busy.text='◐◓◑◒'[Math.floor(elapsed/160)%4]+' '+Math.floor(elapsed/1000)+' s';
             if (message) this.status.text=message+'…';
             CoreApplication.processEvents();
             if (this.stopping || console.abortRequested) throw new Error('Stopped. Neither input was changed.');
@@ -1703,6 +1816,7 @@ class SCMDialog extends Dialog {
          this.dispose(); this.status.text=e.message || String(e);
          console.warningln(SCM_TITLE+' — '+this.status.text);
       } finally {
+         this.busy.text='';
          console.abortEnabled=abort; this.running=false; this.sync();
          if (this.retryPreview && this.visible && !this.stopping) this.showReference();
          if (job && job.blink && this.review && this.tabs.currentPageIndex===0) this.setBlinking(true);

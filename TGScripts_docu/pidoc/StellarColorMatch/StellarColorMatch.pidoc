@@ -4,7 +4,7 @@
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.13.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
+Stellar Color Match 0.14.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -93,6 +93,12 @@ With no mask selected, \s{Optimize} offers \s{Off} and \s{Full image}. Select a 
 The \s{P90 goal} defaults to 0.70, or 70 percent saturation. This is an adjustable starting point. The script estimates a full-strength gain between 0.65 and 1.45 from the reference, tapers the change in shadows and near channel limits, then applies any mask. It leaves the starless gain at unity for fewer than 24 samples, P90 below 3 percent or a goal within one percentage point of the measurement. Gain limits, the mask and the available color range can prevent reaching the goal.
 
 The preview opens on \s{Optimized starless}. Use Play or Step to compare the two starless versions. Once satisfied, turn on \s{Screen stars} to include the stars. The script repeats the same optimization and measures bright structure across the resulting starless image after any mask blending. This measurement sets the automatic star target. Select Manual to hold the star gain fixed.
+}
+
+\section{Split comparison}{
+Click the two-panel symbol on the preview toolbar. The left side shows the original and the right side shows the processed result. Choose either member of a pair to compare the starless image, stars alone or Screen. Both halves share the same position, zoom and destination display profile.
+
+Drag with the left mouse button to place the divider anywhere in the visible image. Zoom with the wheel and hold Space while dragging to pan. The divider stays at the same fraction of the visible width. Click the split button again, choose a zoom tool, use Play or Step, or switch to Starless difference to leave split mode. A progress symbol and elapsed seconds appear during longer calculations.
 }
 
 \section{Blink and inspect small differences}{

@@ -43,14 +43,15 @@
 <li class="pidoc_tocItem"><a href="#__Adjust_the_stars_with_MTF__">6&emsp;Adjust the stars with MTF</a></li>
 <li class="pidoc_tocItem"><a href="#__Enhance_starless_luminance__">7&emsp;Enhance starless luminance</a></li>
 <li class="pidoc_tocItem"><a href="#__Check_and_optimize_starless_saturation__">8&emsp;Check and optimize starless saturation</a></li>
-<li class="pidoc_tocItem"><a href="#__Blink_and_inspect_small_differences__">9&emsp;Blink and inspect small differences</a></li>
-<li class="pidoc_tocItem"><a href="#__Reading_the_statistics__">10&emsp;Reading the statistics</a></li>
-<li class="pidoc_tocItem"><a href="#__Save_a_process_icon__">11&emsp;Save a process icon</a></li>
-<li class="pidoc_tocItem"><a href="#__Choosing_the_reference__">12&emsp;Choosing the reference</a></li>
-<li class="pidoc_tocItem"><a href="#__How_to_interpret_the_match__">13&emsp;How to interpret the match</a></li>
-<li class="pidoc_tocItem"><a href="#__Green_and_magenta__">14&emsp;Green and magenta</a></li>
-<li class="pidoc_tocItem"><a href="#__Outputs_and_storage__">15&emsp;Outputs and storage</a></li>
-<li class="pidoc_tocItem"><a href="#__Acknowledgment__">16&emsp;Acknowledgment</a></li>
+<li class="pidoc_tocItem"><a href="#__Split_comparison__">9&emsp;Split comparison</a></li>
+<li class="pidoc_tocItem"><a href="#__Blink_and_inspect_small_differences__">10&emsp;Blink and inspect small differences</a></li>
+<li class="pidoc_tocItem"><a href="#__Reading_the_statistics__">11&emsp;Reading the statistics</a></li>
+<li class="pidoc_tocItem"><a href="#__Save_a_process_icon__">12&emsp;Save a process icon</a></li>
+<li class="pidoc_tocItem"><a href="#__Choosing_the_reference__">13&emsp;Choosing the reference</a></li>
+<li class="pidoc_tocItem"><a href="#__How_to_interpret_the_match__">14&emsp;How to interpret the match</a></li>
+<li class="pidoc_tocItem"><a href="#__Green_and_magenta__">15&emsp;Green and magenta</a></li>
+<li class="pidoc_tocItem"><a href="#__Outputs_and_storage__">16&emsp;Outputs and storage</a></li>
+<li class="pidoc_tocItem"><a href="#__Acknowledgment__">17&emsp;Acknowledgment</a></li>
 </ul>
 </div>
 
@@ -60,7 +61,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Stellar Color Match 0.13.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
+<p>Stellar Color Match 0.14.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
 <p><strong>Previews leave both originals unchanged.</strong> The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.</p>
    </div>
 </div>
@@ -150,8 +151,17 @@
    </div>
 </div>
 
+<div class="pidoc_section" id="__Split_comparison__">
+   <h3 class="pidoc_sectionTitle">9&emsp;Split comparison</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Split_comparison', this );">[hide]</p>
+   <div id="Split_comparison">
+<p>Click the two-panel symbol on the preview toolbar. The left side shows the original and the right side shows the processed result. Choose either member of a pair to compare the starless image, stars alone or Screen. Both halves share the same position, zoom and destination display profile.</p>
+<p>Drag with the left mouse button to place the divider anywhere in the visible image. Zoom with the wheel and hold Space while dragging to pan. The divider stays at the same fraction of the visible width. Click the split button again, choose a zoom tool, use Play or Step, or switch to Starless difference to leave split mode. A progress symbol and elapsed seconds appear during longer calculations.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Blink_and_inspect_small_differences__">
-   <h3 class="pidoc_sectionTitle">9&emsp;Blink and inspect small differences</h3>
+   <h3 class="pidoc_sectionTitle">10&emsp;Blink and inspect small differences</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Blink_and_inspect_small_differences', this );">[hide]</p>
    <div id="Blink_and_inspect_small_differences">
 <p>Choose an image below the preview. The name beside the selector identifies its comparison image. <strong>Play</strong> alternates between the two at the current zoom and position. <strong>Stop</strong> holds the current frame. <strong>Step</strong> pauses playback and switches once. <strong>Interval (s)</strong> sets the time per image from 0.10 to 10 seconds, initially 0.75 seconds. The selector follows playback. You can change images while blinking. If playback is paused, selecting another image keeps it paused until you press Play. Opening Statistics pauses playback.</p>
@@ -164,7 +174,7 @@
 </div>
 
 <div class="pidoc_section" id="__Reading_the_statistics__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Reading the statistics</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Reading the statistics</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Reading_the_statistics', this );">[hide]</p>
    <div id="Reading_the_statistics">
 <p>The <strong>Statistics</strong> tab reports the number of sampled reference pixels, median saturation and P90 before and after optimization. With <strong>Automatic</strong>, the script selects bright structure again after processing. With <strong>Background</strong>, it reports the size and top-left coordinates of the chosen patch in pixels. The two sample counts can differ if pixels enter or leave the usable brightness range. The P90 goal and gain describe the starless adjustment.</p>
@@ -176,7 +186,7 @@
 </div>
 
 <div class="pidoc_section" id="__Save_a_process_icon__">
-   <h3 class="pidoc_sectionTitle">11&emsp;Save a process icon</h3>
+   <h3 class="pidoc_sectionTitle">12&emsp;Save a process icon</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Save_a_process_icon', this );">[hide]</p>
    <div id="Save_a_process_icon">
 <p>Drag the blue <strong>New Instance</strong> triangle at bottom left onto the PixInsight desktop. You can do this before or after a preview. The icon stores input and mask identifiers and dimensions, the reference rectangle, Screen stars and Auto preview choices, optimization mode and goal, all detail filters and their scope, star MTF, color settings, SCNR amounts, blink interval and output choices. Image pixels and preview bitmaps are excluded. Older icons without these controls open with new filters off and MTF at 0.50.</p>
@@ -187,7 +197,7 @@
 </div>
 
 <div class="pidoc_section" id="__Choosing_the_reference__">
-   <h3 class="pidoc_sectionTitle">12&emsp;Choosing the reference</h3>
+   <h3 class="pidoc_sectionTitle">13&emsp;Choosing the reference</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Choosing_the_reference', this );">[hide]</p>
    <div id="Choosing_the_reference">
 <p><strong>Automatic</strong> samples a grid across the starless frame. It excludes dark and nearly clipped pixels, then uses a brightness threshold based on the upper fifth of the field and the estimated background variation. The median HSV saturation of the selected structure appears under <strong>Reference median</strong>.</p>
@@ -201,7 +211,7 @@
 </div>
 
 <div class="pidoc_section" id="__How_to_interpret_the_match__">
-   <h3 class="pidoc_sectionTitle">13&emsp;How to interpret the match</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;How to interpret the match</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'How_to_interpret_the_match', this );">[hide]</p>
    <div id="How_to_interpret_the_match">
 <p>The Screen result in each RGB channel is one minus the product of the two inverted channel values. A star on bright nebulosity can therefore appear different from the same star on dark sky. The search evaluates candidate colors over the local starless pixels. The final combination uses the native PixelMath Screen operator.</p>
@@ -214,7 +224,7 @@
 </div>
 
 <div class="pidoc_section" id="__Green_and_magenta__">
-   <h3 class="pidoc_sectionTitle">14&emsp;Green and magenta</h3>
+   <h3 class="pidoc_sectionTitle">15&emsp;Green and magenta</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Green_and_magenta', this );">[hide]</p>
    <div id="Green_and_magenta">
 <p>Both controls default to 0.80. Reset restores these amounts. Existing process icons retain the values saved in them. Green runs SCNR with Maximum Neutral to reduce green above both red and blue. Magenta inverts the stars, runs green SCNR with Maximum Neutral and inverts the result again. This raises green where it falls below both red and blue. Green values already between red and blue are left alone. The script restores the weighted stellar brightness measured after any MTF adjustment before adjusting chroma.</p>
@@ -223,7 +233,7 @@
 </div>
 
 <div class="pidoc_section" id="__Outputs_and_storage__">
-   <h3 class="pidoc_sectionTitle">15&emsp;Outputs and storage</h3>
+   <h3 class="pidoc_sectionTitle">16&emsp;Outputs and storage</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Outputs_and_storage', this );">[hide]</p>
    <div id="Outputs_and_storage">
 <p>A new composite is a floating-point RGB image with the starless RGB working space, FITS keywords and existing astrometric solution. The optional stars image uses the stars metadata. New windows omit embedded ICC profiles. Check the output profile if you use custom color management.</p>
@@ -235,7 +245,7 @@
 </div>
 
 <div class="pidoc_section" id="__Acknowledgment__">
-   <h3 class="pidoc_sectionTitle">16&emsp;Acknowledgment</h3>
+   <h3 class="pidoc_sectionTitle">17&emsp;Acknowledgment</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Acknowledgment', this );">[hide]</p>
    <div id="Acknowledgment">
 <p>This product is based on software from the PixInsight project, developed by Pleiades Astrophoto and its contributors (https://pixinsight.com/).</p>
@@ -245,7 +255,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:52:24 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:54:05 UTC</p>
 </div>
 <br/>
 <br/>
