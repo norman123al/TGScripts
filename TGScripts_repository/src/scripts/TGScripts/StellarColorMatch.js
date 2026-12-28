@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.17.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.17.1 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.17.0';
+const SCM_VERSION = '0.17.1';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -1002,36 +1002,36 @@ function scmPrecise(v) { return v===null ? '—' : (100*v).toFixed(4)+'%'; }
 function scmIcon(parent,icon,action,tip='') {
    const b=new ToolButton(parent);
    b.setScaledFixedSize(24,24);
-   b.icon=parent.scaledResource(icon);
+   b.icon=typeof icon==='function' ? icon(b) : parent.scaledResource(icon);
    b.toolTip=tip;
    if (action) b.onClick=action;
    return b;
 }
-function scmSplitIcon(scale) {
-   const n=Math.round(16*scale), bmp=new Bitmap(n,n);
-   bmp.fill(0);
-   const g=new Graphics(bmp);
+// Render the custom symbols in logical pixels for their actual controls.
+// Native action buttons continue to use PixInsight's scaled resources.
+function scmSVG(control,w,h,body) {
+   const xml='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'">'+body+'</svg>';
+   const bytes=ByteArray.stringToUTF8(xml);
    try {
-      g.fillRect(0,2*scale,n/2-scale,n-2*scale,new Brush(0xff656565));
-      g.fillRect(n/2+scale,2*scale,n,n-2*scale,new Brush(0xff1674b7));
-      g.fillRect(n/2-scale/2,0,n/2+scale/2,n,new Brush(0xff222222));
-   } finally { g.end(); }
-   return bmp;
+      return Bitmap.fromSVGData(bytes,w,h,1,SVGRenderOption.Default|SVGRenderOption.LogicalPixels,control);
+   } finally { bytes.clear(); }
 }
-function scmSwitchIcon(scale,on) {
-   const w=Math.round(34*scale), h=Math.round(18*scale), r=h/2;
-   const bmp=new Bitmap(w,h);
-   bmp.fill(0);
-   const g=new Graphics(bmp);
-   try {
-      g.antialiasing=true;
-      const track=new Brush(on ? 0xff1872b7 : 0xff74787c);
-      g.fillRect(r,0,w-r,h,track);
-      g.fillCircle(r,r,r,track);
-      g.fillCircle(w-r,r,r,track);
-      g.fillCircle(on ? w-r : r,r,r-2*scale,new Brush(0xffffffff));
-   } finally { g.end(); }
-   return bmp;
+function scmSplitIcon(control) {
+   return scmSVG(control,18,18,
+      '<rect x="1" y="3" width="6" height="12" rx="1" fill="#666"/>'+
+      '<rect x="11" y="3" width="6" height="12" rx="1" fill="#1674b7"/>'+
+      '<path stroke="#333" stroke-width="1.5" d="M9 1v16"/>');
+}
+function scmLibraryIcon(control) {
+   return scmSVG(control,18,18,
+      '<path fill="#1674b7" d="M1 3h4v13H1zM6 2h4v14H6z"/>'+
+      '<path fill="#555" d="M10.5 4l3.5-1 3.5 12-3.5 1z"/>'+
+      '<path stroke="white" d="M2 6h2m3-1h2m3 2 2-.6M2 13h2m3 0h2"/>');
+}
+function scmSwitchIcon(control,on) {
+   return scmSVG(control,34,18,
+      '<rect width="34" height="18" rx="9" fill="'+(on ? '#1872b7' : '#74787c')+'"/>'+
+      '<circle cx="'+(on ? 25 : 9)+'" cy="9" r="7" fill="white"/>');
 }
 
 // Keep native Script parameters independent of the current preview images.
@@ -1266,7 +1266,7 @@ class SCMDialog extends Dialog {
       this.viewer.scrollbox.setScaledMinSize(100,80);
       this.viewer.statusMessage.wordWrapping=true;
       this.split=this.viewer.customMode_Button;
-      this.split.icon=scmSplitIcon(scale);
+      this.split.icon=scmSplitIcon(this.split);
       this.split.toolTip='Split comparison. Drag to move the divider between original (left) and processed (right). Use the wheel to zoom and Space + drag to pan. Play or Step returns to blinking.';
       this.split.show();
       this.divider=0.5;
@@ -1344,7 +1344,7 @@ class SCMDialog extends Dialog {
       this.status.minHeight=Math.ceil(2.4*this.font.height);
       this.instance=scmIcon(this,':/process-interface/new-instance.png',null,
          'New Instance. Drag the triangle to the PixInsight desktop to save the settings as a process icon.');
-      this.library=scmIcon(this,':/icons/save-as.png',null,
+      this.library=scmIcon(this,scmLibraryIcon,null,
          'Portable preset. Drag onto an open PixInsight library or the workspace to reuse settings on other images. Omits image IDs, named previews and direct application. Open the library images separately and select them in the script.');
       const dragInstance=(source,portable,button)=>{
          if (button!==MouseButton.Left || this.running) return;
@@ -1365,7 +1365,7 @@ class SCMDialog extends Dialog {
       this.screenStars=new ToolButton(this);
       this.screenStars.setScaledFixedSize(40,24);
       this.screenStars.checkable=true;
-      this.switchIcons=[scmSwitchIcon(scale,false),scmSwitchIcon(scale,true)];
+      this.switchIcons=[scmSwitchIcon(this.screenStars,false),scmSwitchIcon(this.screenStars,true)];
       this.screenStars.iconWidth=this.switchIcons[0].width;
       this.screenStars.iconHeight=this.switchIcons[0].height;
       this.screenStars.onClick=()=>this.invalidate();

@@ -4,7 +4,7 @@
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.17.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
+Stellar Color Match 0.17.1 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -16,7 +16,7 @@ Stellar Color Match 0.17.0 uses bright structure in a processed starless image a
 
 Click \s{+} on the title bar in contained window mode to maximize the dialog in the workspace. In standard window mode use \s{+} on the preview toolbar. Click it again to restore the previous size.
 
-Hover over a symbol to see its action. The blue New Instance triangle and Reset are at bottom left. At bottom right, use the \s{Screen stars} switch to include or exclude the stars. Leave \s{Auto preview} checked for automatic updates. The green check mark creates or applies the result. The red X cancels and becomes a Stop square during processing. The last button opens Help.
+Hover over a symbol to see its action. The divider, books and Screen switch use vector icons scaled to the display. The blue New Instance triangle and Reset are at bottom left. At bottom right, use the \s{Screen stars} switch to include or exclude the stars. Leave \s{Auto preview} checked for automatic updates. The green check mark creates or applies the result. The red X cancels and becomes a Stop square during processing. The last button opens Help.
 
 3. With both inputs selected, turn on \s{Screen stars}. The preview shows the composite automatically. Zoom to 1:1 and click \s{Play} to compare the original and matched images. Inspect stellar cores, halos and faint stars over both dark sky and bright nebulosity.
 
