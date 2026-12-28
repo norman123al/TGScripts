@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="69b1448df8c6b88291034eb596dd40c93af60306" type="script" releaseDate="20261228104559">
+      <package fileName="TGScripts_repository.tar.gz" sha1="6fb2389d9125f0001e084c3e5e67bb742f6a5886" type="script" releaseDate="20261228142633">
          <title>
-            TGScripts - SubframeQualityReview 1.5.3
+            TGScripts - Skyframe Export 0.16.3
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,13 +39,13 @@
          </remove>
          <description>
             <p>
-               SubframeQualityReview 1.5.3 requires PixInsight 1.9.6 build 1727 or later. Import WBPP instances from nested PixInsight libraries and polyhedron faces, including XPSM files with large attachments.
+               Skyframe Export 0.16.3 adds a split preview. Drag the divider to compare the clean image on the left with annotations on the right. Press Space to switch between the two images without changing your export settings.
             </p>
             <p>
-               Compare images on all three Blink tabs with a draggable Split view divider. Optional Local contrast reveals faint detail without changing measurements. When comparing a trail mask with the original, pixels outside the mask look identical in Normal and Split views.
+               Zoom up to 100:1 for precise spike tracing and output inspection. Hold Shift and drag to pan. An animated indicator appears when an operation takes longer than one second.
             </p>
             <p>
-               Curvelet assist helps find faint streaks in the trail editor. An optional multiscale sky mask excludes faint stars and compact structures from the sky estimate for Object SNR. Toolbar icons and review checkmarks render more clearly on high-DPI displays.
+               Choose full constellation names, official IAU abbreviations or uppercase abbreviations. Older annotation engines fall back to full names. Split preview remembers the previous image when export options change and keeps both sides in place through export.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -54,4 +54,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-28T10:48:09.323Z" encoding="Base64">wO5za/oQ2a83wZFw/qgvKnw+5OuN8KRcHw7kbFZFMNVvohXW/NhqB4EGRrs0foNdJsgyNNkmHTAXFc5EhNMoAw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-28T14:33:23.994Z" encoding="Base64">+Ij2CpcbQVZYrR+AsYp3J6iCaW/chLH0parPWfilGeQ+a5xmkObpsBuXM2aezHYp+kkpAatIZDHMUlxlHOClCw==</Signature>
