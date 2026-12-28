@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.14.0"
+#define VERSION "0.15.0"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.14.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.15.0 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.14.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.15.0', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -1327,13 +1327,14 @@ class SkyframeCanvas extends Control {
       this.onMousePress = (x,y,button,buttons,modifiers) => {
          if (!this.frame) return;
          if (this.tracing || this.output) {
-            if (button===MouseButton.Left && this.overDivider(x,y) && !(modifiers & KeyModifier.SpaceBar)) {
+            const panKey = modifiers & (KeyModifier.Shift | KeyModifier.SpaceBar);
+            if (button===MouseButton.Left && !panKey && this.overDivider(x,y)) {
                this.dragDivider = true;
                this.cursor = new Cursor(StdCursor.HorizontalSize);
                return true;
             }
             if (button===MouseButton.Middle || button===MouseButton.Right ||
-                (button===MouseButton.Left && (this.output || (modifiers & KeyModifier.SpaceBar)))) {
+                (button===MouseButton.Left && (this.output || panKey))) {
                this.line = null;
                this.pan = {x,y,button,view:this.inspection()};
                this.cursor = new Cursor(StdCursor.ClosedHand);
@@ -1854,7 +1855,7 @@ class SkyframeDialog extends Dialog {
       this.hint = sfLabel(this,'');
       this.hint.wordWrapping = true;
       this.hint.minHeight = Math.round(2.2*this.font.height);
-      this.traceHint = 'Wheel to zoom, right-drag to pan. Left-drag along a spike. Click the brush to cancel.';
+      this.traceHint = 'Scroll to zoom. Shift-drag or right-drag to pan. Left-drag along a spike. Click the brush to cancel.';
       this.canvas.traceReadout = (dx,dy,scale) => {
          this.hint.text = dx || dy ? 'Trace  ·  '+(Math.hypot(dx,dy)/scale).toFixed(1)+' source px  ·  '+
             sfDegrees(Math.atan2(dy,dx)/SF_RAD)+' from horizontal' : this.traceHint;
@@ -2319,8 +2320,8 @@ class SkyframeDialog extends Dialog {
                '  ·  '+p.width+' × '+p.height+' px  ·  '+(p.width*p.height/1e6).toFixed(2)+' MP';
             this.summary.toolTip = 'The split button and blue tag change only the preview. The Export checkboxes determine which views and JPEGs you get.';
          }
-         this.hint.text = this.canvas.split ? 'Drag the divider or double-click it to center. Scroll to zoom. Right-drag to pan. Space switches to a single image.' :
-            this.preview ? 'Scroll to zoom, drag to pan. Double-click for 1:1 or fit. Use the split button to compare or Space to toggle annotations.' :
+         this.hint.text = this.canvas.split ? 'Drag the divider or double-click it to center. Scroll to zoom. Shift-drag to pan. Space switches to a single image.' :
+            this.preview ? 'Scroll to zoom. Drag or Shift-drag to pan. Double-click for 1:1 or fit. Use the split button to compare or Space to toggle annotations.' :
             this.canvas.tracing ? this.traceHint :
             'Drag inside to move, outside to rotate, or on a handle to resize. Scroll to change size. Double-click to center a detail.';
       } finally { this.syncing = false; }

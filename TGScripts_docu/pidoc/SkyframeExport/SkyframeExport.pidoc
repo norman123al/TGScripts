@@ -6,7 +6,7 @@
 \brief{Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG.}
 
 \description{
-Skyframe Export 0.14.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
+Skyframe Export 0.15.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
 
 The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.
 }
@@ -60,7 +60,7 @@ If no reliable pattern is found, \s{Spikes} reads \s{None detected}. The directi
 \list[spaced]{
    {\s{Select the direction.} Nearest 45° makes the smallest adjustment to reach a horizontal, vertical or diagonal alignment. Choose 0° for horizontal, 45° for a downwards diagonal to the right, or 90° for vertical to place a specific axis.}
    {\s{Use the gears} to align the measured pattern. The detector follows the source axis closest to horizontal. The adjustment accounts for the current angle and any reflection. Hover over the gears to see the measured angle and star count.}
-   {\s{Use the brush} to pick an individual spike. Point at the star and scroll to magnify it. Right-drag to pan. Left-drag along the spike and release to apply the selected direction. Click the brush again to cancel tracing.}
+   {\s{Use the brush} to pick an individual spike. Point at the star and scroll to magnify it. Hold \s{Shift} and drag to pan, or use the right mouse button. Left-drag along the spike and release to apply the selected direction. Click the brush again to cancel tracing.}
 }
 
 A gold line marks the trace. The readout shows its length in original pixels and its angle on the screen. For better precision, use opposite ends of the same spike axis, keeping both endpoints on the image. At 1:1 and above you see the source pixels, including on images whose initial overview was reduced. At 100:1 each original pixel spans 100 display pixels.
@@ -132,7 +132,7 @@ When the annotated preview is open, applying changes redraws the copy at the sam
 \section{Zoom and pan controls}{
 The brush and output preview share four symbol buttons on the bottom toolbar. From left to right they zoom out, zoom in, show 1:1 and fit the whole image. The readout shows Fit or the current magnification. Zoom ranges from the fitted view through 1:1 to 100:1. The last three steps are 32:1, 64:1 and 100:1. Above 1:1 you can see individual pixels without smoothing.
 
-From Fit, double-click a star to center it at 1:1. Double-click again to return to Fit. Right-drag or middle-drag to pan in either mode. In the output preview you can also left-drag. During tracing the left button draws the line. In normal framing mode the wheel resizes the crop.
+From Fit, double-click a star to center it at 1:1. Double-click again to return to Fit. In either mode, hold \s{Shift} and drag with the left mouse button to pan. This also works over the split divider. You can still pan with the right or middle button. In the output preview you can also left-drag. During tracing the left button draws the line. In normal framing mode the wheel resizes the crop.
 }
 
 \section{Names and destinations}{
