@@ -4,7 +4,7 @@
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.17.2 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
+Stellar Color Match 0.17.6 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -30,7 +30,7 @@ Hover over a symbol to see its action. The divider, books and Screen switch use 
 
 The preview retains zoom, pan, the current comparison and the Statistics tab where possible. Blinking pauses during an update and resumes with the new images. If you are looking at an original image, use Step to inspect the adjusted version. Switching between starless and Screen selects the corresponding result.
 
-Use \s{Draft 1:2} with Screen stars off for faster inspection. It averages two-by-two blocks in private copies of the starless image and any active mask, omitting an incomplete final row or column. LCT uses half-scale processing. LHE and UnsharpMask sizes are halved within their allowed ranges. Small images or references narrower than 16 pixels in either direction use full resolution. The draft, coordinates and measurements are approximate. Turn Draft off for pixel-level comparisons. Enabling Screen always rebuilds at full resolution. A draft can never be applied or exported as an output.
+Use \s{Draft 1:2} with Screen stars off for faster inspection. It averages two-by-two blocks in private copies of the starless image and any active mask, omitting an incomplete final row or column. LCT uses half-scale processing. LHE and UnsharpMask sizes are halved within their allowed ranges. Small images or references narrower than 16 pixels in either direction use full resolution. Draft measurements are approximate. Pointer coordinates refer to the full image. Switching resolution keeps the same image point centered, including when you go from Draft to Screen. The viewer adjusts zoom to preserve the field of view. Available zoom levels and image boundaries can limit the match. Turn Draft off for pixel-level comparisons. Enabling Screen always rebuilds at full resolution. A draft can never be applied or exported as an output.
 
 The dialog can reuse completed luminance, starless color, stellar midtones and cleaned-star stages. For example, changing Target allows reuse of all four. A new P90 goal can reuse the luminance adjustment. The script rechecks input samples, color profiles and working spaces. Its in-memory cache keeps at most one result per stage within a 1 GiB pixel budget. Large results can be recalculated. Reset or closing the dialog releases the cache.
 
@@ -104,7 +104,7 @@ The preview opens on \s{Optimized starless}. Use Play or Step to compare the two
 \section{Split comparison}{
 Click the two-panel symbol on the preview toolbar. The left side shows the original and the right side shows the processed result. Choose either member of a pair to compare the starless image, stars alone or Screen. Both halves share the same position, zoom and destination display profile.
 
-Drag with the left mouse button to place the divider anywhere in the visible image. Zoom with the wheel and hold Space while dragging to pan. The divider stays at the same fraction of the visible width. Click the split button again, choose a zoom tool, use Play or Step, or switch to Starless difference to leave split mode. A progress symbol and elapsed seconds appear during longer calculations.
+Drag with the left mouse button to place the divider anywhere in the visible image. Zoom with the wheel and hold Space while dragging to pan. The divider stays at the same fraction of the visible width. Click the split button again, choose a zoom tool, use Play or Step, or switch to Starless difference to leave split mode. With \s{Auto preview} on and \s{Original starless} selected, turning off the last starless adjustment ends the split comparison and keeps the original in view. With \s{Screen stars} on, you can still apply the refreshed composite. A progress symbol and elapsed seconds appear during longer calculations.
 }
 
 \section{Blink and inspect small differences}{
@@ -136,7 +136,7 @@ Mean and peak absolute saturation changes are in percentage points (pp). For exa
 \section{Save a process icon}{
 Drag the blue \s{New Instance} triangle at bottom left onto the PixInsight desktop. You can do this before or after a preview. The icon stores input and mask identifiers and dimensions, the reference rectangle, Screen stars and Auto preview choices, optimization mode and goal, all detail filters and their scope, star MTF, color settings, SCNR amounts, blink interval and output choices. Image pixels and preview bitmaps are excluded. Older icons without these controls open with new filters off and MTF at 0.50.
 
-The script checks option types, finite values, layer and scale limits, view dimensions and reference coordinates when saving or loading an icon. Invalid settings are rejected before processing. Older icons receive neutral defaults for missing features.
+The script checks option types, finite values, layer and scale limits, view dimensions and reference coordinates when saving or loading an icon. Preview and Apply check the order of the multiscale layers and Laplacian scales only for enabled filters. To save an icon, correct any reversed range even if its filter is off. Enable the filter to edit its range, then turn it off again if desired. Older icons receive neutral defaults for missing features.
 
 Open the icon globally. \s{Auto preview} starts a fresh preview unless you saved the icon in manual refresh mode. Older icons default to automatic previews and enable Screen stars when both inputs are available. Automatic mode measures the images again. To save a particular star gain, switch to Manual before dragging the triangle. Save the process icons or your project in PixInsight to retain the icon across sessions.
 
@@ -146,7 +146,7 @@ If a saved input is missing or has incompatible dimensions or color type, its se
 }
 
 \section{Portable presets and PixInsight libraries}{
-Use Workspace > New Library and open the library. Drag the \s{Portable preset} symbol beside the blue triangle onto the open library or onto the workspace. It stores the processing controls and the Automatic or Background reference without view names, named preview coordinates or direct application. A named reference becomes Automatic. To retain specific view identifiers and a named reference, drag the normal New Instance triangle instead.
+Use Workspace > New Library and open the library. Drag the \s{Portable preset} symbol beside the blue triangle onto the open library or onto the workspace. It stores the processing controls and the Automatic or Background reference without view names, named preview coordinates or direct application. When you reopen a portable preset, \s{Background} stays selected as you choose the input images. A named preview belongs to a specific image and becomes \s{Automatic} in a portable preset. To retain specific view identifiers and a named reference, drag the normal New Instance triangle instead.
 
 Drag each main image view selector onto the open library to include a copy of the starless image, stars or mask. Image copies can be large. To save the collection, select the library icon and use Process > Process Icons > Save Selected Icons. PixInsight manages the icon file and its location.
 

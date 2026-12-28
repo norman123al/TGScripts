@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.17.2 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.17.6 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.17.2';
+const SCM_VERSION = '0.17.6';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -42,21 +42,28 @@ function scmRGB(v) {
 function scmGray(v) {
    return scmValid(v) && v.isMainView && !v.image.isColor && v.image.numberOfChannels===1 && !v.image.isComplex;
 }
-function scmSettingsValid(o) {
+function scmSettingsIssue(o,activeOnly=false) {
+   // Disabled ranges are editable again when re-enabled. Icons store every range.
+   if ((!activeOnly || o.multiscale) && o.firstLayer>o.lastLayer)
+      return 'Choose a last multiscale layer at or above the first layer.';
+   if ((!activeOnly || o.lct) && o.minScale>o.maxScale)
+      return 'The minimum Laplacian scale must be at most the maximum scale.';
    const valid=(x,low,high)=>Number.isFinite(x) && x>=low && x<=high;
-   return [o.auto,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.multiscale,o.dering,o.background].every(x=>typeof x==='boolean') &&
+   const ok=[o.auto,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.multiscale,o.dering,o.background].every(x=>typeof x==='boolean') &&
       !(o.background && o.roi) &&
       valid(o.mtf,0.01,0.99) && Number.isInteger(o.radius) && valid(o.radius,16,512) &&
       [0,1].includes(o.transform) && valid(o.bias,0.01,0.50) &&
       [o.firstLayer,o.lastLayer].every(n=>Number.isInteger(n) && valid(n,1,6)) &&
-      o.firstLayer<=o.lastLayer && valid(o.lctAmount,-1,1) && valid(o.edge,0.01,1) && valid(o.noise,0,10) &&
+      valid(o.lctAmount,-1,1) && valid(o.edge,0.01,1) && valid(o.noise,0,10) &&
       valid(o.midtones,0,1) && [o.minScale,o.maxScale].every(n=>Number.isInteger(n) && valid(n,1,512)) &&
-      o.minScale<=o.maxScale && valid(o.contrast,1,8) && valid(o.lheAmount,0.01,1) && valid(o.sigma,0.5,20) &&
+      valid(o.contrast,1,8) && valid(o.lheAmount,0.01,1) && valid(o.sigma,0.5,20) &&
       valid(o.usmAmount,0.01,0.95) && [o.relative,o.gain,o.green,o.magenta].every(Number.isFinite) &&
       [0,1,2].includes(o.optimize) && Number.isFinite(o.goal) && o.goal>=0.15 && o.goal<=0.95 &&
       o.relative>=0.5 && o.relative<=1.5 && o.gain>=0 && o.gain<=4 &&
       [o.green,o.magenta].every(x=>x>=0 && x<=1);
+   return ok ? '' : 'The color, midtones or detail settings are out of range.';
 }
+function scmSettingsValid(o) { return !scmSettingsIssue(o); }
 function scmValidate(a,s,o,starlessOnly=false) {
    scmCheck(scmRGB(a),'Select a starless RGB main image without alpha channels.');
    if (!starlessOnly) {
@@ -65,9 +72,8 @@ function scmValidate(a,s,o,starlessOnly=false) {
       scmCheck(a.image.width===s.image.width && a.image.height===s.image.height,
          'Register the images and crop them to the same dimensions.');
    }
-   scmCheck(o.firstLayer<=o.lastLayer,'Choose a last multiscale layer at or above the first layer.');
-   scmCheck(o.minScale<=o.maxScale,'The minimum Laplacian scale must be at most the maximum scale.');
-   scmCheck(scmSettingsValid(o),'The color, midtones or detail settings are out of range.');
+   const issue=scmSettingsIssue(o,true);
+   scmCheck(!issue,issue);
    if (scmUsesMask(o))
       scmCheck(scmGray(o.mask) && o.mask.image.width===a.image.width && o.mask.image.height===a.image.height,
          'Select an aligned grayscale luminance mask with the same dimensions as Starless.');
@@ -1552,6 +1558,8 @@ class SCMDialog extends Dialog {
       if (missing.length) this.status.text='Saved input unavailable or changed. Select '+missing.join(' and ')+' and check the reference.';
    }
    references() {
+      // Background belongs to the preset. Named previews belong to one image.
+      const background=this.roi.currentItem===SCM_BACKGROUND;
       const v=this.base.currentView;
       const previews=scmValid(v) ? v.window.previews : [];
       this.regions=[null,null];
@@ -1562,7 +1570,7 @@ class SCMDialog extends Dialog {
          this.roi.addItem(p.id);
          this.regions.push(v.window.previewRect(p));
       }
-      this.roi.currentItem=0;
+      this.roi.currentItem=background ? SCM_BACKGROUND : 0;
    }
    maskChoices(o) {
       const selected=scmGray(this.maskList.currentView);
@@ -1721,6 +1729,44 @@ class SCMDialog extends Dialog {
          g.fillRect(x,mid-6*t,x+t,mid+6*t,new Brush(0xffffffff));
       } finally { g.popState(); }
    }
+   showBitmap(bmp,draft=false) {
+      const view=this.viewer, scale=draft ? 0.5 : 1;
+      if (!view.isValid) {
+         view.setImage(bmp,null,scale);
+         view.zoomToFit();
+         return;
+      }
+      if (view.imageScale===scale) {
+         view.regenerate(bmp);
+         return;
+      }
+      // ImageView keeps bitmap coordinates. Convert the center and magnification
+      // before regenerate can clamp the scroll bars to the new bitmap.
+      const box=view.scrollbox, port=box.viewport;
+      const center=view.viewportToImage(port.width/2,port.height/2);
+      const ratio=scale/view.imageScale;
+      const magnification=(view.imageToViewport(100,0).x-view.imageToViewport(0,0).x)/100;
+      const desired=magnification/ratio;
+      // Available zoom levels are integer multiples or reciprocals. Remember
+      // the full-resolution zoom for an exact return from a rounded draft zoom.
+      let zoom=desired>=1 ? Math.round(desired) : -Math.round(1/desired);
+      if (draft) {
+         this.draftZoom={full:magnification>=1 ? Math.round(magnification) : -Math.round(1/magnification),
+            reduced:Math.min(100,zoom)};
+      } else if (this.draftZoom) {
+         const z=this.draftZoom.reduced;
+         if (Math.abs(magnification-(z>0 ? z : -1/z))<1e-8) zoom=this.draftZoom.full;
+         this.draftZoom=null;
+      }
+      view.imageScale=scale;
+      view.regenerate(bmp,zoom);
+      const p=view.imageToViewport(center.x*ratio,center.y*ratio);
+      box.horizontalScrollPosition=Math.max(0,Math.min(box.maxHorizontalScrollPosition,
+         Math.round(box.horizontalScrollPosition+p.x-port.width/2)));
+      box.verticalScrollPosition=Math.max(0,Math.min(box.maxVerticalScrollPosition,
+         Math.round(box.verticalScrollPosition+p.y-port.height/2)));
+      port.update();
+   }
    refreshSplit() {
       this.releaseSplit();
       if (!this.review || !this.indices.includes(this.current)) return;
@@ -1733,10 +1779,9 @@ class SCMDialog extends Dialog {
          show=pair[1];
          this.pair=pair.map(i=>r.frames[i]);
          label=SCM_FRAMES[pair[0]]+'   |   '+SCM_FRAMES[show];
-      }
+      } else this.ensureFrame(show);
       const bmp=r.frames[show];
-      if (this.viewer.isValid) this.viewer.regenerate(bmp);
-      else { this.viewer.setImage(bmp); this.viewer.zoomToFit(); }
+      this.showBitmap(bmp,r.draft);
       this.viewer.setStatusMessage((r.draft ? 'Draft 1:2 · ' : '')+label+'    ·    '+bmp.width+' × '+bmp.height+' px');
    }
    setBlinking(active) {
@@ -1779,7 +1824,7 @@ class SCMDialog extends Dialog {
       this.cancelRefresh();
       this.setBlinking(false);
       this.releaseSplit();
-      if (!keepView) this.viewer.clear();
+      if (!keepView) { this.viewer.clear(); this.draftZoom=null; }
       if (this.referenceBitmap) this.referenceBitmap.clear();
       this.referenceBitmap=null;
       scmDispose(this.review); this.review=null;
@@ -1800,8 +1845,7 @@ class SCMDialog extends Dialog {
       this.current=SCM_BASE;
       this.setFrames([SCM_BASE]);
       this.frame.currentItem=0;
-      if (this.viewer.isValid) this.viewer.regenerate(this.referenceBitmap);
-      else { this.viewer.setImage(this.referenceBitmap); this.viewer.zoomToFit(); }
+      this.showBitmap(this.referenceBitmap);
       this.viewer.setStatusMessage('Original starless    ·    '+this.base.currentView.id);
    }
    invalidate(refresh=false,starOnly=false,schedule=true) {
@@ -1836,7 +1880,7 @@ class SCMDialog extends Dialog {
          this.refreshTimer.start();
          return;
       }
-      if (refresh || this.review || this.pending) this.dispose(false,true);
+      if (refresh || this.review || this.pending) this.dispose(true,true);
       this.tabs.currentPageIndex=0;
       if (this.visible) this.showReference();
       this.sync();
@@ -1872,12 +1916,13 @@ class SCMDialog extends Dialog {
       const r=this.review;
       if (!r || !this.indices.includes(index)) return;
       if (!advancing) this.starlessPartner=index===SCM_DIFF ? SCM_DIFF : SCM_BASE;
-      if (index===SCM_DIFF || (index===SCM_BASE && !r.optimized)) this.exitSplit();
-      this.ensureFrame(index);
       this.current=index;
       const item=this.indices.indexOf(index);
       if (this.frame.currentItem!==item) this.frame.currentItem=item;
-      this.refreshSplit();
+      // Changing mode calls refreshSplit synchronously. Render the new selection once.
+      if (this.viewer.mode===ImageView.CustomMode &&
+          (index===SCM_DIFF || (index===SCM_BASE && !r.optimized))) this.exitSplit();
+      else this.refreshSplit();
       this.summarize(index,r);
    }
    ensureFrame(index) {
@@ -1990,7 +2035,7 @@ class SCMDialog extends Dialog {
    }
    build(starlessOnly=false,job=null) {
       if (this.running) return;
-      this.dispose(!!job,true);
+      this.dispose(true,true);
       if (!job) {
          this.screenStars.checked=!starlessOnly;
          this.tabs.currentPageIndex=0;

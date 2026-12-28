@@ -37,7 +37,7 @@ To run a script manually, download or clone this repository. Keep the script wit
 
 ### Requirements
 
-- **PixInsight** 1.9.5 or later with the V8 scripting engine. **Astro Bucket List** requires **PixInsight 1.9.6 build 1727 or later**. **Subframe Quality Review** requires **PixInsight 1.9.6 build 1723 or later** and ImageAnalysis.
+- **PixInsight** 1.9.5 or later with the V8 scripting engine. **Astro Bucket List** and **Stellar Color Match** require **PixInsight 1.9.6 build 1727 or later**. **Subframe Quality Review** requires **PixInsight 1.9.6 build 1723 or later** and ImageAnalysis.
 - **LRGB Deconvolution Match:** requires an installed, licensed **BlurXTerminator** with its AI model.
 - **LRGB Stretch Balance** uses the native **MultiscaleAdaptiveStretch** and **LRGBCombination** processes. Start with registered, linear L and RGB images of the same dimensions.
 - **Skyframe Export** requires PixInsight 1.9.6 build 1725 or later. Open a plate-solved image or configure Gaia's local astrometric index for BlindSolver.
@@ -72,7 +72,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.16.3 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | 2026&#8209;12&#8209;28 |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.13.1 | Builds adaptive masks for stars and spikes and optionally replaces masked cores and spikes with median-filled pixels. | 2026&#8209;11&#8209;30 |
-| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.17.2 | Adjusts star brightness and matches saturation after Screen. Optionally enhances starless color, contrast and sharpness. | 2026&#8209;12&#8209;28 |
+| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.17.6 | Adjusts star brightness and matches saturation after Screen. Optionally enhances starless color, contrast and sharpness. | 2026&#8209;12&#8209;28 |
 | [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.5.3 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;28 |
 | [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
 | [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
@@ -318,7 +318,7 @@ Screenshot shows **1.7.2**, before adaptive detection and spike-removal controls
 
 ### Stellar Color Match
 
-**Version:** 0.17.2 · **Last update:** 2026-12-28
+**Version:** 0.17.6 · **Last update:** 2026-12-28
 
 Recombine a stretched starless RGB image and its aligned stars layer with Screen. Select **Starless** and **Stars** yourself. Use the blue triangle to remember views or drag the **Portable preset** books icon into a PixInsight library to reuse settings without image names. Start with **Automatic** to measure bright structure across the image. Choose **Reference → Background** to find a dark, even patch without creating a PixInsight preview. Turn off **Screen stars** to inspect the yellow rectangle.
 
