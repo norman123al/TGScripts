@@ -3,7 +3,7 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | SkyframeExport</title>
-   <meta name="keywords" content="AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver" />
+   <meta name="keywords" content="AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, split view, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver" />
    <meta name="author" content="Thorsten Glebe" />
    <meta name="description" content="Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG." />
    <meta name="robots" content="INDEX,FOLLOW" />
@@ -32,7 +32,7 @@
 <p>Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver</p>
+<p><strong>Keywords:</strong> AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, split view, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -64,7 +64,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Skyframe Export 0.12.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
+<p>Skyframe Export 0.13.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.</p>
 <p>The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.</p>
    </div>
 </div>
@@ -145,7 +145,8 @@
 <p>Click the picture button to prepare a hidden image window and display its verified sRGB pixels in the preview area. The script runs the full export steps, including JPEG encoding, so a large image may take a few moments.</p>
 <p>Scroll over a detail to zoom around the pointer. Drag with the left mouse button to pan. The preview shows the unsaved view at the final JPEG dimensions. The heading gives the shared dimensions and megapixel count. Zooming and panning change only the display.</p>
 <p>Press <strong>Space</strong> or click the <strong>blue tag</strong> immediately left of the picture button to switch between <strong>Clean preview</strong> and <strong>Annotated preview</strong>. The header identifies the displayed image. Zoom and pan stay fixed so you can check whether a label covers a detail. After editing a text field, click the preview image to return keyboard focus to it.</p>
-<p>You can compare the images even when <strong>Create annotated view</strong> is off. In that case the first switch renders the configured layers on a temporary copy. The script closes that copy and keeps its display bitmap in memory for quick comparisons. The Export checkboxes still determine which views and JPEGs you get. Switching previews leaves the measured files and New Instance settings unchanged.</p>
+<p>Click the <strong>split button</strong> just left of the blue tag to compare the clean image on the left with the annotated image on the right. Drag the divider to inspect a label or double-click the divider to center it. Both sides share the same zoom and pan. Click the split button again to return to the previous single image. Pressing <strong>Space</strong> or clicking the blue tag in split mode switches to the other single image.</p>
+<p>You can compare the images even when <strong>Create annotated view</strong> is off. In that case the first comparison renders the configured layers on a temporary copy. The script closes that copy and keeps its display bitmap in memory for quick comparisons. The Export checkboxes still determine which views and JPEGs you get. Switching previews leaves the measured files and New Instance settings unchanged.</p>
 
 <ul class="pidoc_list">
 <li><strong>Width, height and aspect ratio</strong> apply to all exported views and JPEGs. The panel shows the exact ratio and its decimal value. Rounding to whole pixels can change the ratio slightly. With an annotated view, <strong>Plate solutions</strong> confirms that the script verified both views at these dimensions.</li>
@@ -248,7 +249,7 @@
    <h3 class="pidoc_sectionTitle">14&emsp;Instances and controls</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Instances_and_controls', this );">[hide]</p>
    <div id="Instances_and_controls">
-<p>Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. Switching between clean and annotated images affects only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.</p>
+<p>Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. The split view, divider position and choice of preview image affect only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.</p>
 <p>On PixInsight 1.9.6 build 1727 or later, keep several New Instance icons in a PixInsight Library. For example, save separate icons for a wide field with abbreviated labels and a close-up with full names. Open a stored image in the workspace before choosing it in Source image. Launch a stored instance or drop it on the target, then check the object name, frame and destination.</p>
 <p>Reset restores the original defaults, including the input folder, 25 MB limit, default layer settings and both annotation options disabled. The red X closes the dialog. During spike detection, preview or export the stop square requests cancellation at the next processing boundary. The help symbol opens this guide.</p>
    </div>
@@ -281,7 +282,7 @@
 </div>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 11:08:50 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 11:11:09 UTC</p>
 </div>
 <br/>
 <br/>

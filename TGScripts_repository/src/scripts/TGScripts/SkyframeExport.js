@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.12.0"
+#define VERSION "0.13.0"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.12.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.13.0 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.12.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.13.0', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -998,9 +998,21 @@ function sfLabel(parent,text) {
    c.text = text;
    return c;
 }
+function sfSplitIcon(parent) {
+   const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">'+
+      '<rect x="1" y="2" width="14" height="12" rx="1" fill="#22364d"/>'+
+      '<path d="M8 3H14V13H8Z" fill="#68bedc"/>'+
+      '<path d="M8 0V16" stroke="#fff" stroke-width="1.5"/>'+
+      '<path d="M2 8L5 5V11Z M14 8L11 5V11Z" fill="#fff"/></svg>';
+   const data = ByteArray.stringToUTF8(svg);
+   if (typeof SVGRenderOption!=='undefined' && typeof SVGRenderOption.LogicalPixels==='number')
+      return Bitmap.fromSVGData(data,16,16,1,SVGRenderOption.Default|SVGRenderOption.LogicalPixels,parent);
+   const size = parent.logicalPixelsToPhysical(16);
+   return Bitmap.fromSVGData(data,size,size);
+}
 function sfIcon(parent,id,tip,action,toggle=false) {
    const b = new ToolButton(parent);
-   b.icon = parent.scaledResource(':/'+id+'.png');
+   b.icon = typeof id==='string' ? parent.scaledResource(':/'+id+'.png') : id;
    b.setScaledFixedSize(26,26);
    b.toolTip = tip;
    b.checkable = toggle;
@@ -1302,6 +1314,8 @@ class SkyframeCanvas extends Control {
       this.output = null;
       this.comparison = null;
       this.showComparison = false;
+      this.split = this.dragDivider = false;
+      this.divider = .5;
       this.tracing = false;
       this.line = null;
       this.focusPoint = this.pan = this.tile = null;
@@ -1309,10 +1323,15 @@ class SkyframeCanvas extends Control {
          const g = new Graphics(this);
          try { this.paintFrame(g); } finally { g.end(); }
       };
-      this.onResize = () => { this.line = this.pan = null; this.update(); };
+      this.onResize = () => { this.line = this.pan = null; this.dragDivider = false; this.update(); };
       this.onMousePress = (x,y,button,buttons,modifiers) => {
          if (!this.frame) return;
          if (this.tracing || this.output) {
+            if (button===MouseButton.Left && this.overDivider(x,y) && !(modifiers & KeyModifier.SpaceBar)) {
+               this.dragDivider = true;
+               this.cursor = new Cursor(StdCursor.HorizontalSize);
+               return true;
+            }
             if (button===MouseButton.Middle || button===MouseButton.Right ||
                 (button===MouseButton.Left && (this.output || (modifiers & KeyModifier.SpaceBar)))) {
                this.line = null;
@@ -1329,13 +1348,18 @@ class SkyframeCanvas extends Control {
       this.onMouseMove = (x,y,buttons) => {
          if (!this.frame) return;
          if (this.tracing || this.output) {
-            if (this.pan) {
+            if (this.dragDivider) {
+               const r = this.splitBounds();
+               this.divider = sfClamp((x-r.left)/Math.max(1,r.right-r.left),.02,.98);
+               this.update();
+            } else if (this.pan) {
                const d = this.pan;
                this.positionView(d.view,sfInspectPoint(d.view,d.x-x,d.y-y),d.view.scale);
             } else if (this.line) {
                this.line.endX = x; this.line.endY = y; this.update();
                this.traceReadout(x-this.line.x,y-this.line.y,this.inspection().scale);
-            }
+            } else if (this.split)
+               this.cursor = new Cursor(this.overDivider(x,y) ? StdCursor.HorizontalSize : StdCursor.OpenHand);
             return true;
          }
          if (this.drag && (buttons & MouseButton.Left)) {
@@ -1348,6 +1372,10 @@ class SkyframeCanvas extends Control {
       };
       this.onMouseRelease = (x,y,button) => {
          this.drag = null;
+         if (this.dragDivider && button===MouseButton.Left) {
+            this.dragDivider = false;
+            return true;
+         }
          if (this.pan && this.pan.button===button) {
             this.pan = null;
             this.cursor = new Cursor(this.output ? StdCursor.OpenHand : StdCursor.Cross);
@@ -1363,6 +1391,10 @@ class SkyframeCanvas extends Control {
       };
       this.onMouseDoubleClick = (x,y) => {
          if (!this.frame) return;
+         if (this.overDivider(x,y)) {
+            this.dragDivider = false; this.divider = .5; this.update();
+            return true;
+         }
          if (this.output || this.tracing) {
             if (this.focusPoint) this.resetZoom();
             else this.zoomAt(1,x,y,true);
@@ -1376,7 +1408,7 @@ class SkyframeCanvas extends Control {
       this.onMouseWheel = (x,y,dy) => {
          if (!this.frame || !dy) return;
          if (this.output || this.tracing) {
-            if (!this.line && !this.pan) this.stepZoom(dy,x,y);
+            if (!this.line && !this.pan && !this.dragDivider) this.stepZoom(dy,x,y);
          } else {
             const f = {...this.frame}, k = dy>0 ? .95 : 1/.95;
             const w = Math.max(1,Math.round(f.w*k)), h = Math.max(1,Math.round(f.h*k));
@@ -1390,6 +1422,7 @@ class SkyframeCanvas extends Control {
       if (this.comparison) this.comparison.clear();
       this.comparison = null;
       this.showComparison = false;
+      this.split = this.dragDivider = false;
    }
    inspection() {
       const p = this.output, f = this.frame, point = this.focusPoint;
@@ -1400,6 +1433,7 @@ class SkyframeCanvas extends Control {
    }
    resetZoom() {
       this.focusPoint = this.pan = this.line = this.drag = null;
+      this.dragDivider = false;
       if (this.tile) this.tile.bitmap.clear();
       this.tile = null;
       this.lastCursor = null;
@@ -1433,8 +1467,52 @@ class SkyframeCanvas extends Control {
    layoutForFrame() {
       return sfLayout(this.frame,this.width,this.height,16*this.displayPixelRatio);
    }
+   splitBounds() {
+      // Anchor the divider to the visible portion, even for narrow crops.
+      const v = this.inspection();
+      const left = Math.max(0,this.width/2-v.x*v.scale);
+      const right = Math.min(this.width,this.width/2+(v.w-v.x)*v.scale);
+      const top = Math.max(0,this.height/2-v.y*v.scale);
+      const bottom = Math.min(this.height,this.height/2+(v.h-v.y)*v.scale);
+      return {left,right,top,bottom,x:Math.round(left+this.divider*(right-left))};
+   }
+   overDivider(x,y) {
+      if (!this.split) return false;
+      const r = this.splitBounds();
+      return y>=r.top && y<=r.bottom && Math.abs(x-r.x)<=8*this.displayPixelRatio;
+   }
+   paintSplit(g,v) {
+      const r = this.splitBounds(), dp = this.displayPixelRatio;
+      const pair = this.output;
+      const clean = pair.annotated ? this.comparison : pair.bitmap;
+      const marked = pair.annotated ? pair.bitmap : this.comparison;
+      const draw = (bmp,left,right) => {
+         g.pushState();
+         try {
+            g.clipRect = new Rect(left,0,right,this.height);
+            g.clipping = true;
+            g.smoothInterpolation = !this.focusPoint || v.scale<1;
+            g.translateTransformation(this.width/2,this.height/2);
+            g.scaleTransformation(v.scale,v.scale);
+            g.translateTransformation(-v.x,-v.y);
+            g.drawBitmap(0,0,bmp);
+         } finally { g.popState(); }
+      };
+      draw(clean,0,r.x);
+      draw(marked,r.x,this.width);
+      const y = Math.round((r.top+r.bottom)/2);
+      g.antialiasing = true;
+      for (const pen of [new Pen(0xd0101721,3*dp),new Pen(0xfffafafa,dp)]) {
+         g.pen = pen;
+         g.drawLine(r.x,r.top,r.x,r.bottom);
+         if (r.bottom-r.top>16*dp)
+            for (const side of [-1,1]) for (const dy of [-1,1])
+               g.drawLine(r.x+side*7*dp,y,r.x+side*3*dp,y+dy*4*dp);
+      }
+   }
    paintInspection(g) {
       const v = this.inspection();
+      if (this.split) return this.paintSplit(g,v);
       let bmp = this.output ? (this.showComparison ? this.comparison : this.output.bitmap) : this.bitmap;
       let x = 0, y = 0, w = v.w, h = v.h;
       // The framing bitmap can be reduced. Fetch the visible source region
@@ -1758,6 +1836,8 @@ class SkyframeDialog extends Dialog {
          this.canvas.grid = this.gridButton.checked; this.canvas.update();
       },true);
       this.gridButton.checked = true;
+      this.splitButton = sfIcon(this,sfSplitIcon(this),'Compare clean and annotated images with a movable divider.',()=>this.switchPreview(true),true);
+      this.splitButton.hide();
       this.tagButton = sfIcon(this,'icons/tag-blue','Compare the annotated and clean previews.',()=>this.switchPreview(),true);
       this.tagButton.hide();
       this.showCrop = sfIcon(this,'icons/picture','Preview the views and measure the selected JPEGs in the system temporary folder. On Windows, mountvol.exe /L checks the volume. Click again to edit.',()=>{
@@ -1819,7 +1899,7 @@ class SkyframeDialog extends Dialog {
       this.sizer = new VerticalSizer;
       this.sizer.margin = 10; this.sizer.spacing = 8;
       this.sizer.add(top); this.sizer.add(body,100);
-      this.sizer.add(sfRow(this.instance,this.reset,[this.status,100],...this.zoomTools,this.gridButton,this.tagButton,this.showCrop,
+      this.sizer.add(sfRow(this.instance,this.reset,[this.status,100],...this.zoomTools,this.gridButton,this.splitButton,this.tagButton,this.showCrop,
          this.run,this.dismiss,this.help));
       this.onClose = () => {
          if (!this.running) { this.clearPreview(); return true; }
@@ -1974,6 +2054,9 @@ class SkyframeDialog extends Dialog {
    clearPreview() {
       const pair = this.preview;
       this.canvas.clearComparison();
+      this.canvas.divider = .5;
+      this.splitButton.checked = false;
+      this.splitButton.hide();
       this.canvas.focusStyle = FocusStyle.NoFocus;
       this.tagButton.checked = false;
       this.tagButton.hide();
@@ -2012,14 +2095,18 @@ class SkyframeDialog extends Dialog {
    }
    // The alternate bitmap belongs only to the canvas. Never change the
    // prepared views, measured JPEGs or instance options for a comparison.
-   switchPreview() {
+   switchPreview(split=false) {
       const p = this.preview, c = this.canvas;
       if (this.running || this.pending || !p) return;
-      if (c.comparison) {
-         c.showComparison = !c.showComparison;
-         this.sync();
-         return;
-      }
+      if (!c.comparison && !this.prepareComparison()) return;
+      c.dragDivider = false;
+      c.split = split && !c.split;
+      if (!split) c.showComparison = !c.showComparison;
+      c.cursor = new Cursor(StdCursor.OpenHand);
+      this.sync();
+   }
+   prepareComparison() {
+      const p = this.preview, c = this.canvas;
       const status = this.status.text;
       this.stopping = false;
       this.busy(true);
@@ -2030,9 +2117,10 @@ class SkyframeDialog extends Dialog {
          if (!p.annotated)
             temporary = sfAnnotatedCopy(p.win,this.ref,this.frameState,message=>this.progress(message),this.annotationSettings);
          c.comparison = sfBitmap(temporary || p.win,new Rect(0,0,p.width,p.height));
-         c.showComparison = true;
+         return true;
       } catch (e) {
          if (!this.stopping) this.report(e);
+         return false;
       } finally {
          sfClose(temporary);
          this.status.text = status;
@@ -2044,6 +2132,7 @@ class SkyframeDialog extends Dialog {
       this.updateName();
       if (!this.preview) { this.annotationSettings = settings; return; }
       const keepComparison = this.canvas.showComparison && enabled===!!this.preview.annotated;
+      const keepSplit = this.canvas.split;
       this.stopping = false;
       this.busy(true);
       try {
@@ -2065,7 +2154,11 @@ class SkyframeDialog extends Dialog {
          if (!this.stopping) this.report(e);
          return;
       } finally { this.busy(false); }
-      if (keepComparison) this.switchPreview();
+      if ((keepSplit || keepComparison) && this.prepareComparison()) {
+         this.canvas.split = keepSplit;
+         this.canvas.showComparison = keepComparison;
+         this.sync();
+      }
    }
    previewOutput() {
       if (this.running || this.pending || !this.source) return;
@@ -2212,15 +2305,22 @@ class SkyframeDialog extends Dialog {
          if (this.preview) {
             const p = this.preview;
             const marked = !!p.annotated !== this.canvas.showComparison;
+            const split = this.canvas.split;
+            this.splitButton.show();
+            this.splitButton.checked = split;
+            this.splitButton.toolTip = split ? 'Return to the previous single preview.' :
+               'Split preview. Drag the divider to compare clean pixels on the left with annotations on the right.';
             this.tagButton.show();
             this.tagButton.checked = marked;
             this.tagButton.toolTip = (marked ? 'Show the clean preview (Space).' : 'Show the annotated preview (Space).')+
                ' Keep zoom, pan and export settings unchanged.';
             if (!this.running) this.canvas.hasFocus = true;
-            this.summary.text = (marked ? 'Annotated preview' : 'Clean preview')+'  ·  '+p.width+' × '+p.height+' px  ·  '+(p.width*p.height/1e6).toFixed(2)+' MP';
-            this.summary.toolTip = 'The blue tag changes only the preview. The Export checkboxes determine which views and JPEGs you get.';
+            this.summary.text = (split ? 'Clean  |  Annotated' : marked ? 'Annotated preview' : 'Clean preview')+
+               '  ·  '+p.width+' × '+p.height+' px  ·  '+(p.width*p.height/1e6).toFixed(2)+' MP';
+            this.summary.toolTip = 'The split button and blue tag change only the preview. The Export checkboxes determine which views and JPEGs you get.';
          }
-         this.hint.text = this.preview ? 'Wheel to zoom, drag to pan. Double-click for 1:1 or fit. Space or the blue tag toggles annotations. Click the picture to resume framing.' :
+         this.hint.text = this.canvas.split ? 'Drag the divider or double-click it to center. Scroll to zoom. Right-drag to pan. Space switches to a single image.' :
+            this.preview ? 'Scroll to zoom, drag to pan. Double-click for 1:1 or fit. Use the split button to compare or Space to toggle annotations.' :
             this.canvas.tracing ? this.traceHint :
             'Drag inside to move, outside to rotate, or on a handle to resize. Scroll to change size. Double-click to center a detail.';
       } finally { this.syncing = false; }
@@ -2243,13 +2343,14 @@ class SkyframeDialog extends Dialog {
             'Choose another image from the Source image list.\n\n'+
             'To use this image, click the magnifying glass beside the selector.\n'+
             'BlindSolver will try to solve a private copy.';
+         this.splitButton.hide();
          this.tagButton.hide();
          for (const c of this.zoomTools) c.hide();
       }
       this.sourceList.enabled = this.help.enabled = !on;
       if (this.expand) this.expand.enabled = !on;
       for (const c of [this.frameBox,this.outputBox,this.instance,this.reset,this.canvas,this.showCrop,
-                       this.gridButton,this.tagButton,this.run,...this.zoomTools])
+                       this.gridButton,this.splitButton,this.tagButton,this.run,...this.zoomTools])
          c.enabled = !on && !waiting && !!this.source;
       this.dismiss.icon = this.scaledResource(on ? ':/icons/media-stop.png' : ':/process-interface/cancel.png');
       this.dismiss.toolTip = on ? 'Stop after the current operation.' : 'Cancel and close.';

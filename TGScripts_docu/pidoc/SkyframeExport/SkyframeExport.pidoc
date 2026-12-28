@@ -1,12 +1,12 @@
 \documentclass{PIScriptDoc}
 \script{SkyframeExport}
-\keywords{AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver}
+\keywords{AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, split view, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver}
 \author{Thorsten Glebe}
 \copyright{2026 Thorsten Glebe}
 \brief{Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG.}
 
 \description{
-Skyframe Export 0.12.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
+Skyframe Export 0.13.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
 
 The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.
 }
@@ -75,7 +75,9 @@ Scroll over a detail to zoom around the pointer. Drag with the left mouse button
 
 Press \s{Space} or click the \s{blue tag} immediately left of the picture button to switch between \s{Clean preview} and \s{Annotated preview}. The header identifies the displayed image. Zoom and pan stay fixed so you can check whether a label covers a detail. After editing a text field, click the preview image to return keyboard focus to it.
 
-You can compare the images even when \s{Create annotated view} is off. In that case the first switch renders the configured layers on a temporary copy. The script closes that copy and keeps its display bitmap in memory for quick comparisons. The Export checkboxes still determine which views and JPEGs you get. Switching previews leaves the measured files and New Instance settings unchanged.
+Click the \s{split button} just left of the blue tag to compare the clean image on the left with the annotated image on the right. Drag the divider to inspect a label or double-click the divider to center it. Both sides share the same zoom and pan. Click the split button again to return to the previous single image. Pressing \s{Space} or clicking the blue tag in split mode switches to the other single image.
+
+You can compare the images even when \s{Create annotated view} is off. In that case the first comparison renders the configured layers on a temporary copy. The script closes that copy and keeps its display bitmap in memory for quick comparisons. The Export checkboxes still determine which views and JPEGs you get. Switching previews leaves the measured files and New Instance settings unchanged.
 
 \list[spaced]{
    {\s{Width, height and aspect ratio} apply to all exported views and JPEGs. The panel shows the exact ratio and its decimal value. Rounding to whole pixels can change the ratio slightly. With an annotated view, \s{Plate solutions} confirms that the script verified both views at these dimensions.}
@@ -164,7 +166,7 @@ After any additional reduction for the annotated JPEG, the script applies the fi
 }
 
 \section{Instances and controls}{
-Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. Switching between clean and annotated images affects only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.
+Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. The split view, divider position and choice of preview image affect only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.
 
 On PixInsight 1.9.6 build 1727 or later, keep several New Instance icons in a PixInsight Library. For example, save separate icons for a wide field with abbreviated labels and a close-up with full names. Open a stored image in the workspace before choosing it in Source image. Launch a stored instance or drop it on the target, then check the object name, frame and destination.
 
