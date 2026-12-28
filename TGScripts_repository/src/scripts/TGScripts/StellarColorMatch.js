@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.17.1 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.17.2 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.17.1';
+const SCM_VERSION = '0.17.2';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -73,7 +73,7 @@ function scmValidate(a,s,o,starlessOnly=false) {
          'Select an aligned grayscale luminance mask with the same dimensions as Starless.');
    if (o.roi) {
       const r=o.roi;
-      scmCheck(r.x0>=0 && r.y0>=0 && r.x1<=a.image.width && r.y1<=a.image.height &&
+      scmCheck([r.x0,r.y0,r.x1,r.y1].every(Number.isSafeInteger) && r.x0>=0 && r.y0>=0 && r.x1<=a.image.width && r.y1<=a.image.height &&
          r.width>=8 && r.height>=8,'Select a starless reference preview at least 8 by 8 pixels across.');
    }
 }
@@ -1036,26 +1036,47 @@ function scmSwitchIcon(control,on) {
 
 // Keep native Script parameters independent of the current preview images.
 // Encode the settings so names and JSON delimiters survive icon serialization.
+function scmValidateIcon(saved) {
+   const validName=n=>typeof n==='string' && n.trim().length && !/[\x00-\x1f\x7f]/.test(n);
+   const size=n=>Number.isSafeInteger(n) && n>0 && n<=2147483647;
+   scmCheck(saved.schema===1,'Unsupported settings version.');
+   scmCheck(scmSettingsValid(saved),'Check the numerical ranges, layer order, scales and processing options.');
+   scmCheck([saved.autoPreview,saved.screenStars,saved.keep,saved.keepBase,saved.inPlace,saved.portable]
+      .every(v=>typeof v==='boolean'),'Invalid preview or output option.');
+   scmCheck(Number.isFinite(saved.interval) && saved.interval>=0.10 && saved.interval<=10,
+      'Blink interval must be between 0.10 and 10 seconds.');
+   for (const ref of [saved.base,saved.stars,saved.mask])
+      scmCheck(ref===null || (ref && validName(ref.id) && size(ref.width) && size(ref.height)),
+         'Invalid image identifier or dimensions.');
+   scmCheck(!saved.portable || !(saved.base || saved.stars || saved.mask || saved.roi || saved.inPlace || saved.screenStars),
+      'A portable preset cannot specify inputs or direct application.');
+   scmCheck(!saved.inPlace || !!saved.base,'Direct application requires a saved target.');
+   const r=saved.roi;
+   // An inactive reference can be smaller than the sampling minimum. Apply
+   // that limit only in scmValidate when a build uses the selected region.
+   scmCheck(r===null || (r && saved.base && validName(r.name) &&
+      [r.x0,r.y0,r.x1,r.y1].every(Number.isSafeInteger) && r.x0>=0 && r.y0>=0 &&
+      r.x0<r.x1 && r.y0<r.y1 && r.x1<=saved.base.width && r.y1<=saved.base.height),
+      'The saved reference is invalid or outside the image.');
+}
 function scmReadInstance() {
    if (!Parameters.has('scmSettings')) return null;
    try {
-      const saved={background:false,...SCM_TONE,...JSON.parse(ByteArray.fromBase64(Parameters.getString('scmSettings')).utf8ToString())};
+      const encoded=Parameters.getString('scmSettings');
+      if (!encoded.length || encoded.length>65536) throw Error();
+      const saved={background:false,...SCM_TONE,...JSON.parse(ByteArray.fromBase64(encoded).utf8ToString())};
       if (saved.interval===undefined) saved.interval=SCM_INTERVAL;
       if (saved.inPlace===undefined) saved.inPlace=false;
       if (saved.autoPreview===undefined) saved.autoPreview=true;
       if (saved.screenStars===undefined) saved.screenStars=!!(saved.base && saved.stars);
-      if (typeof saved.autoPreview!=='boolean' || typeof saved.screenStars!=='boolean') throw Error();
-      if (!Number.isFinite(saved.interval) || saved.interval<0.10 || saved.interval>10) throw Error();
-      if (saved.schema!==1 || !scmSettingsValid(saved) || typeof saved.keep!=='boolean' ||
-          typeof saved.keepBase!=='boolean' || typeof saved.inPlace!=='boolean') throw Error();
-      for (const ref of [saved.base,saved.stars,saved.mask]) if (ref!==null &&
-         (typeof ref.id!=='string' || !ref.id || ![ref.width,ref.height].every(n=>Number.isInteger(n) && n>0))) throw Error();
-      const r=saved.roi;
-      if (r!==null && (!saved.base || typeof r.name!=='string' ||
-         ![r.x0,r.y0,r.x1,r.y1].every(Number.isInteger) || r.x0<0 || r.y0<0 ||
-         r.x0>=r.x1 || r.y0>=r.y1 || r.x1>saved.base.width || r.y1>saved.base.height)) throw Error();
+      if (saved.portable===undefined) saved.portable=false;
+      scmValidateIcon(saved);
       return saved;
-   } catch(e) { throw new Error('Cannot read this Stellar Color Match icon. Create a new instance from the script.'); }
+   } catch(e) {
+      const reason=e instanceof SyntaxError ? '' : (e.message || '');
+      throw new Error('Cannot read this Stellar Color Match icon. '+(reason ? reason+' ' : '')+
+         'Create a new instance from the script.');
+   }
 }
 
 const SCM_BASE=3, SCM_OPT=4, SCM_DIFF=5, SCM_RAW_STARS=6;
@@ -1471,7 +1492,7 @@ class SCMDialog extends Dialog {
    exportInstance(portable=false) {
       const ref=v=>scmValid(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
       const o=this.options(), r=this.regions[this.roi.currentItem];
-      const saved={...o,schema:1,base:ref(this.base.currentView),stars:ref(this.stars.currentView),
+      const saved={...o,schema:1,portable,base:ref(this.base.currentView),stars:ref(this.stars.currentView),
          interval:this.blinkInterval.value,autoPreview:this.autoPreview.checked,screenStars:this.screenStars.checked,
          keep:this.keep.checked,keepBase:this.keepBase.checked,mask:ref(this.maskList.currentView),
          background:this.roi.currentItem===SCM_BACKGROUND,
@@ -1483,6 +1504,7 @@ class SCMDialog extends Dialog {
          Object.assign(saved,{portable:true,base:null,stars:null,mask:null,roi:null,inPlace:false,screenStars:false});
          if (this.presetMask) Object.assign(saved,this.presetMask);
       }
+      scmValidateIcon(saved);
       const data=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
       Parameters.clear();
       Parameters.set('scmSettings',data);
