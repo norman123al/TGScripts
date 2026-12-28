@@ -1,10 +1,10 @@
 \documentclass{PIScriptDoc}
 \script{LRGBStretchBalance}
-\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, New Instance, process icon}
+\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LocalContrastTransformation, LRGBCombination, sky reference, protection difference, protection by limit, split view, New Instance, process icon, Save library, XPSM}
 \brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
 
 \description{
-LRGB Stretch Balance 0.3.2 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+LRGB Stretch Balance 0.7.2 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
 
 LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
 
@@ -12,7 +12,7 @@ LRGBCombination receives the stretched L as its only source channel and uses the
 }
 
 \section{Prepare the images}{
-Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.3.2 was tested with PixInsight 1.9.6 build 1725.
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.7.2 was tested with PixInsight 1.9.6 build 1727.
 
 For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
 
@@ -30,23 +30,65 @@ In PixInsight's contained window mode, click \s{+} in the title bar to maximize 
 
 3. Click the Build preview gears at the bottom right. Select Sky reference in the list below the image. The yellow rectangle marks the area used for both stretches and all background measurements. The outline appears only in this view. If the area contains stars, dust or nebulosity, choose an existing preview from the Sky reference list on the left and rebuild.
 
-4. The selector below the image shows the current frame, including during playback. Select Protected LRGB to view the final result or choose any of the five comparison images. Play alternates Protected LRGB with the last comparison you selected at the current zoom and position. The initial comparison is Stretched RGB. Interval (s) sets the display time for each frame, from 0.10 to 10 seconds. The default is 0.75 seconds. You can change the interval during playback. Stop holds the current frame. Step pauses playback and switches to the other frame.
+4. The selector below the image shows the current frame, including during playback. Select Protected LRGB to view the final result or choose a comparison image. Play alternates Protected LRGB with the last comparison you selected at the current zoom and position. The initial comparison is Stretched RGB. Interval (s) sets the display time for each frame, from 0.10 to 10 seconds. The default is 0.75 seconds. You can change the interval during playback. Stop holds the current frame. Step pauses playback and switches to the other frame.
 
-Inspect bright stars, faint color and nebular cores at 1:1. Select Protection difference to locate small corrections, then use Step to find the same areas on Protected LRGB. Select LRGB before protection to judge the visible effect of the saturation limits. Stretched L shows the detail being introduced.
+Inspect bright stars, faint color and nebular cores at 1:1. Select Protection difference to locate small corrections and Protection by limit to see which limits were exceeded. Use Step to find the same areas on Protected LRGB. Select LRGB before protection to judge the visible effect of the saturation limits. Stretched L shows the detail being introduced.
 
 5. Open Measurements to check the sky, lightness difference and saturation. To refine the automatic solution, choose Manual. The last suggested values remain in the controls. Any processing change discards the old result. Choose Build preview again after editing.
 
 6. Click the green check mark beside the gears from any view, even during playback. It stops playback, writes the full-resolution \s{Protected LRGB} to RGB and closes the dialog. The comparison images, difference map and sky outline are for inspection only. The red X discards the working image. During processing, the red X becomes a Stop square that requests cancellation at the next processing checkpoint. Hover over each symbol for a description.
 }
 
+\section{Split view}{
+After building a preview, click the \s{Split view} button beside the image selector. The last comparison appears on the left, initially \s{Stretched RGB}, and \s{Protected LRGB} appears on the right. The labels above the image identify both sides.
+
+Choose \s{LRGB before protection} and drag the vertical divider across a bright star to judge the color correction. Both sides show the same field at the same zoom. Drag away from the divider to pan. Zoom to 1:1 to inspect individual pixels. For subtle changes, choose \s{Protection difference} and slide the divider across the affected region.
+
+The selector follows the left image. Selecting \s{Protected LRGB} moves the comparison to the right. \s{Play} swaps sides at each blink interval. \s{Step} pauses playback and swaps sides once. Dragging the divider also pauses playback. Click \s{Split view} again to show just the image on the left.
+
+You can change comparisons and move the divider without rebuilding. \s{Apply to RGB} always writes the full-resolution protected result, whichever side it occupies.
+}
+
 \section{Saving a process icon}{
 Drag the blue \s{New Instance} triangle at the bottom left of the dialog onto an empty area of the PixInsight desktop. You can save the current settings before or after building a preview. Dragging stops blinking and leaves both images unchanged.
 
-The icon stores the input view identifiers and dimensions, sky reference, MAS settings, protection limits, blink interval and comparison choice. It contains no image or preview pixels. To keep the icon across sessions, save the process icons or the PixInsight project.
+The icon stores the input view identifiers and dimensions, sky reference, MAS settings, local contrast setting and amount, protection limits, blink interval, comparison choice, split mode and divider position. The icon contains no image or preview pixels. To keep it across sessions, save the process icons or the PixInsight project.
 
 Open the icon globally to restore the dialog. Check the inputs and select \s{Build preview}. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to \s{Manual}, then drag the triangle.
 
-The script selects open images with matching identifiers, dimensions and color type. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, \s{Saved sky rectangle} retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.
+Desktop icons and unlinked library inputs use the view identifier, dimensions and color type to select an open image. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, \s{Saved sky rectangle} retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.
+
+You can save a setup with just L or RGB and its sky preview. When you reopen it, the other input stays unassigned. Selecting an image on the same pixel grid keeps the sky rectangle. If the grids differ, the script resets the sky reference to Automatic and warns you.
+}
+
+\section{If a saved setup is rejected}{
+The script checks desktop and library icons before loading or saving them. It checks the processing limits, MAS values, image references, sky rectangle and display settings together. A warning identifies invalid fields and gives their allowed ranges. The script stops before loading any part of an invalid setup. Neither input image changes.
+
+Each assigned image must be at least 128 by 128 pixels. When both are assigned, their widths and heights must match. Presets with no assigned images are valid.
+
+\s{When saving,} correct the listed settings and try again. In Manual mode, keep both MAS targets at or below the Background limit. Automatic mode recalculates the targets when you build a preview. A failed settings check leaves any existing library file intact.
+
+\s{When opening an icon,} use a compatible script version if the warning reports an unsupported settings format. For a damaged icon, start the script from the Script menu, review the settings and create a new icon. Older icons that predate Split view open with the divider centered and Split view off. Icons that predate Local contrast on L open with that option off.
+
+If a valid setup refers to an image that is closed or has changed dimensions or color type, the dialog still opens. Select the input again and check the sky reference before building a preview.
+}
+
+\section{Saving a PixInsight library}{
+On PixInsight 1.9.6 build 1727 or later, click \s{Save library} beside the blue \s{New Instance} triangle. The library always includes the current process icon. You can save the settings before applying the result and continue reviewing the same preview.
+
+\s{Keep two setups.} After a successful automatic preview, select \s{Also save Manual} to preserve the calculated MAS values and the actual sky rectangle. The \s{Automatic} icon repeats the stretch search. If you start in Manual mode, you can add an Automatic icon for comparison.
+
+\s{Reuse on other images} removes input identifiers, dimensions, sky coordinates and file references from both icons. This lets you keep the settings for another target. Check the new inputs and automatic sky reference when you reopen the preset.
+
+\s{Optional image references} link to saved, unmodified local images. Each file must contain one image. Both boxes start unchecked. Save any changes to the linear images before opening the script if you want to link them. Enter optional processing notes to include in the library description.
+
+For each checked reference, both process icons store the linked file path. The script selects an input only when exactly one unmodified open image matches that file, its saved dimensions and its color type. A renamed view can still match. If no image matches or several match, the input stays unselected. Choose the correct image manually and check the sky reference. Unchecked inputs and reusable presets store no image paths.
+
+Libraries created before version 0.7.2 identify images by view ID. To enable file matching, verify the inputs and save a new library with the desired references checked. Use version 0.7.2 or later to open the linked setups.
+
+Click the disk button and choose a new .xpsm file outside the PixInsight installation. Replacing a file replaces its entire contents. To add more settings to an existing library, drag \s{New Instance} into its open window.
+
+Open the .xpsm file in PixInsight. Open both linear images first, using their references if included. The script cannot see images inside a library. Run the desired process icon globally, check the inputs and sky, and select \s{Build preview}. Moving the script or a linked image can break its path.
 }
 
 \section{Choosing the background}{
@@ -77,6 +119,16 @@ Each full-resolution pass runs MAS on fresh copies of the original images. To fi
 \s{Enhance RGB saturation} is off in Automatic mode. In Manual mode, Amount and Boost control MAS enhancement and the lightness mask limits its effect on darker pixels. Large enhancements can lose color detail before combination. Inspect the stretched RGB for clipping first.
 }
 
+\section{Local contrast on L}{
+On PixInsight 1.9.6 build 1727 or later, select \s{Local contrast on L} below the MAS controls to bring out structure in the luminance image. This option is off by default. Start with \s{Amount} at 0.25, within a range of 0.01 to 1.00. The same control works in Automatic and Manual modes.
+
+The script runs LocalContrastTransformation on the full-resolution temporary L image after MAS and before LRGBCombination. It uses a noise threshold of two standard deviations and protects highlights above 0.90. The automatic MAS search stays the same. The script measures the sky on L both before and after the contrast step. Stretched L shows the luminance actually used in the combination.
+
+\s{Compare the results.} Build a preview and select \s{Without local contrast}. Use Split view or Play to compare this image with Protected LRGB. Both use the same MAS settings, sky rectangle and saturation limits. Of these two views, only Protected LRGB includes the extra contrast. The script creates the comparison only when the option is on. This takes additional time and memory.
+
+Inspect faint detail, background noise and star cores at 1:1. Check Measurements for the lightness mismatch and corrected pixel count with and without local contrast. Enhancing detail may increase the mismatch and require more saturation corrections. If the tradeoff is unfavorable, lower Amount or clear the checkbox and rebuild. Apply to RGB always writes Protected LRGB, even when viewing the comparison.
+}
+
 \section{Interpreting the color checks}{
 \s{LRGB before protection} shows the direct output of LRGBCombination. \s{Protected LRGB} shows the same combination after the script limits saturation. This is the image that Apply writes to RGB. Both views use exactly the same stretches and combination settings.
 
@@ -88,31 +140,49 @@ The script measures HSV saturation as the difference between the largest and sma
 
 The script checks every pixel after LRGBCombination. Pixels at or below their saturation limit retain their exact RGB values. For pixels above the limit, the script mixes the color toward a neutral value with the same CIE luminance, using the RGB working space.
 
-Set \s{Max. saturation increase} to 0.00 to prevent saturation from rising above the stretched RGB value, or to 1.00 to use only the absolute ceiling. Set both \s{Saturation} and \s{Max. saturation increase} to 1.00 to disable the correction. The two LRGB views will then be identical and \s{Protection difference} will be black.
+Set \s{Max. saturation increase} to 0.00 to prevent saturation from rising above the stretched RGB value, or to 1.00 to use only the absolute ceiling. Set both \s{Saturation} and \s{Max. saturation increase} to 1.00 to disable the correction. The two LRGB views will then be identical and both diagnostic maps will be black.
+}
+
+\section{Protection by limit}{
+Select \s{Protection by limit} below the preview. The map uses the same stretch as \s{Protection difference}. Color identifies the limit and brightness shows the size of the correction. Black means unchanged. At reduced zoom, neighboring colors can blend. Inspect individual pixels at 1:1.
+
+\s{Amber} marks pixels that exceeded only the absolute \s{Saturation} ceiling.
+
+\s{Cyan} marks pixels that exceeded only the allowed increase over the saturation of the corresponding stretched RGB pixel. This can happen even when saturation is well below the absolute ceiling.
+
+\s{Magenta} marks pixels that exceeded both limits before protection. The script corrects each pixel once using the stricter limit.
+
+Use \s{Split view} or \s{Step} to compare the map with the protected result. The legend shows each group's share of the entire image. Changing the display does not recalculate the correction. Apply always writes \s{Protected LRGB}.
 }
 
 \section{Reading the measurements}{
 The Measurements tab reports values for the last full-resolution pass.
 
-\s{Check the sky.} Compare the stretched L median and the highest channel medians in stretched RGB and protected LRGB with the Background limit. All three must be at or below the limit before you can apply the result.
+\s{Check the sky.} Compare the stretched L median and the highest channel medians in stretched RGB and protected LRGB with the Background limit. With local contrast enabled, also check the L median before local contrast. Every measured median must be at or below the limit before you can apply the result.
 
-\s{Compare the two saturation counts.} The first count shows how many pixels exceeded the absolute saturation ceiling before protection. The second shows how many pixels the script corrected under either limit. This count can be much larger because protection also limits the increase relative to stretched RGB. Small changes can be difficult to spot when blinking the two color views.
+\s{Read the saturation counts.} The first two totals each include pixels that exceeded both limits. To count each pixel once, add the three separate groups labeled Saturation only, Increase only and Both limits. The \s{Pixels with reduced saturation} row counts actual changes at the precision of the RGB image. Percentages use the entire image as the denominator. A positive value below 0.001 percent is shown with a less-than sign.
 
 \s{Check the size of the changes.} The largest absolute RGB channel change measures the strongest correction to a single channel anywhere in the image, on a scale from zero to one. Select Protection difference to locate the strongest corrections, then compare the two color views at 1:1 to judge their effect.
 
 \s{Inspect bright stars.} The near-white count includes pixels with any channel at or above 0.99999 before protection. These can be ordinary bright stars. Inspect them for lost detail.
 
-The lightness errors are mean absolute differences between stretched L and normalized RGB CIE lightness before combination. The second value is restricted to pixels whose RGB lightness exceeds 0.2. A low average can still hide a local mismatch. Inspect unusual stellar halos and strongly colored structures. A numerical saturation ceiling cannot recover clipped data or guarantee a particular visual impression.
+The lightness errors are mean absolute differences between stretched L and normalized RGB CIE lightness before combination. The bright-region measurement covers only pixels whose RGB lightness exceeds 0.2. A low average can still hide a local mismatch. Inspect unusual stellar halos and strongly colored structures. A numerical saturation ceiling cannot recover clipped data or guarantee a particular visual impression.
 }
 
 \section{If Apply to RGB is disabled}{
-Build a preview after changing the input images, sky region, background limit, stretch settings or saturation limits. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. Selecting a display image below the preview, stepping between views and changing the blink interval all keep the current result available.
+Build a preview after changing the input images, sky region, background limit, stretch settings, local contrast or saturation limits. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. Selecting a display image below the preview, stepping between views and changing the blink interval all keep the current result available.
 }
 
 \section{Undo, masks and storage}{
 Previewing and comparing use hidden PixInsight windows and display bitmaps. Input masks and display stretches do not affect the calculations. Applying writes the protected pixel data over the whole RGB image in one undoable processing step. The script temporarily disables masking during this write and restores the previous mask state. It resets the RGB display STF to identity to avoid a second visual stretch. Undo restores the original linear pixels. Reapply a display STF if needed after Undo.
 
-The script makes no network connections, launches no external programs and writes no image files, logs, settings, temporary files or recovery files of its own. PixInsight manages its usual process history and swap storage in the locations configured in the application. Saving the result to disk is a separate user action. Large frames need memory for working images and several full-resolution preview bitmaps. Close unused images if memory is limited.
+PixInsight manages its usual process history and swap storage in the locations configured in the application. Save the RGB image separately in PixInsight. Large frames need memory for working images and several full-resolution preview bitmaps. Close unused images if memory is limited.
+
+The script makes no network connections. \s{Save library} writes the .xpsm file you choose. It contains the script path, settings, notes and any selected image paths. Review these before sharing. Even a reusable preset includes the script path. The script checks linked file headers and embeds no image pixels.
+
+During save, the script verifies a temporary .tgscripts-write-*.tmp file in the destination folder. When replacing a file, it also keeps a temporary .tgscripts-recovery-*.tmp copy there. It removes temporary files after success and keeps the recovery copy if restoration fails.
+
+On Windows, saving uses the system utility System32/mountvol.exe with the /L option to check drive identities and protect the PixInsight installation. This read-only query changes no mounts.
 }
 
 \section{Acknowledgment}{

@@ -4,23 +4,38 @@
 #feature-info Match two registered linear images with MultiscaleAdaptiveStretch. Review the LRGB result before applying it to RGB with Undo.
 #endif
 #include <pjsr/controls/ImageView.js>
+#include "lib/TGFileProtection.js"
 
-/* LRGB Stretch Balance 0.3.2 | TG Scripts | PixInsight 1.9.5, V8
+/* LRGB Stretch Balance 0.7.2 | TG Scripts | PixInsight 1.9.5+, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.3.2';
+const LSB_VERSION = '0.7.2';
+const LSB_INSTANCE_FORMAT = 1;
+// Keep linked setups distinct so 0.7.1 cannot silently restore them by ID.
+const LSB_LINKED_FORMAT = 2;
 const LSB_DIFFERENCE = 4;
-const LSB_SKY = 5;
+const LSB_LIMITS = 5;
+const LSB_SKY = 6;
+const LSB_WITHOUT_CONTRAST = 7;
+const LSB_CONTRAST_LABEL = 'Without local contrast';
+const LSB_HAS_CONTRAST = CoreApplication.versionBuild>=1727 && typeof LocalContrastTransformation==='function';
+const LSB_LIMIT_COLORS = [0,0xffb000,0x00dfff,0xff45c8]; // none, absolute, increase, both
 const LSB_BLINK_INTERVAL = 0.75;
 const LSB_TITLE = 'LRGB Stretch Balance';
 const LSB_FILE = #__FILE__;
 const LSB_SCALES = [8,16,32,64,128,256,512,1024];
+// Minimum, maximum and display precision shared by the controls and saved settings.
+const LSB_RANGES = {
+   ceiling:[0.010,0.500,3], saturation:[0.10,1,2], target:[0.001,0.500,3],
+   unit:[0,1,2], contrast:[0.01,1,2], interval:[0.10,10,2]
+};
 
 function lsbDefaults() {
    const mas = {target:0.080, aggression:0.55, compression:0.50, recovery:0.80, scale:256};
    return {auto:true, ceiling:0.100, saturation:0.90, rise:0.03, roi:null,
+      localContrast:false, contrastAmount:0.25,
       l:{...mas}, rgb:{...mas, enhance:false, amount:0.50, boost:0.35, mask:true}};
 }
 function lsbExists(v) { return v && !v.isNull; }
@@ -42,17 +57,29 @@ function lsbUnchanged(state) {
    lsbCheck(Object.keys(s).every(k=>k==='view' || s[k]===state[k]) && v.image.isReal,
       'The input '+state.id+' changed. Build a fresh preview.');
 }
+// Applies to both live images and the dimensions stored in process icons.
+function lsbGridError(a,b) {
+   if ([a,b].some(im=>im && Math.min(im.width,im.height)<128))
+      return 'Use images of at least 128 by 128 pixels.';
+   if (a && b && (a.width!==b.width || a.height!==b.height))
+      return 'Register RGB to the L pixel grid and crop both to identical dimensions. Binning alone cannot define the alignment.';
+   return '';
+}
 function lsbValidate(l,rgb,o) {
    lsbCheck([l,rgb].every(v=>lsbExists(v) && v.isMainView),'Choose both main images.');
    const a=l.image, b=rgb.image;
    lsbCheck(!a.isColor && a.numberOfChannels===1 && b.colorSpace===ColorSpace.RGB && b.numberOfChannels===3,
       'Use a single-channel L and a three-channel RGB without alpha channels.');
    lsbCheck(a.isReal && b.isReal,'Convert both inputs to 32- or 64-bit floating point first.');
-   lsbCheck(a.width===b.width && a.height===b.height,
-      'Register RGB to the L pixel grid and crop both to identical dimensions. Binning alone cannot define the alignment.');
-   lsbCheck(Math.min(a.width,a.height)>=128,'Use images of at least 128 by 128 pixels.');
+   const gridError=lsbGridError(a,b);
+   lsbCheck(!gridError,gridError);
    lsbCheck(o.ceiling>=0.01 && o.ceiling<=0.50 && o.saturation>=0.1 && o.saturation<=1 && o.rise>=0 && o.rise<=1,
       'Check the background and saturation limits.');
+   if (o.localContrast) {
+      lsbCheck(LSB_HAS_CONTRAST,'Local contrast requires LocalContrastTransformation on PixInsight build 1727 or later.');
+      lsbCheck(Number.isFinite(o.contrastAmount) && o.contrastAmount>=0.01 && o.contrastAmount<=1,
+         'Use a local contrast amount between 0.01 and 1.00.');
+   }
    if (o.roi) {
       const r=o.roi;
       lsbCheck(r.x>=0 && r.y>=0 && r.w>=16 && r.h>=16 && r.x+r.w<=a.width && r.y+r.h<=a.height,
@@ -179,6 +206,29 @@ function lsbCombine(l,rgb) {
    routes[3][1]=l.mainView.id;
    p.channels=routes;
    lsbCheck(p.executeOn(rgb.mainView,false),'LRGBCombination failed. See the Process Console.');
+}
+
+// Use the very same MAS results and saturation limits for both sides.
+// Release the comparison window before processing the final luminance.
+function lsbWithoutContrast(l,rgb,o,frames,progress) {
+   const copy=lsbCopy(rgb.mainView);
+   try {
+      const match=lsbReference(l.mainView.image,copy.mainView.image,progress);
+      lsbCombine(l,copy);
+      const guard=lsbProtect(copy,match.sat,o.saturation,o.rise,progress);
+      frames[LSB_WITHOUT_CONTRAST]=copy.mainView.image.render();
+      return {mean:match.mean,changed:guard.changed};
+   } finally { lsbClose(copy); }
+}
+
+function lsbEnhanceL(l,amount) {
+   const p=new LocalContrastTransformation;
+   p.linear=false;
+   p.amount=amount;
+   p.noiseThreshold=2;
+   p.highlightProtection=true;
+   p.highlightThreshold=0.90;
+   lsbCheck(p.executeOn(l.mainView,false),'LocalContrastTransformation failed. See the Process Console.');
 }
 
 // Trial measurements use paired positions throughout the field. CIE L* is
@@ -343,11 +393,12 @@ function lsbReference(l,rgb,progress) {
 // Use the image's transfer curve in both directions. Bisection keeps the
 // valid side of the HSV bound even for a channel clipped to zero. Once a
 // reference sample is consumed, reuse its slot for the absolute RGB change.
-function lsbProtect(window,ref,limit,rise,progress) {
+function lsbProtect(window,ref,limit,rise,progress,limitMask) {
    const ws=window.rgbWorkingSpace, y=ws.Y, norm=y[0]+y[1]+y[2];
    const decode=ws.srgbGamma ? x=>x<=0.04045 ? x/12.92 : ((x+0.055)/1.055)**2.4 : x=>x**ws.gamma;
    const encode=ws.srgbGamma ? x=>x<=0.0031308 ? 12.92*x : 1.055*x**(1/2.4)-0.055 : x=>x**(1/ws.gamma);
-   let changed=0, before=0, after=0, clipped=0, over=0, peakChange=0;
+   let changed=0, before=0, after=0, clipped=0, peakChange=0;
+   const exceeded=[0,0,0,0];
    const v=window.mainView;
    const single=v.image.bitsPerSample===32;
    v.beginProcess(UndoFlag.NoSwapFile);
@@ -357,15 +408,18 @@ function lsbProtect(window,ref,limit,rise,progress) {
          for (let i=0;i<count;++i) {
             const max=Math.max(r[i],g[i],b[i]), min=Math.min(r[i],g[i],b[i]);
             if (!(min>=0 && max<=1)) throw new Error('Combination produced invalid or out-of-range samples.');
-            const s=max>0 ? (max-min)/max : 0, cap=Math.min(limit,ref[start+i]+rise);
+            const s=max>0 ? (max-min)/max : 0, allowed=ref[start+i]+rise, cap=Math.min(limit,allowed);
             ref[start+i]=0;
-            if (s>limit) ++over;
             if (max>=0.99999) ++clipped;
             before=Math.max(before,s);
             let finalS=s;
             // Reserve the rounding margin for the blend itself. At or below
             // the limit, leave every channel exactly as LRGBCombination wrote it.
             if (s>cap) {
+               // Classify the original saturation against each limit independently.
+               // The stricter limit still determines the single correction.
+               const reason=(s>limit ? 1 : 0) | (s>allowed ? 2 : 0);
+               ++exceeded[reason];
                const R=decode(r[i]), G=decode(g[i]), B=decode(b[i]);
                const Y=(R*y[0]+G*y[1]+B*y[2])/norm;
                const high=Math.max(R,G,B)-Y, low=Math.min(R,G,B)-Y;
@@ -387,7 +441,12 @@ function lsbProtect(window,ref,limit,rise,progress) {
                peakChange=Math.max(peakChange,delta);
                finalS=lsbSaturation(r[i],g[i],b[i]);
                dirty=true;
-               if (delta>0) ++changed;
+               if (delta>0) {
+                  ++changed;
+                  // Two bits per pixel until the user first opens the color map.
+                  const j=start+i;
+                  if (limitMask) limitMask[Math.floor(j/4)]|=reason<<((j&3)*2);
+               }
             }
             after=Math.max(after,finalS);
          }
@@ -395,7 +454,8 @@ function lsbProtect(window,ref,limit,rise,progress) {
       });
    } finally { v.endProcess(); }
    lsbCheck(Number.isFinite(after) && after<=limit,'Saturation protection failed. No input changed.');
-   return {changed,before,after,over,clipped,total:ref.length,peakChange};
+   return {changed,before,after,over:exceeded[1]+exceeded[3],overRise:exceeded[2]+exceeded[3],
+      overBoth:exceeded[3],clipped,total:ref.length,peakChange};
 }
 
 // Display only. Exclude unchanged pixels from the stretch estimate so the
@@ -430,11 +490,31 @@ function lsbDifferenceFrame(delta,width,height,progress) {
    } finally { gray.free(); }
 }
 
+// Use the exact same stretch as Protection difference. The brightest channel
+// of each marked pixel has the gray value of the original difference bitmap.
+function lsbLimitFrame(gray,mask) {
+   const palette=new Uint32Array(4*256);
+   for (let reason=0;reason<4;++reason) {
+      const color=LSB_LIMIT_COLORS[reason];
+      for (let level=0;level<256;++level) {
+         const component=shift=>Math.round(((color>>shift)&255)*level/255);
+         palette[reason*256+level]=0xff000000|(component(16)<<16)|(component(8)<<8)|component(0);
+      }
+   }
+   const frame=new Bitmap(gray.width,gray.height);
+   const src=new Uint32Array(gray.pixelData()), dst=new Uint32Array(frame.pixelData());
+   for (let i=0;i<dst.length;++i) {
+      const reason=(mask[Math.floor(i/4)]>>((i&3)*2))&3;
+      dst[i]=palette[reason*256+(src[i]&255)];
+   }
+   return frame;
+}
+
 function lsbDispose(result) {
    if (!result) return;
    lsbClose(result.output);
    if (result.frames) for (const b of result.frames) if (b) b.clear();
-   result.output=null; result.frames=null;
+   result.output=null; result.frames=null; result.limitMask=null;
 }
 
 // Convert a neutral display sample to normalized CIE L*. The inverse of
@@ -458,7 +538,15 @@ function lsbBuild(l,rgb,o,progress) {
          a=lsbStretch(l,plan.l,roi);
          progress('Stretching full-resolution RGB'+suffix);
          b=lsbStretch(rgb,plan.rgb,roi);
-         const lSky=lsbBackground(a.mainView.image,roi), rgbSky=lsbBackground(b.mainView.image,roi);
+         const masSky=lsbBackground(a.mainView.image,roi), rgbSky=lsbBackground(b.mainView.image,roi);
+         let lSky=masSky, comparison=null;
+         if (o.localContrast) {
+            progress('Preparing protected LRGB without local contrast');
+            comparison=lsbWithoutContrast(a,b,o,frames,progress);
+            progress('Enhancing local contrast on stretched L');
+            lsbEnhanceL(a,o.contrastAmount);
+            lSky=lsbBackground(a.mainView.image,roi);
+         }
          progress('Measuring CIE lightness and RGB saturation');
          const match=lsbReference(a.mainView.image,b.mainView.image,progress);
          frames[1]=b.mainView.image.render();
@@ -470,15 +558,16 @@ function lsbBuild(l,rgb,o,progress) {
          progress('Checking every pixel for excess saturation');
          const delta=match.sat;
          match.sat=null;
-         const guard=lsbProtect(b,delta,o.saturation,o.rise,progress);
+         const limitMask=new Uint8Array(Math.ceil(delta.length/4));
+         const guard=lsbProtect(b,delta,o.saturation,o.rise,progress,limitMask);
          const finalSky=lsbBackground(b.mainView.image,roi);
-         const sky=Math.max(lSky,rgbSky,finalSky), ok=sky<=o.ceiling;
+         const sky=Math.max(masSky,lSky,rgbSky,finalSky), ok=sky<=o.ceiling;
          if (!ok && pass<maxPass) {
             // Restart from both linear inputs, never stretch a trial twice.
             const goal=0.93*o.ceiling, ws=b.rgbWorkingSpace;
             const lightRatio=lsbNeutralLightness(goal,ws)/lsbNeutralLightness(finalSky,ws);
             const next=(p,f)=>Math.max(0.001,Math.floor(1000*p.target*f+1e-8)/1000);
-            plan.l={...plan.l,target:next(plan.l,Math.min(goal/lSky,lightRatio,1))};
+            plan.l={...plan.l,target:next(plan.l,Math.min(goal/Math.max(masSky,lSky),lightRatio,1))};
             plan.rgb={...plan.rgb,target:next(plan.rgb,Math.min(goal/rgbSky,goal/finalSky,1))};
             continue;
          }
@@ -489,7 +578,8 @@ function lsbBuild(l,rgb,o,progress) {
          frames[0]=b.mainView.image.render();
          keep=true;
          return {inputs,plan,frames,output:b,guard,match,lSky,rgbSky,finalSky,ok,pass,
-            ceiling:o.ceiling,saturation:o.saturation};
+            comparison,masSky,contrastAmount:o.localContrast ? o.contrastAmount : 0,
+            limitMask:guard.changed ? limitMask : null,ceiling:o.ceiling,saturation:o.saturation};
       } finally {
          lsbClose(a);
          if (!keep) lsbDispose({output:b,frames});
@@ -589,25 +679,426 @@ function lsbViewList(parent,color) {
    views.currentView=valid.length===1 ? valid[0] : new View;
    return views;
 }
-const LSB_LABELS=['Protected LRGB','Stretched RGB','Stretched L','LRGB before protection','Protection difference','Sky reference'];
+const LSB_LABELS=['Protected LRGB','Stretched RGB','Stretched L','LRGB before protection','Protection difference','Protection by limit','Sky reference'];
+const LSB_LIMIT_TIP='Amber marks the saturation ceiling alone, cyan the maximum increase alone and magenta both limits. Black is unchanged. Inspect individual pixels at 1:1.';
+
+function lsbPercent(n,total) {
+   const pct=100*n/total;
+   return n>0 && pct<0.001 ? '<0.001%' : pct.toFixed(3)+'%';
+}
+
+function lsbLimitLegend(g) {
+   const entry=(reason,label,count)=>{
+      const color=LSB_LIMIT_COLORS[reason].toString(16).padStart(6,'0');
+      return '<span style="color:#'+color+'">■</span> '+label+' '+lsbPercent(count,g.total).replace('<','&lt;');
+   };
+   return [entry(1,'Saturation only',g.over-g.overBoth),entry(2,'Increase only',g.overRise-g.overBoth),
+      entry(3,'Both',g.overBoth)].join('&nbsp;&nbsp;')+
+      '<br/>Black is unchanged. Brighter colors show larger corrections.';
+}
+
+// ImageView renders Protected LRGB and owns all navigation. Paint the
+// comparison on one side of the visible image using the same pixel grid.
+function lsbInstallSplit(dialog) {
+   const view=dialog.viewer, vp=view.scrollbox.viewport;
+   const unit=vp.logicalPixelsToPhysical(1), hit=vp.logicalPixelsToPhysical(7);
+   const resize=new Cursor(StdCursor.HorizontalSize);
+   let drag=null, cursor=null, reduced=null;
+   function layout() {
+      if (!dialog.split.checked || !dialog.review || !view.isValid) return null;
+      const bitmap=dialog.review.frames[dialog.comparisonFrame];
+      if (!bitmap) return null;
+      const origin=view.imageToViewport(0,0), end=view.imageToViewport(bitmap.width,bitmap.height);
+      const left=Math.max(0,origin.x), right=Math.min(vp.width,end.x);
+      const top=Math.max(0,origin.y), bottom=Math.min(vp.height,end.y);
+      if (right<=left || bottom<=top) return null;
+      const margin=Math.min(hit,(right-left)/4);
+      const x=Math.round(lsbBound(left+dialog.splitPosition*(right-left),left+margin,right-margin));
+      return {bitmap,origin,left,right,top,bottom,x,scale:(end.x-origin.x)/bitmap.width};
+   }
+   function hover(on) {
+      if (on && !cursor) { cursor=vp.cursor; vp.cursor=resize; }
+      if (!on && cursor) { vp.cursor=cursor; cursor=null; }
+   }
+   function clear() {
+      drag=null;
+      hover(false);
+      if (reduced) { reduced.image.clear(); reduced=null; }
+   }
+   view.onCustomPaint=g=>{
+      const s=layout();
+      if (!s) return;
+      const {bitmap,origin,x,top,bottom,scale}=s;
+      g.pushState();
+      try {
+         g.resetTransformation();
+         g.clipRect=dialog.frame===0 ? new Rect(x,0,vp.width,vp.height) : new Rect(0,0,x,vp.height);
+         g.translateTransformation(origin.x,origin.y);
+         if (scale>=1)
+            g.drawScaledBitmap(0,0,Math.round(bitmap.width*scale),Math.round(bitmap.height*scale),bitmap);
+         else {
+            // Match ImageView's integer reduction. Cache just this rendition
+            // so dragging and swapping sides never resample the source.
+            const zoom=-Math.round(1/scale);
+            if (!reduced || reduced.source!==bitmap || reduced.zoom!==zoom) {
+               if (reduced) { reduced.image.clear(); reduced=null; }
+               const im=bitmap.toImage();
+               try { reduced={source:bitmap,zoom,image:im.render(zoom,false,true)}; }
+               finally { im.free(); }
+            }
+            g.drawBitmap(0,0,reduced.image);
+         }
+      } finally { g.popState(); }
+      g.pushState();
+      try {
+         g.resetTransformation();
+         const y=Math.round((top+bottom)/2);
+         g.antialiasing=true;
+         for (const pen of [new Pen(0xd0111820,3*unit),new Pen(0xfffafafa,unit)]) {
+            g.pen=pen;
+            g.drawLine(x,top,x,bottom);
+            if (bottom-top>2*hit) for (const dx of [-1,1]) for (const dy of [-1,1])
+               g.drawLine(x+dx*hit,y,x+dx*3*unit,y+dy*4*unit);
+         }
+      } finally { g.popState(); }
+   };
+   const down=vp.onMousePress, move=vp.onMouseMove, up=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+   const over=(s,x,y)=>s && y>=s.top && y<=s.bottom && Math.abs(x-s.x)<=hit;
+   function slide(s,x) {
+      dialog.splitPosition=lsbBound((x-drag-s.left)/(s.right-s.left),0,1);
+      vp.update();
+   }
+   vp.onMousePress=function(x,y,button,buttons,mods) {
+      const s=layout();
+      if (button===MouseButton.Left && !mods && !view.scrolling && over(s,x,y)) {
+         if (dialog.blinking) dialog.setBlinking(false);
+         drag=x-s.x; hover(true);
+      } else { hover(false); down.call(this,x,y,button,buttons,mods); }
+   };
+   vp.onMouseMove=function(x,y,buttons,mods) {
+      const s=layout();
+      if (drag!==null && s) { slide(s,x); return; }
+      hover(false);
+      move.call(this,x,y,buttons,mods);
+      if (!buttons && !mods && over(s,x,y)) hover(true);
+   };
+   vp.onMouseRelease=function(x,y,button,buttons,mods) {
+      if (drag!==null && button===MouseButton.Left) {
+         const s=layout();
+         if (s) slide(s,x);
+         drag=null; hover(over(layout(),x,y));
+      } else up.call(this,x,y,button,buttons,mods);
+   };
+   vp.onLeave=function() { hover(false); if (leave) leave.call(this); };
+   vp.onHide=function() { clear(); if (hide) hide.call(this); };
+   return clear;
+}
+
+// Check the complete setup before any NumericEdit can clamp a value or a
+// view lookup can change a selection. The same checks guard both exports.
+function lsbValidateInstance(saved) {
+   const record=x=>x!==null && typeof x==='object' && !Array.isArray(x);
+   lsbCheck(record(saved),'Cannot read this process icon. Expected an LRGB Stretch Balance setup.');
+   if (!('formatVersion' in saved)) {
+      // Versions through 0.7.0 wrote unversioned settings. Older icons lack
+      // whole groups of controls, never just one member of a group.
+      saved={...saved,formatVersion:LSB_INSTANCE_FORMAT};
+      if (!('localContrast' in saved) && !('contrastAmount' in saved)) {
+         saved.localContrast=false;
+         saved.contrastAmount=lsbDefaults().contrastAmount;
+         if (!('split' in saved) && !('splitPosition' in saved)) {
+            saved.split=false;
+            saved.splitPosition=0.5;
+         }
+      }
+   }
+   const linked=saved.formatVersion===LSB_LINKED_FORMAT;
+   lsbCheck(saved.formatVersion===LSB_INSTANCE_FORMAT ||
+      (linked && (saved.lView?.filePath || saved.rgbView?.filePath)),
+      'Unsupported LRGB Stretch Balance settings format. Open this icon with a compatible script version.');
+
+   const errors=[];
+   function range(label,value,[lo,hi,digits]) {
+      if (Number.isFinite(value) && value>=lo && value<=hi) return true;
+      const actual=Number.isFinite(value) ? ' ('+value+')' : '';
+      errors.push(label+actual+' must be a number from '+lo.toFixed(digits)+' to '+hi.toFixed(digits)+'.');
+      return false;
+   }
+   function flag(label,value) {
+      if (typeof value!=='boolean') errors.push(label+' must be on or off.');
+   }
+   flag('Automatic mode',saved.auto);
+   const validLimit=range('Background',saved.ceiling,LSB_RANGES.ceiling);
+   range('Saturation',saved.saturation,LSB_RANGES.saturation);
+   range('Max. saturation increase',saved.rise,LSB_RANGES.unit);
+   flag('Local contrast on L',saved.localContrast);
+   range('Local contrast amount',saved.contrastAmount,LSB_RANGES.contrast);
+   if (saved.localContrast===true && !LSB_HAS_CONTRAST)
+      errors.push('Local contrast requires LocalContrastTransformation on PixInsight 1.9.6 build 1727 or later.');
+   for (const [channel,p] of [['L',saved.l],['RGB',saved.rgb]]) {
+      if (!record(p)) { errors.push('Missing or invalid '+channel+' MAS settings.'); continue; }
+      if (range(channel+' target background',p.target,LSB_RANGES.target) &&
+          saved.auto===false && validLimit && p.target>saved.ceiling+1e-9)
+         errors.push(channel+' target background ('+p.target+') exceeds the Background limit ('+saved.ceiling+') in Manual mode.');
+      range(channel+' aggressiveness',p.aggression,LSB_RANGES.unit);
+      range(channel+' range compression',p.compression,LSB_RANGES.unit);
+      range(channel+' contrast recovery',p.recovery,LSB_RANGES.unit);
+      if (!LSB_SCALES.includes(p.scale))
+         errors.push(channel+' scale separation must be one of '+LSB_SCALES.join(', ')+' pixels.');
+      if (channel==='RGB') {
+         flag('Enhance RGB saturation',p.enhance);
+         range('RGB saturation amount',p.amount,LSB_RANGES.unit);
+         range('RGB saturation boost',p.boost,LSB_RANGES.unit);
+         flag('MAS lightness mask',p.mask);
+      }
+   }
+   range('Blink interval (s)',saved.interval,LSB_RANGES.interval);
+   flag('Split view',saved.split);
+   range('Split divider position',saved.splitPosition,LSB_RANGES.unit);
+   if (LSB_LABELS.indexOf(saved.comparison)<1 &&
+       !(saved.comparison===LSB_CONTRAST_LABEL && saved.localContrast===true))
+      errors.push('The selected comparison is unavailable for these settings.');
+
+   const views=[];
+   for (const [name,ref] of [['Luminance',saved.lView],['RGB target',saved.rgbView]]) {
+      if (ref===null) continue; // An unassigned input is valid in a reusable preset.
+      if (!record(ref) || typeof ref.id!=='string' || !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(ref.id) ||
+          ![ref.width,ref.height].every(x=>Number.isSafeInteger(x) && x>0))
+         errors.push(name+' requires a valid main image ID and positive integer dimensions.');
+      else {
+         views.push(ref);
+         if ('filePath' in ref && (!linked || !lsbLocalPath(ref.filePath)))
+            errors.push(name+' has an invalid local file reference.');
+      }
+   }
+   const gridError=lsbGridError(...views);
+   if (gridError) errors.push(gridError);
+   const r=saved.roi;
+   if (r!==null && (!record(r) || ![r.x,r.y,r.w,r.h].every(Number.isSafeInteger) ||
+       r.x<0 || r.y<0 || r.w<16 || r.h<16 || !views.length ||
+       views.some(v=>r.x>v.width-r.w || r.y>v.height-r.h)))
+      errors.push('The sky rectangle must be at least 16 × 16 pixels and fit inside the saved images.');
+   if ('skyName' in saved && (typeof saved.skyName!=='string' || !saved.skyName.trim() || !r))
+      errors.push('The sky reference name requires a saved sky rectangle.');
+   if (errors.length)
+      throw new Error('Invalid LRGB Stretch Balance settings.\n\n'+errors.join('\n'));
+   return saved;
+}
 
 // Keep the nested MAS settings and sky rectangle together as a single Script
 // parameter. Base64 keeps JSON punctuation out of the process argument list.
 function lsbReadInstance() {
    if (!Parameters.has('lsbSettings')) return null;
+   let saved;
    try {
-      const saved=JSON.parse(ByteArray.fromBase64(Parameters.getString('lsbSettings')).utf8ToString());
-      const defaults=lsbDefaults();
-      for (const [values,expected] of [[saved,defaults],[saved.l,defaults.l],[saved.rgb,defaults.rgb]])
-         for (const [key,value] of Object.entries(expected)) {
-            if (typeof value==='boolean' && typeof values[key]!=='boolean' ||
-                typeof value==='number' && !Number.isFinite(values[key])) throw Error();
-         }
-      if (!LSB_SCALES.includes(saved.l.scale) || !LSB_SCALES.includes(saved.rgb.scale) ||
-          !Number.isFinite(saved.interval) || saved.interval<0.1 || saved.interval>10) throw Error();
-      return saved;
+      const payload=Parameters.getString('lsbSettings');
+      const json=ByteArray.fromBase64(payload).utf8ToString();
+      if (ByteArray.stringToUTF8(json).toBase64()!==payload) throw Error();
+      saved=JSON.parse(json);
    } catch(e) {
-      throw new Error('Cannot read this LRGB Stretch Balance process icon. Create a new instance from the script.');
+      throw new Error('Cannot read this LRGB Stretch Balance process icon. The saved settings are damaged.');
+   }
+   return lsbValidateInstance(saved);
+}
+
+function lsbStoreInstance(settings) {
+   const payload=ByteArray.stringToUTF8(JSON.stringify(lsbValidateInstance(settings))).toBase64();
+   Parameters.clear();
+   Parameters.set('lsbSettings',payload);
+}
+
+// Let PixInsight serialize the current script, including its actual path and
+// checksum. In an XPSM library the item owns the instance identifier.
+function lsbLibraryProcess(settings) {
+   const previous=(new Script).parameters;
+   try {
+      // Do not copy unrelated launch parameters into a shareable preset.
+      lsbStoreInstance(settings);
+      const xml=(new Script).toSource('XPSM 1.0').trim();
+      lsbCheck(/^<instance\b[^>]*\bclass="Script"/.test(xml),'PixInsight could not serialize this script.');
+      return xml.replace(/^(<instance\b[^>]*?)\s+id="[^"]*"/,'$1');
+   } finally {
+      Parameters.clear();
+      for (const [key,value] of previous) Parameters.set(key,value);
+   }
+}
+
+function lsbXML(text) {
+   return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function lsbLocalPath(path) {
+   return typeof path==='string' && !/[\x00-\x1f]/.test(path) &&
+      /^(?:[A-Za-z]:)?\/(?!\/)/.test(path.replace(/\\/g,'/'));
+}
+function lsbLinkPath(view) {
+   if (!lsbExists(view) || !view.isMainView) return '';
+   const w=view.window, path=w.filePath;
+   return !w.isNew && !w.isModified && !w.fileURL && lsbLocalPath(path) ? path : '';
+}
+
+function lsbResolveInput(ref,color) {
+   const matches=v=>lsbExists(v) && v.isMainView && v.image.isColor===color &&
+      v.image.width===ref.width && v.image.height===ref.height;
+   if (!ref.filePath) {
+      const v=View.viewById(ref.id);
+      return matches(v) ? v : null;
+   }
+   // A renamed view can reopen under a new ID. Never use the old ID to
+   // break a tie, or as a fallback when a linked file is unavailable.
+   let found=null;
+   for (const w of ImageWindow.windows) {
+      const v=w.mainView;
+      if (!matches(v)) continue;
+      const path=lsbLinkPath(v);
+      if (!path) continue;
+      try {
+         if (!File.exists(path) || !File.sameFile(path,ref.filePath)) continue;
+      } catch(e) { continue; }
+      if (found) return null;
+      found=v;
+   }
+   return found;
+}
+
+function lsbImageReference(view,path) {
+   lsbCheck(path && lsbLinkPath(view)===path && File.exists(path),
+      'An input changed or its file is missing. Save the image locally or clear its link.');
+   // A reference identifies a file, with no way to select an image in a container.
+   const file=new FileFormatInstance(new FileFormat(File.extractExtension(path),true,false));
+   try {
+      const items=file.open(path,'verbosity 0'), im=view.image;
+      lsbCheck(items && items.length===1 && items[0].width===im.width && items[0].height===im.height &&
+         items[0].numberOfChannels===im.numberOfChannels,
+         'Use a matching single-image file for '+view.id+' or clear its link.');
+   } finally { if (file.isOpen) file.close(); }
+   return '<imageReference url="'+lsbXML(File.fileURI(path))+'"/>';
+}
+
+function lsbLibraryXML(owner,options,id) {
+   lsbCheck(CoreApplication.versionBuild>=1727,'PixInsight libraries require build 1727 or later.');
+   const saved=owner.instanceSettings(), plan=owner.review?.ok ? owner.review.plan : null;
+   const items=[];
+   function add(name,type,xml) {
+      const i=items.length;
+      items.push('<item id="'+name+'" type="'+type+'" xpos="'+(24+(i%2)*210)+'" ypos="'+
+         (24+Math.floor(i/2)*96)+'">'+xml+'</item>');
+   }
+   if (!options.portable) {
+      for (const [name,view,ref,path] of [['Luminance',owner.l.currentView,saved.lView,options.lPath],
+                                        ['RGB',owner.rgb.currentView,saved.rgbView,options.rgbPath]]) {
+         if (!path) continue;
+         add(name,'imageReference',lsbImageReference(view,path));
+         saved.formatVersion=LSB_LINKED_FORMAT;
+         ref.filePath=path;
+      }
+   }
+   function preset(settings) {
+      if (options.portable) {
+         settings={...settings,lView:null,rgbView:null,roi:null};
+         delete settings.skyName;
+      }
+      add(settings.auto?'Automatic':'Manual','process',lsbLibraryProcess(settings));
+   }
+   preset(saved);
+   if (options.alternative) {
+      if (saved.auto) {
+         lsbCheck(plan,'Build a successful automatic preview before including a Manual setup.');
+         owner.review.inputs.forEach(lsbUnchanged);
+         preset({...saved,auto:false,l:plan.l,rgb:plan.rgb,roi:plan.roi});
+      } else preset({...saved,auto:true});
+   }
+   let description='**'+LSB_TITLE+' '+LSB_VERSION+'**\n\nOpen the linear L and RGB images first. Run a setup globally, check the inputs and sky reference, then build a fresh preview.';
+   if (options.portable) description+='\n\nReusable settings with automatic sky selection.';
+   const notes=options.notes.trim().replace(/\r\n?/g,'\n');
+   if (notes) {
+      lsbCheck(!/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(notes),'Remove control characters from the notes.');
+      // A fenced block keeps user text literal in the Markdown description.
+      let fence='~~~';
+      for (const run of notes.match(/~+/g)||[]) if (run.length>=fence.length) fence=run+'~';
+      description+='\n\n**Processing notes**\n\n'+fence+'\n'+notes+'\n'+fence;
+   }
+   return ['<?xml version="1.0" encoding="UTF-8"?>','<xpsm version="1.1" xmlns="http://www.pixinsight.com/xpsm">',
+      '<library id="'+id+'" xpos="160" ypos="160" workspace="Workspace01" treeView="true" bullet="star-blue">',
+      '<description>'+lsbXML(description)+'</description>',...items,'</library>','</xpsm>',''].join('\n');
+}
+
+function lsbSaveLibrary(owner,options,path) {
+   lsbCheck(File.extractExtension(path).toLowerCase()==='.xpsm','Choose a file with the .xpsm extension.');
+   const name=File.extractName(path).replace(/[^A-Za-z0-9_]+/g,'_').slice(0,60);
+   const id=/^[A-Za-z_]/.test(name) ? name : 'LRGB_'+name;
+   const xml=lsbLibraryXML(owner,options,id);
+   TGFileProtection.writeTextFile(path,xml,'LRGB library');
+}
+
+class LSBLibraryDialog extends Dialog {
+   constructor(owner) {
+      super(owner);
+      this.windowTitle='Save LRGB library';
+      this.autoDefaultButton=false;
+      this.sizer=new VerticalSizer; this.sizer.margin=12; this.sizer.spacing=9;
+      const group=lsbBox(this,'Process icons');
+      this.sizer.add(group);
+      const option=(parent,text,checked)=>{
+         const c=new CheckBox(parent);
+         c.text=text; c.checked=checked; parent.sizer.add(c);
+         return c;
+      };
+      const auto=owner.mode.currentItem===0;
+      group.sizer.add(lsbLabel(group,'Current settings · '+(auto?'Automatic':'Manual')));
+      this.alternative=option(group,auto?'Also save Manual with the calculated MAS values':'Also save Automatic to repeat the stretch search',false);
+      this.alternative.enabled=!auto || !!owner.review?.ok;
+      if (!this.alternative.enabled) this.alternative.toolTip='Build a successful automatic preview first.';
+      this.portable=option(group,'Reuse on other images (omit input IDs and sky rectangle)',false);
+      const links=lsbBox(this,'Optional image references');
+      this.sizer.add(links);
+      const link=(name,v)=>{
+         const path=lsbLinkPath(v);
+         const title=path ? File.extractNameAndExtension(path) : '';
+         const c=option(links,name+'   ·   '+(path ? (title.length>48 ? title.slice(0,22)+'…'+title.slice(-22) : title).replace(/&/g,'&&') :
+            lsbExists(v)?'Save changes to a local file first':'No input selected'),false);
+         c.path=path;
+         c.toolTip=path || 'Only saved, unmodified local images can be linked.';
+         c.enabled=!!path;
+         return c;
+      };
+      this.l=link('Luminance',owner.l.currentView);
+      this.rgb=link('RGB',owner.rgb.currentView);
+      this.portable.onCheck=on=>{links.enabled=!on;};
+      this.sizer.add(lsbLabel(this,'Processing notes (optional)'));
+      this.notes=new TextBox(this);
+      this.notes.setScaledMinSize(440,78);
+      this.sizer.add(this.notes,100);
+      const hint=lsbLabel(this,'The library stores the script path and any linked image paths. Images stay on disk. Open them before running a setup.'+
+         (CoreApplication.platform==='Windows'?' Saving checks the destination drive with Windows mountvol.exe /L.':''));
+      hint.useRichText=false; hint.wordWrapping=true; hint.setScaledFixedWidth(460);
+      this.sizer.add(hint);
+      const save=lsbButton(this,':/icons/save.png',()=>this.save(owner));
+      save.toolTip='Save as a PixInsight library (.xpsm).';
+      const cancel=lsbButton(this,':/process-interface/cancel.png',()=>this.cancel());
+      cancel.toolTip='Cancel without saving a library.';
+      this.sizer.add(lsbRow(null,save,cancel));
+      this.adjustToContents();
+   }
+   options() {
+      const portable=this.portable.checked;
+      return {alternative:this.alternative.enabled && this.alternative.checked,portable,
+         lPath:!portable && this.l.checked ? this.l.path : '',
+         rgbPath:!portable && this.rgb.checked ? this.rgb.path : '',notes:this.notes.text};
+   }
+   save(owner) {
+      const file=new SaveFileDialog;
+      file.caption='Save LRGB library';
+      file.filters=[['PixInsight process icons','.xpsm']];
+      file.selectedFileExtension='.xpsm';
+      file.initialPath='LRGB_Stretch_Balance.xpsm'; file.overwritePrompt=true;
+      if (!file.execute()) return;
+      try {
+         lsbSaveLibrary(owner,this.options(),file.filePath);
+         this.ok();
+      } catch(e) {
+         new MessageBox(e.message || String(e),this.windowTitle,StdIcon.Error,StdButton.Ok).execute();
+      }
    }
 }
 
@@ -638,7 +1129,7 @@ class LSBDialog extends Dialog {
       const fieldWidth=Math.max(this.font.width('0.0000')+Math.round(17*scale),Math.round(74*scale));
       const width=nameWidth+fieldWidth*2+Math.round(38*scale);
       this.panel.setFixedWidth(width);
-      const number=(parent,lo,hi,digits,tip)=>{
+      const number=(parent,[lo,hi,digits],tip)=>{
          const n=new NumericEdit(parent); n.label.hide(); n.autoEditWidth=false;
          n.setRange(lo,hi); n.setPrecision(digits); n.enableFixedPrecision(true);
          n.edit.setFixedWidth(fieldWidth); n.setFixedWidth(fieldWidth);
@@ -662,9 +1153,9 @@ class LSBDialog extends Dialog {
       addField(g,'Sky reference',this.roi);
       this.panel.sizer.add(g);
       g=lsbBox(this.panel,'Protection limits');
-      this.ceiling=number(g,0.01,0.5,3,'Maximum reference median, checked for stretched L and each RGB channel before and after the merge.');
-      this.saturation=number(g,0.10,1,2,'Maximum allowed HSV saturation at every pixel of the accepted result.');
-      this.rise=number(g,0,1,2,'Limit the increase over the stretched RGB saturation at each pixel. Zero allows no increase. One uses only the absolute limit.');
+      this.ceiling=number(g,LSB_RANGES.ceiling,'Maximum reference median, checked for stretched L and each RGB channel before and after the merge.');
+      this.saturation=number(g,LSB_RANGES.saturation,'Maximum allowed HSV saturation at every pixel of the accepted result.');
+      this.rise=number(g,LSB_RANGES.unit,'Limit the increase over the stretched RGB saturation at each pixel. Zero allows no increase. One uses only the absolute limit.');
       g.sizer.add(lsbRow(lsbLabel(g,'Background'),null,this.ceiling));
       g.sizer.add(lsbRow(lsbLabel(g,'Saturation'),null,this.saturation));
       g.sizer.add(lsbRow(lsbLabel(g,'Max. saturation increase'),null,this.rise));
@@ -701,7 +1192,7 @@ class LSBDialog extends Dialog {
             if (k==='scale') {
                c=lsbChoice(m,LSB_SCALES.map(String)); c.setFixedWidth(fieldWidth); c.toolTip=tip;
                c.onItemSelected=()=>this.invalidate();
-            } else c=number(m,k==='target' ? 0.001 : 0,k==='target' ? 0.5 : 1,k==='target' ? 3 : 2,tip);
+            } else c=number(m,k==='target' ? LSB_RANGES.target : LSB_RANGES.unit,tip);
             controls.push(c);
          }
          pair(name,controls[0],controls[1],tip);
@@ -709,13 +1200,22 @@ class LSBDialog extends Dialog {
       this.enhance=new CheckBox(m); this.enhance.text='Enhance RGB saturation';
       this.enhance.toolTip='Optional MAS color enhancement before combination. The final saturation limit still applies.';
       m.sizer.add(this.enhance);
-      this.amount=number(m,0,1,2,'Strength of the optional MAS saturation enhancement.');
-      this.boost=number(m,0,1,2,'Higher values favor enhancement of less saturated colors.');
+      this.amount=number(m,LSB_RANGES.unit,'Strength of the optional MAS saturation enhancement.');
+      this.boost=number(m,LSB_RANGES.unit,'Higher values favor enhancement of less saturated colors.');
       m.sizer.add(lsbRow(lsbLabel(m,'Amount'),this.amount,null,lsbLabel(m,'Boost'),this.boost));
       this.mask=new CheckBox(m); this.mask.text='Use MAS lightness mask';
       m.sizer.add(this.mask);
       g.sizer.add(m);
       this.panel.sizer.add(g);
+      this.localContrast=new CheckBox(this.panel);
+      this.localContrast.text='Local contrast on L';
+      this.localContrast.toolTip=LSB_HAS_CONTRAST ?
+         'Use LocalContrastTransformation after MAS on temporary L. Protect highlights above 0.90 and suppress enhancement of noise at 2σ. Compare Without local contrast with Protected LRGB.' :
+         'Requires LocalContrastTransformation on PixInsight 1.9.6 build 1727 or later.';
+      this.localContrast.enabled=LSB_HAS_CONTRAST;
+      this.localContrast.onCheck=()=>this.invalidate();
+      this.contrastAmount=number(this.panel,LSB_RANGES.contrast,'Local contrast strength on stretched L. Start at 0.25 and check noise, star cores and color before applying.');
+      this.panel.sizer.add(lsbRow(this.localContrast,null,lsbLabel(this.panel,'Amount'),this.contrastAmount));
       this.panel.sizer.addStretch();
       this.tabs=new TabBox(this);
       const page=new Control(this.tabs);
@@ -723,14 +1223,25 @@ class LSBDialog extends Dialog {
       this.viewer.setScaledMinSize(400,270);
       this.viewer.scrollbox.setScaledMinSize(100,80);
       this.viewer.statusMessage.wordWrapping=true;
-      this.compare=lsbChoice(page,LSB_LABELS);
+      this.compare=lsbChoice(page,[...LSB_LABELS,LSB_CONTRAST_LABEL]);
       this.compare.adjustToContents();
       this.compare.setFixedWidth();
-      this.compare.toolTip='Play and Step alternate Protected LRGB with the selected comparison. Protection difference shows the largest absolute channel change between LRGB before protection and Protected LRGB. It is automatically stretched for display. Black pixels are unchanged. Sky reference outlines the shared background region in yellow.';
+      this.compare.toolTip='Select the displayed image or the left side in Split view. Protection difference shows the size of each correction. Protection by limit shows why it was made. '+LSB_LIMIT_TIP+' Sky reference outlines the shared background region in yellow.';
+      this.split=lsbButton(page,CoreApplication.versionBuild>=1727 ?
+         ':/real-time-preview/split-view.png' : ':/icons/window-split.png',()=>{
+         if (!this.split.enabled) return;
+         this.setBlinking(false);
+         this.clearSplit();
+         this.showFrame(this.split.checked && this.frame===0 ? this.comparisonFrame : this.frame);
+      });
+      this.split.checkable=true;
+      this.split.toolTip='Split view. Drag the divider to compare the selected image with Protected LRGB. Play or Step swaps sides. Turn off to show the left image alone.';
+      this.clearSplit=lsbInstallSplit(this);
       this.blinkInterval=new NumericEdit(page);
       this.blinkInterval.label.text='Interval (s):';
-      this.blinkInterval.setRange(0.10,10);
-      this.blinkInterval.setPrecision(2);
+      const [minInterval,maxInterval,intervalDigits]=LSB_RANGES.interval;
+      this.blinkInterval.setRange(minInterval,maxInterval);
+      this.blinkInterval.setPrecision(intervalDigits);
       this.blinkInterval.edit.setScaledFixedWidth(64);
       this.blinkInterval.toolTip='Time to show each image before switching, from 0.10 to 10 seconds.';
       this.blinkInterval.onValueUpdated=value=>this.setBlinkInterval(value);
@@ -740,7 +1251,7 @@ class LSBDialog extends Dialog {
          this.setBlinking(false);
          this.advanceFrame();
       });
-      this.step.toolTip='Pause playback and switch between the protected result and the selected comparison.';
+      this.step.toolTip='Pause playback and switch images. In Split view, swap the two sides.';
       this.compare.onItemSelected=index=>{this.setBlinking(false); this.showFrame(index);};
       this.summary=lsbLabel(page,'');
       this.summary.wordWrapping=true;
@@ -749,6 +1260,7 @@ class LSBDialog extends Dialog {
       const playback=new HorizontalSizer;
       playback.spacing=8;
       playback.add(this.compare,0,Alignment.Center);
+      playback.add(this.split,0,Alignment.Center);
       playback.addStretch();
       for (const c of [this.blinkInterval,this.play,this.step]) playback.add(c,0,Alignment.Center);
       page.sizer.add(this.viewer,100);
@@ -767,7 +1279,7 @@ class LSBDialog extends Dialog {
       this.instance=new ToolButton(this);
       this.instance.setScaledFixedSize(24,24);
       this.instance.icon=this.scaledResource(':/process-interface/new-instance.png');
-      this.instance.toolTip='New Instance. Drag the triangle to the PixInsight workspace to save the current settings as a process icon.';
+      this.instance.toolTip='New Instance. Drag the triangle to the PixInsight workspace or an open library to save the current settings as a process icon.';
       this.instance.onMousePress=(x,y,button)=>{
          if (button!==MouseButton.Left || this.running) return;
          this.instance.hasFocus=true;
@@ -777,9 +1289,23 @@ class LSBDialog extends Dialog {
             this.exportInstance();
             this.newInstance();
          } catch(e) {
-            this.status.text='Could not create a process icon. '+(e.message || String(e));
+            new MessageBox('Could not create a process icon.\n\n'+(e.message || String(e)),
+               this.windowTitle,StdIcon.Warning,StdButton.Ok).execute();
          }
       };
+      if (CoreApplication.versionBuild>=1727) {
+         this.library=lsbButton(this,':/library/library-icon.png',()=>{
+            if (this.running) return;
+            this.setBlinking(false);
+            try {
+               if (new LSBLibraryDialog(this).execute())
+                  this.status.text='Library saved. Open the .xpsm file in PixInsight, then open both linear images before running a setup.';
+            } catch(e) {
+               this.status.text='Could not open Save library. '+(e.message || String(e));
+            }
+         });
+         this.library.toolTip='Save library. Export settings, optional image references and notes to a PixInsight library (.xpsm).';
+      }
       this.preview=lsbButton(this,':/icons/gears.png',()=>this.build());
       this.preview.toolTip='Build preview from temporary copies of L and RGB. Both input images stay unchanged.';
       this.apply=lsbButton(this,':/process-interface/execute.png',()=>this.accept());
@@ -795,8 +1321,16 @@ class LSBDialog extends Dialog {
       this.sizer=new VerticalSizer; this.sizer.margin=10; this.sizer.spacing=8;
       this.sizer.add(lsbRow(this.panel,[this.tabs,100]),100);
       this.sizer.add(this.status);
-      this.sizer.add(lsbRow(this.instance,this.reset,null,this.preview,this.apply,this.closeButton,this.help));
-      this.l.onViewSelected=this.rgb.onViewSelected=()=>{this.references();this.invalidate();};
+      this.sizer.add(lsbRow(this.instance,...(this.library?[this.library]:[]),this.reset,null,this.preview,this.apply,this.closeButton,this.help));
+      this.l.onViewSelected=this.rgb.onViewSelected=()=>{
+         // Carry a one-input reference across selection of its partner only.
+         const completing=this.singleInput && lsbExists(this.l.currentView) && lsbExists(this.rgb.currentView);
+         const r=completing ? this.regions[this.roi.currentItem] : null;
+         this.references(r,r ? this.roi.itemText(this.roi.currentItem) : '');
+         this.invalidate();
+         if (r && !this.roi.currentItem)
+            this.status.text='Sky reference reset to Automatic. Check that the selected images share the same pixel grid.';
+      };
       this.roi.onItemSelected=this.mode.onItemSelected=this.enhance.onCheck=this.mask.onCheck=()=>this.invalidate();
       this.onClose=()=>{if (this.running) { this.interrupted=true; return false; } this.setBlinking(false); return true;};
       this.defaults();
@@ -807,64 +1341,55 @@ class LSBDialog extends Dialog {
          Math.max(this.smartMinHeight,Math.min(screen.height-70,Math.round(670*scale))));
    }
 
-   exportInstance() {
+   instanceSettings() {
       const input=v=>lsbExists(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
-      const saved={...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
-         interval:this.blinkInterval.value,comparison:LSB_LABELS[this.comparisonFrame]};
+      const saved={formatVersion:LSB_INSTANCE_FORMAT,...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
+         interval:this.blinkInterval.value,comparison:this.compare.itemText(this.comparisonFrame),
+         split:this.split.checked,splitPosition:this.splitPosition};
       if (saved.roi) saved.skyName=this.roi.itemText(this.roi.currentItem);
-      const payload=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
-      Parameters.clear();
-      Parameters.set('lsbSettings',payload);
+      return saved;
+   }
+   exportInstance() {
+      lsbStoreInstance(this.instanceSettings());
    }
    restoreInstance(saved) {
+      // Check direct restores as well as icons decoded from Parameters.
+      saved=lsbValidateInstance(saved);
       const missing=[];
       for (const [list,ref,color] of [[this.l,saved.lView,false],[this.rgb,saved.rgbView,true]]) {
-         if (!ref) continue;
-         const v=View.viewById(ref.id);
-         if (lsbExists(v) && v.isMainView && v.image.isColor===color &&
-             v.image.width===ref.width && v.image.height===ref.height)
-            list.currentView=v;
+         if (!ref) {
+            // A partial setup leaves its other input for the user to select.
+            if (saved.lView || saved.rgbView) list.currentView=new View;
+            continue;
+         }
+         const v=lsbResolveInput(ref,color);
+         if (v) list.currentView=v;
          else {
             // Never silently substitute the only other open image.
             list.currentView=new View;
             missing.push(color ? 'RGB target' : 'luminance');
          }
       }
-      this.references();
-      const r=saved.roi;
-      if (r && !missing.length) {
-         const view=this.rgb.currentView;
-         if (lsbExists(view) && [r.x,r.y,r.w,r.h].every(Number.isInteger) &&
-             r.x>=0 && r.y>=0 && r.w>=16 && r.h>=16 &&
-             r.x+r.w<=view.image.width && r.y+r.h<=view.image.height) {
-            let index=this.regions.findIndex((box,i)=>box && this.roi.itemText(i)===saved.skyName &&
-               box.x===r.x && box.y===r.y && box.w===r.w && box.h===r.h);
-            if (index<0) {
-               // Previews need not survive reopening an image. Keep the saved
-               // coordinates without creating a preview on either original.
-               index=this.regions.length;
-               this.regions.push(r);
-               this.roi.addItem('Saved sky rectangle');
-            }
-            this.roi.currentItem=index;
-         }
-      }
+      this.references(missing.length ? null : saved.roi,saved.skyName);
       this.mode.currentItem=saved.auto ? 0 : 1;
       this.ceiling.setValue(saved.ceiling); this.saturation.setValue(saved.saturation); this.rise.setValue(saved.rise);
       this.setParameters(saved);
       this.setBlinkInterval(saved.interval);
-      this.comparisonFrame=Math.max(1,LSB_LABELS.indexOf(saved.comparison));
+      this.comparisonFrame=saved.comparison===LSB_CONTRAST_LABEL ?
+         LSB_WITHOUT_CONTRAST : LSB_LABELS.indexOf(saved.comparison);
+      this.split.checked=saved.split;
+      this.splitPosition=saved.splitPosition;
       this.invalidate();
       if (missing.length)
-         this.status.text='Saved image unavailable or changed. Select '+missing.join(' and ')+' and check the sky reference.';
-      else if (r && !this.roi.currentItem)
+         this.status.text='Saved image unavailable, changed or ambiguous. Select '+missing.join(' and ')+' manually and check the sky reference.';
+      else if (saved.roi && !this.roi.currentItem)
          this.status.text='Saved sky rectangle unavailable. Check the automatic sky reference before applying.';
    }
-   references() {
+   references(region=null,skyName='') {
       this.regions=[null]; this.roi.clear(); this.roi.addItem('Automatic');
-      for (const list of [this.rgb,this.l]) {
-         const v=list.currentView;
-         if (!lsbExists(v)) continue;
+      const inputs=[this.rgb.currentView,this.l.currentView].filter(lsbExists);
+      this.singleInput=inputs.length===1;
+      for (const v of inputs) {
          for (const p of v.window.previews) {
             const r=v.window.previewRect(p);
             this.regions.push({x:r.x0,y:r.y0,w:r.width,h:r.height});
@@ -872,8 +1397,28 @@ class LSBDialog extends Dialog {
          }
       }
       this.roi.currentItem=0;
+      if (!region || !inputs.length || lsbGridError(...inputs.map(v=>v.image))) return;
+      const {x,y,w,h}=region;
+      if (x<0 || y<0 || w<16 || h<16 ||
+          inputs.some(v=>x+w>v.image.width || y+h>v.image.height)) return;
+      let index=this.regions.findIndex((box,i)=>box && this.roi.itemText(i)===skyName &&
+         box.x===x && box.y===y && box.w===w && box.h===h);
+      if (index<0) {
+         // Reuse the saved coordinates without editing either input's previews.
+         index=this.regions.length;
+         this.regions.push(region);
+         this.roi.addItem('Saved sky rectangle');
+      }
+      this.roi.currentItem=index;
    }
    setParameters(p) {
+      // Automatic MAS updates only the stretch fields, preserving this choice.
+      if ('localContrast' in p) {
+         if (p.localContrast && !LSB_HAS_CONTRAST)
+            throw new Error('This setup uses LocalContrastTransformation. Open it in PixInsight 1.9.6 build 1727 or later.');
+         this.localContrast.checked=p.localContrast;
+         this.contrastAmount.setValue(p.contrastAmount);
+      }
       for (const k of Object.keys(this.fields)) for (let i=0;i<2;++i) {
          const c=this.fields[k][i], value=(i ? p.rgb : p.l)[k];
          if (k==='scale') c.currentItem=LSB_SCALES.indexOf(value);
@@ -887,6 +1432,8 @@ class LSBDialog extends Dialog {
    options() {
       const o=lsbDefaults();
       o.auto=this.mode.currentItem===0;
+      o.localContrast=this.localContrast.checked;
+      o.contrastAmount=this.contrastAmount.value;
       o.ceiling=this.ceiling.value; o.saturation=this.saturation.value; o.rise=this.rise.value;
       o.roi=this.regions[this.roi.currentItem];
       for (const k of Object.keys(this.fields)) for (let i=0;i<2;++i) {
@@ -903,6 +1450,7 @@ class LSBDialog extends Dialog {
       this.references();
       this.mode.currentItem=0;
       this.comparisonFrame=1; // Stretched RGB is the initial blink partner.
+      this.split.checked=false; this.splitPosition=0.5;
       this.setBlinkInterval(LSB_BLINK_INTERVAL);
       this.ceiling.setValue(o.ceiling); this.saturation.setValue(o.saturation); this.rise.setValue(o.rise);
       this.setParameters(o); this.invalidate();
@@ -910,9 +1458,17 @@ class LSBDialog extends Dialog {
    invalidate() {
       if (this.running) return;
       this.dispose();
+      if (this.localContrast.checked) {
+         if (this.compare.numberOfItems===LSB_WITHOUT_CONTRAST) this.compare.addItem(LSB_CONTRAST_LABEL);
+      } else {
+         if (this.compare.numberOfItems>LSB_WITHOUT_CONTRAST) this.compare.removeItem(LSB_WITHOUT_CONTRAST);
+         if (this.comparisonFrame===LSB_WITHOUT_CONTRAST) this.comparisonFrame=1;
+      }
       this.report.clear();
       this.viewer.setStatusMessage('Click the gears to build a preview.');
-      this.summary.text='Choose Protection difference to see where saturation was reduced. Brighter pixels indicate larger changes.';
+      this.summary.useRichText=false;
+      this.summary.toolTip='';
+      this.summary.text='Choose Protection difference to see the size of corrections or Protection by limit to see which limits were exceeded.';
       this.status.text='Use aligned, linear images on the same pixel grid. Only Apply to RGB changes the target.';
       this.sync();
    }
@@ -920,14 +1476,16 @@ class LSBDialog extends Dialog {
       const busy=this.running, ready=!!this.review && !busy;
       this.panel.enabled=!busy;
       this.manual.enabled=this.mode.currentItem===1;
+      this.contrastAmount.enabled=this.localContrast.checked;
       this.amount.enabled=this.boost.enabled=this.mask.enabled=this.enhance.checked;
       for (let i=0;i<2;++i) this.fields.scale[i].enabled=this.fields.recovery[i].value>0;
       this.preview.enabled=!busy && !!lsbExists(this.l.currentView) && !!lsbExists(this.rgb.currentView);
       this.blinkInterval.enabled=!busy;
-      this.compare.enabled=this.play.enabled=this.step.enabled=ready;
+      this.compare.enabled=this.split.enabled=this.play.enabled=this.step.enabled=ready;
       // The display frames are comparisons. Apply always uses the protected output.
       this.apply.enabled=ready && this.review.ok && !this.review.applied;
       this.instance.enabled=this.help.enabled=this.reset.enabled=!busy;
+      if (this.library) this.library.enabled=!busy;
       this.closeButton.icon=this.scaledResource(busy ? ':/icons/media-stop.png' : ':/process-interface/cancel.png');
       this.closeButton.toolTip=busy ? 'Stop after the current operation. Keep both inputs unchanged.' :
          'Cancel and discard the preview without changing either input.';
@@ -935,6 +1493,12 @@ class LSBDialog extends Dialog {
    showFrame(index) {
       if (!this.review) return;
       const frames=this.review.frames;
+      if (index!==0) this.comparisonFrame=index;
+      if (index===LSB_LIMITS && !frames[index]) {
+         const gray=frames[LSB_DIFFERENCE];
+         frames[index]=this.review.limitMask ? lsbLimitFrame(gray,this.review.limitMask) : new Bitmap(gray);
+         this.review.limitMask=null;
+      }
       if (index===LSB_SKY && !frames[index]) {
          frames[index]=new Bitmap(frames[0]);
          const g=new Graphics(frames[index]);
@@ -944,18 +1508,33 @@ class LSBDialog extends Dialog {
             g.strokeRect(r,new Pen(0xffffd66b,width));
          } finally { g.end(); }
       }
-      this.viewer.regenerate(frames[index]);
       this.frame=index;
       this.compare.currentItem=index;
-      if (index!==0) this.comparisonFrame=index;
-      this.viewer.setStatusMessage(LSB_LABELS[index]+'    ·    '+frames[index].width+' × '+frames[index].height+' px');
-      const r=this.review, g=r.guard, fraction=(100*g.changed/g.total).toFixed(3)+'%';
-      this.summary.text=index===LSB_DIFFERENCE ?
-         (g.changed ? 'Black is unchanged. Brighter gray shows larger corrections.\n'+
-            'Changed pixels  '+fraction+'     ·     Largest channel change  '+g.peakChange.toPrecision(4) :
-            'No pixels changed. The two LRGB images are identical.') :
-         'Sky  '+r.finalSky.toFixed(5)+'  /  '+r.ceiling.toFixed(5)+' limit     ·     Peak saturation  '+g.after.toFixed(5)+
-         '\nSaturation reduced in '+fraction+' of pixels. '+(g.clipped ? 'Check bright star cores.' : '');
+      const split=this.split.checked, base=split ? 0 : index;
+      if (this.baseFrame!==base) {
+         this.viewer.regenerate(frames[base]);
+         this.baseFrame=base;
+      } else this.viewer.forceRedraw();
+      this.viewer.setStatusMessage(split ?
+         'Left · '+this.compare.itemText(index)+'    |    Right · '+this.compare.itemText(index===0 ? this.comparisonFrame : 0) :
+         this.compare.itemText(index)+'    ·    '+frames[index].width+' × '+frames[index].height+' px');
+      const r=this.review, g=r.guard, fraction=lsbPercent(g.changed,g.total);
+      const display=split ? this.comparisonFrame : index;
+      this.summary.useRichText=display===LSB_LIMITS;
+      this.summary.toolTip=display===LSB_LIMITS ? LSB_LIMIT_TIP : '';
+      if (!g.changed && (display===LSB_LIMITS || display===LSB_DIFFERENCE))
+         this.summary.text='No pixels changed. The two LRGB images are identical.';
+      else if (display===LSB_LIMITS)
+         this.summary.text=lsbLimitLegend(g);
+      else if (display===LSB_DIFFERENCE)
+         this.summary.text='Black is unchanged. Brighter gray shows larger corrections.\n'+
+            'Changed pixels  '+fraction+'     ·     Largest channel change  '+g.peakChange.toPrecision(4);
+      else if (display===LSB_WITHOUT_CONTRAST)
+         this.summary.text='Same stretches and saturation limits. Only Protected LRGB includes local contrast.\n'+
+            'Saturation reduced without contrast  '+lsbPercent(r.comparison.changed,g.total)+'     ·     With contrast  '+fraction;
+      else
+         this.summary.text='Sky  '+r.finalSky.toFixed(5)+'  /  '+r.ceiling.toFixed(5)+' limit     ·     Peak saturation  '+g.after.toFixed(5)+
+            '\nSaturation reduced in '+fraction+' of pixels. '+(g.clipped ? 'Check bright star cores.' : '');
       this.sync();
    }
    advanceFrame() {
@@ -972,13 +1551,13 @@ class LSBDialog extends Dialog {
       this.blinking=on && !!this.review && !this.running;
       this.play.icon=this.scaledResource(this.blinking ? ':/icons/media-stop.png' : ':/icons/play.png');
       this.play.toolTip=this.blinking ? 'Stop playback on the current frame.' :
-         'Blink the protected result and the selected comparison.';
+         this.split.checked ? 'Swap the two sides at each blink interval.' : 'Blink the protected result and the selected comparison.';
       if (this.blinking) this.timer.start();
       this.sync();
    }
    measurements() {
       const r=this.review, g=r.guard, p=r.plan, roi=p.roi;
-      const pct=n=>(100*n/g.total).toFixed(3)+'%', f=x=>x.toFixed(5);
+      const f=x=>x.toFixed(5);
       const add=(name,value)=>{
          const item=new TreeBoxNode(this.report);
          item.setText(0,name);item.setText(1,String(value));
@@ -986,17 +1565,28 @@ class LSBDialog extends Dialog {
       this.report.clear();
       add('Sky reference (x, y)',roi.x+', '+roi.y+'   ·   '+roi.w+' × '+roi.h+' px');
       add('Background limit',f(r.ceiling));
+      if (r.comparison) {
+         add('Local contrast amount on L',r.contrastAmount.toFixed(2));
+         add('L median before local contrast',f(r.masSky));
+      }
       add('Stretched L median',f(r.lSky));
       add('Stretched RGB, highest channel median',f(r.rgbSky));
       add('Final LRGB, highest channel median',f(r.finalSky));
+      if (r.comparison) add('Mean L / RGB L* error without local contrast',f(r.comparison.mean));
       add('Mean absolute L / RGB L* difference',f(r.match.mean));
       add('Mean difference where RGB L* > 0.2',r.match.bright===null ? 'No pixels' : f(r.match.bright));
       add('Peak HSV saturation before protection',f(g.before));
       add('Peak HSV saturation after protection',f(g.after));
-      add('Over saturation limit before protection',g.over+'   ·   '+pct(g.over));
-      add('Pixels with reduced saturation',g.changed+'   ·   '+pct(g.changed));
+      const count=(label,n)=>add(label,n+'   ·   '+lsbPercent(n,g.total));
+      count('Over saturation limit (includes both)',g.over);
+      count('Over increase limit (includes both)',g.overRise);
+      count('Saturation only (amber)',g.over-g.overBoth);
+      count('Increase only (cyan)',g.overRise-g.overBoth);
+      count('Both limits (magenta)',g.overBoth);
+      if (r.comparison) count('Pixels corrected without local contrast',r.comparison.changed);
+      count('Pixels with reduced saturation',g.changed);
       add('Largest absolute RGB channel change',g.peakChange.toPrecision(5));
-      add('Near-white channel before protection',g.clipped+'   ·   '+pct(g.clipped));
+      count('Near-white channel before protection',g.clipped);
       add('Full-resolution passes',r.pass);
       this.report.adjustColumnWidthToContents(0); this.report.adjustColumnWidthToContents(1);
    }
@@ -1018,8 +1608,9 @@ class LSBDialog extends Dialog {
          this.review=lsbBuild(this.l.currentView,this.rgb.currentView,o,m=>this.progress(m));
          if (o.auto) this.setParameters(this.review.plan);
          this.viewer.setImage(this.review.frames[0]);
+         this.baseFrame=0;
          this.viewer.zoomToFit();
-         this.showFrame(0);
+         this.showFrame(this.split.checked ? this.comparisonFrame : 0);
          this.measurements();
          this.status.text=this.review.ok ?
             'Apply to RGB writes Protected LRGB to '+this.review.inputs[1].id+' from any view. It resets the RGB display STF and leaves L linear.' :
@@ -1051,6 +1642,7 @@ class LSBDialog extends Dialog {
    }
    dispose() {
       this.timer.stop();
+      this.clearSplit();
       this.viewer.clear();
       lsbDispose(this.review);
       this.review=null;
@@ -1063,7 +1655,14 @@ class LSBDialog extends Dialog {
 function lsbMain() {
    CoreApplication.ensureMinimumVersion(1,9,5);
    if (Parameters.isViewTarget) throw new Error('Run '+LSB_TITLE+' globally to select both images.');
-   const dialog=new LSBDialog(lsbReadInstance());
+   let saved;
+   try { saved=lsbReadInstance(); }
+   catch(e) {
+      new MessageBox((e.message || String(e))+'\n\nNo settings were loaded. Run the script from the Script menu to create a new icon.',
+         LSB_TITLE,StdIcon.Warning,StdButton.Ok).execute();
+      return;
+   }
+   const dialog=new LSBDialog(saved);
    try { dialog.execute(); }
    finally { dialog.dispose(); }
 }
