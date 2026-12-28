@@ -5,14 +5,16 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* LRGB Stretch Balance 0.4.0 | TG Scripts | PixInsight 1.9.5, V8
+/* LRGB Stretch Balance 0.5.0 | TG Scripts | PixInsight 1.9.5, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.4.0';
+const LSB_VERSION = '0.5.0';
 const LSB_DIFFERENCE = 4;
-const LSB_SKY = 5;
+const LSB_LIMITS = 5;
+const LSB_SKY = 6;
+const LSB_LIMIT_COLORS = [0,0xffb000,0x00dfff,0xff45c8]; // none, absolute, increase, both
 const LSB_BLINK_INTERVAL = 0.75;
 const LSB_TITLE = 'LRGB Stretch Balance';
 const LSB_FILE = #__FILE__;
@@ -343,11 +345,12 @@ function lsbReference(l,rgb,progress) {
 // Use the image's transfer curve in both directions. Bisection keeps the
 // valid side of the HSV bound even for a channel clipped to zero. Once a
 // reference sample is consumed, reuse its slot for the absolute RGB change.
-function lsbProtect(window,ref,limit,rise,progress) {
+function lsbProtect(window,ref,limit,rise,progress,limitMask) {
    const ws=window.rgbWorkingSpace, y=ws.Y, norm=y[0]+y[1]+y[2];
    const decode=ws.srgbGamma ? x=>x<=0.04045 ? x/12.92 : ((x+0.055)/1.055)**2.4 : x=>x**ws.gamma;
    const encode=ws.srgbGamma ? x=>x<=0.0031308 ? 12.92*x : 1.055*x**(1/2.4)-0.055 : x=>x**(1/ws.gamma);
-   let changed=0, before=0, after=0, clipped=0, over=0, peakChange=0;
+   let changed=0, before=0, after=0, clipped=0, peakChange=0;
+   const exceeded=[0,0,0,0];
    const v=window.mainView;
    const single=v.image.bitsPerSample===32;
    v.beginProcess(UndoFlag.NoSwapFile);
@@ -357,15 +360,18 @@ function lsbProtect(window,ref,limit,rise,progress) {
          for (let i=0;i<count;++i) {
             const max=Math.max(r[i],g[i],b[i]), min=Math.min(r[i],g[i],b[i]);
             if (!(min>=0 && max<=1)) throw new Error('Combination produced invalid or out-of-range samples.');
-            const s=max>0 ? (max-min)/max : 0, cap=Math.min(limit,ref[start+i]+rise);
+            const s=max>0 ? (max-min)/max : 0, allowed=ref[start+i]+rise, cap=Math.min(limit,allowed);
             ref[start+i]=0;
-            if (s>limit) ++over;
             if (max>=0.99999) ++clipped;
             before=Math.max(before,s);
             let finalS=s;
             // Reserve the rounding margin for the blend itself. At or below
             // the limit, leave every channel exactly as LRGBCombination wrote it.
             if (s>cap) {
+               // Classify the original saturation against each limit independently.
+               // The stricter limit still determines the single correction.
+               const reason=(s>limit ? 1 : 0) | (s>allowed ? 2 : 0);
+               ++exceeded[reason];
                const R=decode(r[i]), G=decode(g[i]), B=decode(b[i]);
                const Y=(R*y[0]+G*y[1]+B*y[2])/norm;
                const high=Math.max(R,G,B)-Y, low=Math.min(R,G,B)-Y;
@@ -387,7 +393,12 @@ function lsbProtect(window,ref,limit,rise,progress) {
                peakChange=Math.max(peakChange,delta);
                finalS=lsbSaturation(r[i],g[i],b[i]);
                dirty=true;
-               if (delta>0) ++changed;
+               if (delta>0) {
+                  ++changed;
+                  // Two bits per pixel until the user first opens the color map.
+                  const j=start+i;
+                  if (limitMask) limitMask[Math.floor(j/4)]|=reason<<((j&3)*2);
+               }
             }
             after=Math.max(after,finalS);
          }
@@ -395,7 +406,8 @@ function lsbProtect(window,ref,limit,rise,progress) {
       });
    } finally { v.endProcess(); }
    lsbCheck(Number.isFinite(after) && after<=limit,'Saturation protection failed. No input changed.');
-   return {changed,before,after,over,clipped,total:ref.length,peakChange};
+   return {changed,before,after,over:exceeded[1]+exceeded[3],overRise:exceeded[2]+exceeded[3],
+      overBoth:exceeded[3],clipped,total:ref.length,peakChange};
 }
 
 // Display only. Exclude unchanged pixels from the stretch estimate so the
@@ -430,11 +442,31 @@ function lsbDifferenceFrame(delta,width,height,progress) {
    } finally { gray.free(); }
 }
 
+// Use the exact same stretch as Protection difference. The brightest channel
+// of each marked pixel has the gray value of the original difference bitmap.
+function lsbLimitFrame(gray,mask) {
+   const palette=new Uint32Array(4*256);
+   for (let reason=0;reason<4;++reason) {
+      const color=LSB_LIMIT_COLORS[reason];
+      for (let level=0;level<256;++level) {
+         const component=shift=>Math.round(((color>>shift)&255)*level/255);
+         palette[reason*256+level]=0xff000000|(component(16)<<16)|(component(8)<<8)|component(0);
+      }
+   }
+   const frame=new Bitmap(gray.width,gray.height);
+   const src=new Uint32Array(gray.pixelData()), dst=new Uint32Array(frame.pixelData());
+   for (let i=0;i<dst.length;++i) {
+      const reason=(mask[Math.floor(i/4)]>>((i&3)*2))&3;
+      dst[i]=palette[reason*256+(src[i]&255)];
+   }
+   return frame;
+}
+
 function lsbDispose(result) {
    if (!result) return;
    lsbClose(result.output);
    if (result.frames) for (const b of result.frames) if (b) b.clear();
-   result.output=null; result.frames=null;
+   result.output=null; result.frames=null; result.limitMask=null;
 }
 
 // Convert a neutral display sample to normalized CIE L*. The inverse of
@@ -470,7 +502,8 @@ function lsbBuild(l,rgb,o,progress) {
          progress('Checking every pixel for excess saturation');
          const delta=match.sat;
          match.sat=null;
-         const guard=lsbProtect(b,delta,o.saturation,o.rise,progress);
+         const limitMask=new Uint8Array(Math.ceil(delta.length/4));
+         const guard=lsbProtect(b,delta,o.saturation,o.rise,progress,limitMask);
          const finalSky=lsbBackground(b.mainView.image,roi);
          const sky=Math.max(lSky,rgbSky,finalSky), ok=sky<=o.ceiling;
          if (!ok && pass<maxPass) {
@@ -489,7 +522,7 @@ function lsbBuild(l,rgb,o,progress) {
          frames[0]=b.mainView.image.render();
          keep=true;
          return {inputs,plan,frames,output:b,guard,match,lSky,rgbSky,finalSky,ok,pass,
-            ceiling:o.ceiling,saturation:o.saturation};
+            limitMask:guard.changed ? limitMask : null,ceiling:o.ceiling,saturation:o.saturation};
       } finally {
          lsbClose(a);
          if (!keep) lsbDispose({output:b,frames});
@@ -589,7 +622,23 @@ function lsbViewList(parent,color) {
    views.currentView=valid.length===1 ? valid[0] : new View;
    return views;
 }
-const LSB_LABELS=['Protected LRGB','Stretched RGB','Stretched L','LRGB before protection','Protection difference','Sky reference'];
+const LSB_LABELS=['Protected LRGB','Stretched RGB','Stretched L','LRGB before protection','Protection difference','Protection by limit','Sky reference'];
+const LSB_LIMIT_TIP='Amber marks the saturation ceiling alone, cyan the maximum increase alone and magenta both limits. Black is unchanged. Inspect individual pixels at 1:1.';
+
+function lsbPercent(n,total) {
+   const pct=100*n/total;
+   return n>0 && pct<0.001 ? '<0.001%' : pct.toFixed(3)+'%';
+}
+
+function lsbLimitLegend(g) {
+   const entry=(reason,label,count)=>{
+      const color=LSB_LIMIT_COLORS[reason].toString(16).padStart(6,'0');
+      return '<span style="color:#'+color+'">■</span> '+label+' '+lsbPercent(count,g.total).replace('<','&lt;');
+   };
+   return [entry(1,'Saturation only',g.over-g.overBoth),entry(2,'Increase only',g.overRise-g.overBoth),
+      entry(3,'Both',g.overBoth)].join('&nbsp;&nbsp;')+
+      '<br/>Black is unchanged. Brighter colors show larger corrections.';
+}
 
 // ImageView renders Protected LRGB and owns all navigation. Paint the
 // comparison on one side of the visible image using the same pixel grid.
@@ -823,7 +872,7 @@ class LSBDialog extends Dialog {
       this.compare=lsbChoice(page,LSB_LABELS);
       this.compare.adjustToContents();
       this.compare.setFixedWidth();
-      this.compare.toolTip='Select the displayed image or the left side in Split view. Play and Step alternate the comparison with Protected LRGB. Protection difference stretches the largest absolute channel change for display. Black pixels are unchanged. Sky reference outlines the shared background region in yellow.';
+      this.compare.toolTip='Select the displayed image or the left side in Split view. Protection difference shows the size of each correction. Protection by limit shows why it was made. '+LSB_LIMIT_TIP+' Sky reference outlines the shared background region in yellow.';
       this.split=lsbButton(page,CoreApplication.versionBuild>=1727 ?
          ':/real-time-preview/split-view.png' : ':/icons/window-split.png',()=>{
          if (!this.split.enabled) return;
@@ -1024,7 +1073,9 @@ class LSBDialog extends Dialog {
       this.dispose();
       this.report.clear();
       this.viewer.setStatusMessage('Click the gears to build a preview.');
-      this.summary.text='Choose Protection difference to see where saturation was reduced. Brighter pixels indicate larger changes.';
+      this.summary.useRichText=false;
+      this.summary.toolTip='';
+      this.summary.text='Choose Protection difference to see the size of corrections or Protection by limit to see which limits were exceeded.';
       this.status.text='Use aligned, linear images on the same pixel grid. Only Apply to RGB changes the target.';
       this.sync();
    }
@@ -1048,6 +1099,11 @@ class LSBDialog extends Dialog {
       if (!this.review) return;
       const frames=this.review.frames;
       if (index!==0) this.comparisonFrame=index;
+      if (index===LSB_LIMITS && !frames[index]) {
+         const gray=frames[LSB_DIFFERENCE];
+         frames[index]=this.review.limitMask ? lsbLimitFrame(gray,this.review.limitMask) : new Bitmap(gray);
+         this.review.limitMask=null;
+      }
       if (index===LSB_SKY && !frames[index]) {
          frames[index]=new Bitmap(frames[0]);
          const g=new Graphics(frames[index]);
@@ -1067,13 +1123,20 @@ class LSBDialog extends Dialog {
       this.viewer.setStatusMessage(split ?
          'Left · '+LSB_LABELS[index]+'    |    Right · '+LSB_LABELS[index===0 ? this.comparisonFrame : 0] :
          LSB_LABELS[index]+'    ·    '+frames[index].width+' × '+frames[index].height+' px');
-      const r=this.review, g=r.guard, fraction=(100*g.changed/g.total).toFixed(3)+'%';
-      this.summary.text=(split ? this.comparisonFrame : index)===LSB_DIFFERENCE ?
-         (g.changed ? 'Black is unchanged. Brighter gray shows larger corrections.\n'+
-            'Changed pixels  '+fraction+'     ·     Largest channel change  '+g.peakChange.toPrecision(4) :
-            'No pixels changed. The two LRGB images are identical.') :
-         'Sky  '+r.finalSky.toFixed(5)+'  /  '+r.ceiling.toFixed(5)+' limit     ·     Peak saturation  '+g.after.toFixed(5)+
-         '\nSaturation reduced in '+fraction+' of pixels. '+(g.clipped ? 'Check bright star cores.' : '');
+      const r=this.review, g=r.guard, fraction=lsbPercent(g.changed,g.total);
+      const display=split ? this.comparisonFrame : index;
+      this.summary.useRichText=display===LSB_LIMITS;
+      this.summary.toolTip=display===LSB_LIMITS ? LSB_LIMIT_TIP : '';
+      if (!g.changed && (display===LSB_LIMITS || display===LSB_DIFFERENCE))
+         this.summary.text='No pixels changed. The two LRGB images are identical.';
+      else if (display===LSB_LIMITS)
+         this.summary.text=lsbLimitLegend(g);
+      else if (display===LSB_DIFFERENCE)
+         this.summary.text='Black is unchanged. Brighter gray shows larger corrections.\n'+
+            'Changed pixels  '+fraction+'     ·     Largest channel change  '+g.peakChange.toPrecision(4);
+      else
+         this.summary.text='Sky  '+r.finalSky.toFixed(5)+'  /  '+r.ceiling.toFixed(5)+' limit     ·     Peak saturation  '+g.after.toFixed(5)+
+            '\nSaturation reduced in '+fraction+' of pixels. '+(g.clipped ? 'Check bright star cores.' : '');
       this.sync();
    }
    advanceFrame() {
@@ -1096,7 +1159,7 @@ class LSBDialog extends Dialog {
    }
    measurements() {
       const r=this.review, g=r.guard, p=r.plan, roi=p.roi;
-      const pct=n=>(100*n/g.total).toFixed(3)+'%', f=x=>x.toFixed(5);
+      const f=x=>x.toFixed(5);
       const add=(name,value)=>{
          const item=new TreeBoxNode(this.report);
          item.setText(0,name);item.setText(1,String(value));
@@ -1111,10 +1174,15 @@ class LSBDialog extends Dialog {
       add('Mean difference where RGB L* > 0.2',r.match.bright===null ? 'No pixels' : f(r.match.bright));
       add('Peak HSV saturation before protection',f(g.before));
       add('Peak HSV saturation after protection',f(g.after));
-      add('Over saturation limit before protection',g.over+'   ·   '+pct(g.over));
-      add('Pixels with reduced saturation',g.changed+'   ·   '+pct(g.changed));
+      const count=(label,n)=>add(label,n+'   ·   '+lsbPercent(n,g.total));
+      count('Over saturation limit (includes both)',g.over);
+      count('Over increase limit (includes both)',g.overRise);
+      count('Saturation only (amber)',g.over-g.overBoth);
+      count('Increase only (cyan)',g.overRise-g.overBoth);
+      count('Both limits (magenta)',g.overBoth);
+      count('Pixels with reduced saturation',g.changed);
       add('Largest absolute RGB channel change',g.peakChange.toPrecision(5));
-      add('Near-white channel before protection',g.clipped+'   ·   '+pct(g.clipped));
+      count('Near-white channel before protection',g.clipped);
       add('Full-resolution passes',r.pass);
       this.report.adjustColumnWidthToContents(0); this.report.adjustColumnWidthToContents(1);
    }

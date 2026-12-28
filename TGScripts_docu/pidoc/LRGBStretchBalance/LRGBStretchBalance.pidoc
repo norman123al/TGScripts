@@ -1,10 +1,10 @@
 \documentclass{PIScriptDoc}
 \script{LRGBStretchBalance}
-\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, split view, New Instance, process icon}
+\keywords{LRGB, luminance, CIE lightness, color saturation, MAS, MultiscaleAdaptiveStretch, LRGBCombination, sky reference, protection difference, protection by limit, split view, New Instance, process icon}
 \brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
 
 \description{
-LRGB Stretch Balance 0.4.0 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+LRGB Stretch Balance 0.5.0 uses MultiscaleAdaptiveStretch (MAS) on two temporary images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
 
 LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
 
@@ -12,7 +12,7 @@ LRGBCombination receives the stretched L as its only source channel and uses the
 }
 
 \section{Prepare the images}{
-Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.4.0 was tested with PixInsight 1.9.6 build 1727.
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.5.0 was tested with PixInsight 1.9.6 build 1727.
 
 For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
 
@@ -30,9 +30,9 @@ In PixInsight's contained window mode, click \s{+} in the title bar to maximize 
 
 3. Click the Build preview gears at the bottom right. Select Sky reference in the list below the image. The yellow rectangle marks the area used for both stretches and all background measurements. The outline appears only in this view. If the area contains stars, dust or nebulosity, choose an existing preview from the Sky reference list on the left and rebuild.
 
-4. The selector below the image shows the current frame, including during playback. Select Protected LRGB to view the final result or choose any of the five comparison images. Play alternates Protected LRGB with the last comparison you selected at the current zoom and position. The initial comparison is Stretched RGB. Interval (s) sets the display time for each frame, from 0.10 to 10 seconds. The default is 0.75 seconds. You can change the interval during playback. Stop holds the current frame. Step pauses playback and switches to the other frame.
+4. The selector below the image shows the current frame, including during playback. Select Protected LRGB to view the final result or choose any of the six comparison images. Play alternates Protected LRGB with the last comparison you selected at the current zoom and position. The initial comparison is Stretched RGB. Interval (s) sets the display time for each frame, from 0.10 to 10 seconds. The default is 0.75 seconds. You can change the interval during playback. Stop holds the current frame. Step pauses playback and switches to the other frame.
 
-Inspect bright stars, faint color and nebular cores at 1:1. Select Protection difference to locate small corrections, then use Step to find the same areas on Protected LRGB. Select LRGB before protection to judge the visible effect of the saturation limits. Stretched L shows the detail being introduced.
+Inspect bright stars, faint color and nebular cores at 1:1. Select Protection difference to locate small corrections and Protection by limit to see which limits were exceeded. Use Step to find the same areas on Protected LRGB. Select LRGB before protection to judge the visible effect of the saturation limits. Stretched L shows the detail being introduced.
 
 5. Open Measurements to check the sky, lightness difference and saturation. To refine the automatic solution, choose Manual. The last suggested values remain in the controls. Any processing change discards the old result. Choose Build preview again after editing.
 
@@ -98,7 +98,19 @@ The script measures HSV saturation as the difference between the largest and sma
 
 The script checks every pixel after LRGBCombination. Pixels at or below their saturation limit retain their exact RGB values. For pixels above the limit, the script mixes the color toward a neutral value with the same CIE luminance, using the RGB working space.
 
-Set \s{Max. saturation increase} to 0.00 to prevent saturation from rising above the stretched RGB value, or to 1.00 to use only the absolute ceiling. Set both \s{Saturation} and \s{Max. saturation increase} to 1.00 to disable the correction. The two LRGB views will then be identical and \s{Protection difference} will be black.
+Set \s{Max. saturation increase} to 0.00 to prevent saturation from rising above the stretched RGB value, or to 1.00 to use only the absolute ceiling. Set both \s{Saturation} and \s{Max. saturation increase} to 1.00 to disable the correction. The two LRGB views will then be identical and both diagnostic maps will be black.
+}
+
+\section{Protection by limit}{
+Select \s{Protection by limit} below the preview. The map uses the same stretch as \s{Protection difference}. Color identifies the limit and brightness shows the size of the correction. Black means unchanged. At reduced zoom, neighboring colors can blend. Inspect individual pixels at 1:1.
+
+\s{Amber} marks pixels that exceeded only the absolute \s{Saturation} ceiling.
+
+\s{Cyan} marks pixels that exceeded only the allowed increase over the saturation of the corresponding stretched RGB pixel. This can happen even when saturation is well below the absolute ceiling.
+
+\s{Magenta} marks pixels that exceeded both limits before protection. The script corrects each pixel once using the stricter limit.
+
+Use \s{Split view} or \s{Step} to compare the map with the protected result. The legend shows each group's share of the entire image. Changing the display does not recalculate the correction. Apply always writes \s{Protected LRGB}.
 }
 
 \section{Reading the measurements}{
@@ -106,7 +118,7 @@ The Measurements tab reports values for the last full-resolution pass.
 
 \s{Check the sky.} Compare the stretched L median and the highest channel medians in stretched RGB and protected LRGB with the Background limit. All three must be at or below the limit before you can apply the result.
 
-\s{Compare the two saturation counts.} The first count shows how many pixels exceeded the absolute saturation ceiling before protection. The second shows how many pixels the script corrected under either limit. This count can be much larger because protection also limits the increase relative to stretched RGB. Small changes can be difficult to spot when blinking the two color views.
+\s{Read the saturation counts.} The first two totals each include pixels that exceeded both limits. To count each pixel once, add the three separate groups labeled Saturation only, Increase only and Both limits. The \s{Pixels with reduced saturation} row counts actual changes at the precision of the RGB image. Percentages use the entire image as the denominator. A positive value below 0.001 percent is shown with a less-than sign.
 
 \s{Check the size of the changes.} The largest absolute RGB channel change measures the strongest correction to a single channel anywhere in the image, on a scale from zero to one. Select Protection difference to locate the strongest corrections, then compare the two color views at 1:1 to judge their effect.
 
