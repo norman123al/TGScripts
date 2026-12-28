@@ -61,7 +61,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Stellar Color Match 0.14.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
+<p>Stellar Color Match 0.15.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
 <p><strong>Previews leave both originals unchanged.</strong> The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.</p>
    </div>
 </div>
@@ -83,9 +83,11 @@
    <h3 class="pidoc_sectionTitle">3&emsp;Automatic previews and Screen stars</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Automatic_previews_and_Screen_stars', this );">[hide]</p>
    <div id="Automatic_previews_and_Screen_stars">
-<p><strong>Auto preview</strong> is on by default. Selecting the starless image starts the first preview. A process icon can restore saved inputs and start a preview when it opens. After a processing change the script waits 0.6 seconds for further edits, then processes the latest settings at full resolution. The previous image can stay visible while the status line shows progress. The green check mark is disabled immediately and remains unavailable until a new Screen preview succeeds.</p>
+<p><strong>Auto preview</strong> is on by default. Selecting the starless image starts the first preview. A process icon can restore saved inputs and start a preview when it opens. After a processing change the script waits 0.6 seconds for further edits, then processes the latest settings at full resolution unless Draft is active. The previous image can stay visible while the status line shows progress. The green check mark is disabled immediately and remains unavailable until a new Screen preview succeeds.</p>
 <p><strong>Screen stars</strong> starts off on a normal launch. Star brightness, saturation and SCNR controls are inactive while working on the starless image alone. Selecting a stars layer while the switch is off leaves the starless comparison in place. Turn the switch on to apply all enabled starless adjustments and screen in the processed stars. Switching never writes to the input images.</p>
 <p>The preview retains zoom, pan, the current comparison and the Statistics tab where possible. Blinking pauses during an update and resumes with the new images. If you are looking at an original image, use Step to inspect the adjusted version. Switching between starless and Screen selects the corresponding result.</p>
+<p>Use <strong>Draft 1:2</strong> with Screen stars off for faster inspection. It averages two-by-two blocks in private copies of the starless image and any active mask, omitting an incomplete final row or column. LCT uses half-scale processing. LHE and UnsharpMask sizes are halved within their allowed ranges. Small images or references narrower than 16 pixels in either direction use full resolution. The draft, coordinates and measurements are approximate. Turn Draft off for pixel-level comparisons. Enabling Screen always rebuilds at full resolution. A draft can never be applied or exported as an output.</p>
+<p>The dialog can reuse completed luminance, starless color, stellar midtones and cleaned-star stages. For example, changing Target allows reuse of all four. A new P90 goal can reuse the luminance adjustment. The script rechecks input samples, color profiles and working spaces. Its in-memory cache keeps at most one result per stage within a 1 GiB pixel budget. Large results can be recalculated. Reset or closing the dialog releases the cache.</p>
 <p>For large images, turn off <strong>Auto preview</strong> to make several edits before processing. Click the circular arrow, <strong>Refresh preview</strong>, when ready. The same button refreshes either view according to the Screen stars switch. If you stop a calculation, click the arrow to retry or change a setting to start a new automatic update. Changing the output destination or blink interval does not require reprocessing.</p>
    </div>
 </div>
@@ -255,7 +257,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:54:05 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:56:25 UTC</p>
 </div>
 <br/>
 <br/>
