@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin and open matching plate-solved views with optional annotations.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.13.0"
+#define VERSION "0.14.0"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.13.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 0.14.0 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.13.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.14.0', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  The matching view stays unsaved.';
 const SF_RAD = Math.PI / 180;
@@ -1427,7 +1427,7 @@ class SkyframeCanvas extends Control {
    inspection() {
       const p = this.output, f = this.frame, point = this.focusPoint;
       const w = p ? p.width : f.W, h = p ? p.height : f.H;
-      const fit = p ? Math.min(this.width/w,this.height/h) : this.layoutForFrame().scale;
+      const fit = Math.min(100,p ? Math.min(this.width/w,this.height/h) : this.layoutForFrame().scale);
       return {w,h,fit,scale:point ? point.scale : fit,x:point ? point.x : w/2,y:point ? point.y : h/2,
               angle:p ? 0 : f.angle,mirror:!p && f.mirror};
    }
@@ -1455,7 +1455,7 @@ class SkyframeCanvas extends Control {
    stepZoom(direction,x,y) {
       const v = this.inspection(), level = Math.log2(v.scale);
       const next = direction>0 ? Math.floor(level)+1 : Math.ceil(level)-1;
-      const scale = Math.pow(2,Math.min(4,next));
+      const scale = Math.min(100,Math.pow(2,next));
       if (direction<0 && v.fit<=1 && scale<=v.fit) this.resetZoom();
       else if (direction<0 && v.fit>1 && scale<1) this.zoomAt(1,x,y);
       else if (direction<0 || scale>v.scale) this.zoomAt(scale,x,y);
@@ -1491,7 +1491,7 @@ class SkyframeCanvas extends Control {
          try {
             g.clipRect = new Rect(left,0,right,this.height);
             g.clipping = true;
-            g.smoothInterpolation = !this.focusPoint || v.scale<1;
+            g.smoothInterpolation = v.scale<1;
             g.translateTransformation(this.width/2,this.height/2);
             g.scaleTransformation(v.scale,v.scale);
             g.translateTransformation(-v.x,-v.y);
@@ -1536,7 +1536,7 @@ class SkyframeCanvas extends Control {
          w = this.tile.x1-x; h = this.tile.y1-y;
       }
       g.pushState();
-      g.smoothInterpolation = !this.focusPoint || v.scale<1;
+      g.smoothInterpolation = v.scale<1;
       g.translateTransformation(this.width/2,this.height/2);
       g.rotateTransformation(-v.angle*SF_RAD);
       g.scaleTransformation((v.mirror ? -1 : 1)*v.scale,v.scale);
@@ -1860,9 +1860,9 @@ class SkyframeDialog extends Dialog {
             sfDegrees(Math.atan2(dy,dx)/SF_RAD)+' from horizontal' : this.traceHint;
       };
       this.zoomLabel = sfLabel(this,'Fit');
-      this.zoomLabel.setFixedWidth(this.font.width('1600%')+this.logicalPixelsToPhysical(6));
+      this.zoomLabel.setFixedWidth(this.font.width('10000%')+this.logicalPixelsToPhysical(6));
       this.zoomOut = sfIcon(this,'icons/zoom-out','Zoom out.',()=>this.canvas.stepZoom(-1));
-      this.zoomIn = sfIcon(this,'icons/zoom-in','Zoom in. Scroll over a star to zoom around it.',()=>this.canvas.stepZoom(1));
+      this.zoomIn = sfIcon(this,'icons/zoom-in','Zoom in up to 100:1. Scroll over a star to zoom around it.',()=>this.canvas.stepZoom(1));
       this.zoomOne = sfIcon(this,'icons/zoom-1-1','Display one image pixel per screen pixel.',()=>this.canvas.zoomAt(1));
       this.zoomFit = sfIcon(this,'toolbar/view-zoom-fit','Fit the full image and center it.',()=>this.canvas.resetZoom());
       this.zoomTools = [this.zoomLabel,this.zoomOut,this.zoomIn,this.zoomOne,this.zoomFit];
