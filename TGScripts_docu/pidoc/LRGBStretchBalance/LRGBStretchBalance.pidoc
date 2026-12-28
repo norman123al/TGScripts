@@ -4,7 +4,7 @@
 \brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
 
 \description{
-LRGB Stretch Balance 0.7.1 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+LRGB Stretch Balance 0.7.2 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
 
 LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
 
@@ -12,7 +12,7 @@ LRGBCombination receives the stretched L as its only source channel and uses the
 }
 
 \section{Prepare the images}{
-Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.7.1 was tested with PixInsight 1.9.6 build 1727.
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.7.2 was tested with PixInsight 1.9.6 build 1727.
 
 For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
 
@@ -56,11 +56,15 @@ The icon stores the input view identifiers and dimensions, sky reference, MAS se
 
 Open the icon globally to restore the dialog. Check the inputs and select \s{Build preview}. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to \s{Manual}, then drag the triangle.
 
-The script selects open images with matching identifiers, dimensions and color type. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, \s{Saved sky rectangle} retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.
+Desktop icons and unlinked library inputs use the view identifier, dimensions and color type to select an open image. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, \s{Saved sky rectangle} retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.
+
+You can save a setup with just L or RGB and its sky preview. When you reopen it, the other input stays unassigned. Selecting an image on the same pixel grid keeps the sky rectangle. If the grids differ, the script resets the sky reference to Automatic and warns you.
 }
 
 \section{If a saved setup is rejected}{
 The script checks desktop and library icons before loading or saving them. It checks the processing limits, MAS values, image references, sky rectangle and display settings together. A warning identifies invalid fields and gives their allowed ranges. The script stops before loading any part of an invalid setup. Neither input image changes.
+
+Each assigned image must be at least 128 by 128 pixels. When both are assigned, their widths and heights must match. Presets with no assigned images are valid.
 
 \s{When saving,} correct the listed settings and try again. In Manual mode, keep both MAS targets at or below the Background limit. Automatic mode recalculates the targets when you build a preview. A failed settings check leaves any existing library file intact.
 
@@ -77,6 +81,10 @@ On PixInsight 1.9.6 build 1727 or later, click \s{Save library} beside the blue 
 \s{Reuse on other images} removes input identifiers, dimensions, sky coordinates and file references from both icons. This lets you keep the settings for another target. Check the new inputs and automatic sky reference when you reopen the preset.
 
 \s{Optional image references} link to saved, unmodified local images. Each file must contain one image. Both boxes start unchecked. Save any changes to the linear images before opening the script if you want to link them. Enter optional processing notes to include in the library description.
+
+For each checked reference, both process icons store the linked file path. The script selects an input only when exactly one unmodified open image matches that file, its saved dimensions and its color type. A renamed view can still match. If no image matches or several match, the input stays unselected. Choose the correct image manually and check the sky reference. Unchecked inputs and reusable presets store no image paths.
+
+Libraries created before version 0.7.2 identify images by view ID. To enable file matching, verify the inputs and save a new library with the desired references checked. Use version 0.7.2 or later to open the linked setups.
 
 Click the disk button and choose a new .xpsm file outside the PixInsight installation. Replacing a file replaces its entire contents. To add more settings to an existing library, drag \s{New Instance} into its open window.
 

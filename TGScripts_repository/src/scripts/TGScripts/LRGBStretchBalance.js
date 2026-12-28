@@ -6,13 +6,15 @@
 #include <pjsr/controls/ImageView.js>
 #include "lib/TGFileProtection.js"
 
-/* LRGB Stretch Balance 0.7.1 | TG Scripts | PixInsight 1.9.5+, V8
+/* LRGB Stretch Balance 0.7.2 | TG Scripts | PixInsight 1.9.5+, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.7.1';
+const LSB_VERSION = '0.7.2';
 const LSB_INSTANCE_FORMAT = 1;
+// Keep linked setups distinct so 0.7.1 cannot silently restore them by ID.
+const LSB_LINKED_FORMAT = 2;
 const LSB_DIFFERENCE = 4;
 const LSB_LIMITS = 5;
 const LSB_SKY = 6;
@@ -55,15 +57,22 @@ function lsbUnchanged(state) {
    lsbCheck(Object.keys(s).every(k=>k==='view' || s[k]===state[k]) && v.image.isReal,
       'The input '+state.id+' changed. Build a fresh preview.');
 }
+// Applies to both live images and the dimensions stored in process icons.
+function lsbGridError(a,b) {
+   if ([a,b].some(im=>im && Math.min(im.width,im.height)<128))
+      return 'Use images of at least 128 by 128 pixels.';
+   if (a && b && (a.width!==b.width || a.height!==b.height))
+      return 'Register RGB to the L pixel grid and crop both to identical dimensions. Binning alone cannot define the alignment.';
+   return '';
+}
 function lsbValidate(l,rgb,o) {
    lsbCheck([l,rgb].every(v=>lsbExists(v) && v.isMainView),'Choose both main images.');
    const a=l.image, b=rgb.image;
    lsbCheck(!a.isColor && a.numberOfChannels===1 && b.colorSpace===ColorSpace.RGB && b.numberOfChannels===3,
       'Use a single-channel L and a three-channel RGB without alpha channels.');
    lsbCheck(a.isReal && b.isReal,'Convert both inputs to 32- or 64-bit floating point first.');
-   lsbCheck(a.width===b.width && a.height===b.height,
-      'Register RGB to the L pixel grid and crop both to identical dimensions. Binning alone cannot define the alignment.');
-   lsbCheck(Math.min(a.width,a.height)>=128,'Use images of at least 128 by 128 pixels.');
+   const gridError=lsbGridError(a,b);
+   lsbCheck(!gridError,gridError);
    lsbCheck(o.ceiling>=0.01 && o.ceiling<=0.50 && o.saturation>=0.1 && o.saturation<=1 && o.rise>=0 && o.rise<=1,
       'Check the background and saturation limits.');
    if (o.localContrast) {
@@ -803,7 +812,9 @@ function lsbValidateInstance(saved) {
          }
       }
    }
-   lsbCheck(saved.formatVersion===LSB_INSTANCE_FORMAT,
+   const linked=saved.formatVersion===LSB_LINKED_FORMAT;
+   lsbCheck(saved.formatVersion===LSB_INSTANCE_FORMAT ||
+      (linked && (saved.lView?.filePath || saved.rgbView?.filePath)),
       'Unsupported LRGB Stretch Balance settings format. Open this icon with a compatible script version.');
 
    const errors=[];
@@ -854,8 +865,14 @@ function lsbValidateInstance(saved) {
       if (!record(ref) || typeof ref.id!=='string' || !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(ref.id) ||
           ![ref.width,ref.height].every(x=>Number.isSafeInteger(x) && x>0))
          errors.push(name+' requires a valid main image ID and positive integer dimensions.');
-      else views.push(ref);
+      else {
+         views.push(ref);
+         if ('filePath' in ref && (!linked || !lsbLocalPath(ref.filePath)))
+            errors.push(name+' has an invalid local file reference.');
+      }
    }
+   const gridError=lsbGridError(...views);
+   if (gridError) errors.push(gridError);
    const r=saved.roi;
    if (r!==null && (!record(r) || ![r.x,r.y,r.w,r.h].every(Number.isSafeInteger) ||
        r.x<0 || r.y<0 || r.w<16 || r.h<16 || !views.length ||
@@ -910,11 +927,38 @@ function lsbXML(text) {
    return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+function lsbLocalPath(path) {
+   return typeof path==='string' && !/[\x00-\x1f]/.test(path) &&
+      /^(?:[A-Za-z]:)?\/(?!\/)/.test(path.replace(/\\/g,'/'));
+}
 function lsbLinkPath(view) {
    if (!lsbExists(view) || !view.isMainView) return '';
    const w=view.window, path=w.filePath;
-   return !w.isNew && !w.isModified && !w.fileURL && path &&
-      /^(?:[A-Za-z]:)?\/(?!\/)/.test(path.replace(/\\/g,'/')) ? path : '';
+   return !w.isNew && !w.isModified && !w.fileURL && lsbLocalPath(path) ? path : '';
+}
+
+function lsbResolveInput(ref,color) {
+   const matches=v=>lsbExists(v) && v.isMainView && v.image.isColor===color &&
+      v.image.width===ref.width && v.image.height===ref.height;
+   if (!ref.filePath) {
+      const v=View.viewById(ref.id);
+      return matches(v) ? v : null;
+   }
+   // A renamed view can reopen under a new ID. Never use the old ID to
+   // break a tie, or as a fallback when a linked file is unavailable.
+   let found=null;
+   for (const w of ImageWindow.windows) {
+      const v=w.mainView;
+      if (!matches(v)) continue;
+      const path=lsbLinkPath(v);
+      if (!path) continue;
+      try {
+         if (!File.exists(path) || !File.sameFile(path,ref.filePath)) continue;
+      } catch(e) { continue; }
+      if (found) return null;
+      found=v;
+   }
+   return found;
 }
 
 function lsbImageReference(view,path) {
@@ -941,8 +985,13 @@ function lsbLibraryXML(owner,options,id) {
          (24+Math.floor(i/2)*96)+'">'+xml+'</item>');
    }
    if (!options.portable) {
-      if (options.lPath) add('Luminance','imageReference',lsbImageReference(owner.l.currentView,options.lPath));
-      if (options.rgbPath) add('RGB','imageReference',lsbImageReference(owner.rgb.currentView,options.rgbPath));
+      for (const [name,view,ref,path] of [['Luminance',owner.l.currentView,saved.lView,options.lPath],
+                                        ['RGB',owner.rgb.currentView,saved.rgbView,options.rgbPath]]) {
+         if (!path) continue;
+         add(name,'imageReference',lsbImageReference(view,path));
+         saved.formatVersion=LSB_LINKED_FORMAT;
+         ref.filePath=path;
+      }
    }
    function preset(settings) {
       if (options.portable) {
@@ -1273,7 +1322,15 @@ class LSBDialog extends Dialog {
       this.sizer.add(lsbRow(this.panel,[this.tabs,100]),100);
       this.sizer.add(this.status);
       this.sizer.add(lsbRow(this.instance,...(this.library?[this.library]:[]),this.reset,null,this.preview,this.apply,this.closeButton,this.help));
-      this.l.onViewSelected=this.rgb.onViewSelected=()=>{this.references();this.invalidate();};
+      this.l.onViewSelected=this.rgb.onViewSelected=()=>{
+         // Carry a one-input reference across selection of its partner only.
+         const completing=this.singleInput && lsbExists(this.l.currentView) && lsbExists(this.rgb.currentView);
+         const r=completing ? this.regions[this.roi.currentItem] : null;
+         this.references(r,r ? this.roi.itemText(this.roi.currentItem) : '');
+         this.invalidate();
+         if (r && !this.roi.currentItem)
+            this.status.text='Sky reference reset to Automatic. Check that the selected images share the same pixel grid.';
+      };
       this.roi.onItemSelected=this.mode.onItemSelected=this.enhance.onCheck=this.mask.onCheck=()=>this.invalidate();
       this.onClose=()=>{if (this.running) { this.interrupted=true; return false; } this.setBlinking(false); return true;};
       this.defaults();
@@ -1300,36 +1357,20 @@ class LSBDialog extends Dialog {
       saved=lsbValidateInstance(saved);
       const missing=[];
       for (const [list,ref,color] of [[this.l,saved.lView,false],[this.rgb,saved.rgbView,true]]) {
-         if (!ref) continue;
-         const v=View.viewById(ref.id);
-         if (lsbExists(v) && v.isMainView && v.image.isColor===color &&
-             v.image.width===ref.width && v.image.height===ref.height)
-            list.currentView=v;
+         if (!ref) {
+            // A partial setup leaves its other input for the user to select.
+            if (saved.lView || saved.rgbView) list.currentView=new View;
+            continue;
+         }
+         const v=lsbResolveInput(ref,color);
+         if (v) list.currentView=v;
          else {
             // Never silently substitute the only other open image.
             list.currentView=new View;
             missing.push(color ? 'RGB target' : 'luminance');
          }
       }
-      this.references();
-      const r=saved.roi;
-      if (r && !missing.length) {
-         const view=this.rgb.currentView;
-         if (lsbExists(view) && [r.x,r.y,r.w,r.h].every(Number.isInteger) &&
-             r.x>=0 && r.y>=0 && r.w>=16 && r.h>=16 &&
-             r.x+r.w<=view.image.width && r.y+r.h<=view.image.height) {
-            let index=this.regions.findIndex((box,i)=>box && this.roi.itemText(i)===saved.skyName &&
-               box.x===r.x && box.y===r.y && box.w===r.w && box.h===r.h);
-            if (index<0) {
-               // Previews need not survive reopening an image. Keep the saved
-               // coordinates without creating a preview on either original.
-               index=this.regions.length;
-               this.regions.push(r);
-               this.roi.addItem('Saved sky rectangle');
-            }
-            this.roi.currentItem=index;
-         }
-      }
+      this.references(missing.length ? null : saved.roi,saved.skyName);
       this.mode.currentItem=saved.auto ? 0 : 1;
       this.ceiling.setValue(saved.ceiling); this.saturation.setValue(saved.saturation); this.rise.setValue(saved.rise);
       this.setParameters(saved);
@@ -1340,15 +1381,15 @@ class LSBDialog extends Dialog {
       this.splitPosition=saved.splitPosition;
       this.invalidate();
       if (missing.length)
-         this.status.text='Saved image unavailable or changed. Select '+missing.join(' and ')+' and check the sky reference.';
-      else if (r && !this.roi.currentItem)
+         this.status.text='Saved image unavailable, changed or ambiguous. Select '+missing.join(' and ')+' manually and check the sky reference.';
+      else if (saved.roi && !this.roi.currentItem)
          this.status.text='Saved sky rectangle unavailable. Check the automatic sky reference before applying.';
    }
-   references() {
+   references(region=null,skyName='') {
       this.regions=[null]; this.roi.clear(); this.roi.addItem('Automatic');
-      for (const list of [this.rgb,this.l]) {
-         const v=list.currentView;
-         if (!lsbExists(v)) continue;
+      const inputs=[this.rgb.currentView,this.l.currentView].filter(lsbExists);
+      this.singleInput=inputs.length===1;
+      for (const v of inputs) {
          for (const p of v.window.previews) {
             const r=v.window.previewRect(p);
             this.regions.push({x:r.x0,y:r.y0,w:r.width,h:r.height});
@@ -1356,6 +1397,19 @@ class LSBDialog extends Dialog {
          }
       }
       this.roi.currentItem=0;
+      if (!region || !inputs.length || lsbGridError(...inputs.map(v=>v.image))) return;
+      const {x,y,w,h}=region;
+      if (x<0 || y<0 || w<16 || h<16 ||
+          inputs.some(v=>x+w>v.image.width || y+h>v.image.height)) return;
+      let index=this.regions.findIndex((box,i)=>box && this.roi.itemText(i)===skyName &&
+         box.x===x && box.y===y && box.w===w && box.h===h);
+      if (index<0) {
+         // Reuse the saved coordinates without editing either input's previews.
+         index=this.regions.length;
+         this.regions.push(region);
+         this.roi.addItem('Saved sky rectangle');
+      }
+      this.roi.currentItem=index;
    }
    setParameters(p) {
       // Automatic MAS updates only the stretch fields, preserving this choice.
