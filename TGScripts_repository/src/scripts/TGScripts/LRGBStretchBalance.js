@@ -6,12 +6,13 @@
 #include <pjsr/controls/ImageView.js>
 #include "lib/TGFileProtection.js"
 
-/* LRGB Stretch Balance 0.7.0 | TG Scripts | PixInsight 1.9.5+, V8
+/* LRGB Stretch Balance 0.7.1 | TG Scripts | PixInsight 1.9.5+, V8
  * All trials use hidden windows. Only the explicit Apply action writes to RGB.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.7.0';
+const LSB_VERSION = '0.7.1';
+const LSB_INSTANCE_FORMAT = 1;
 const LSB_DIFFERENCE = 4;
 const LSB_LIMITS = 5;
 const LSB_SKY = 6;
@@ -23,6 +24,11 @@ const LSB_BLINK_INTERVAL = 0.75;
 const LSB_TITLE = 'LRGB Stretch Balance';
 const LSB_FILE = #__FILE__;
 const LSB_SCALES = [8,16,32,64,128,256,512,1024];
+// Minimum, maximum and display precision shared by the controls and saved settings.
+const LSB_RANGES = {
+   ceiling:[0.010,0.500,3], saturation:[0.10,1,2], target:[0.001,0.500,3],
+   unit:[0,1,2], contrast:[0.01,1,2], interval:[0.10,10,2]
+};
 
 function lsbDefaults() {
    const mas = {target:0.080, aggression:0.55, compression:0.50, recovery:0.80, scale:256};
@@ -779,34 +785,109 @@ function lsbInstallSplit(dialog) {
    return clear;
 }
 
+// Check the complete setup before any NumericEdit can clamp a value or a
+// view lookup can change a selection. The same checks guard both exports.
+function lsbValidateInstance(saved) {
+   const record=x=>x!==null && typeof x==='object' && !Array.isArray(x);
+   lsbCheck(record(saved),'Cannot read this process icon. Expected an LRGB Stretch Balance setup.');
+   if (!('formatVersion' in saved)) {
+      // Versions through 0.7.0 wrote unversioned settings. Older icons lack
+      // whole groups of controls, never just one member of a group.
+      saved={...saved,formatVersion:LSB_INSTANCE_FORMAT};
+      if (!('localContrast' in saved) && !('contrastAmount' in saved)) {
+         saved.localContrast=false;
+         saved.contrastAmount=lsbDefaults().contrastAmount;
+         if (!('split' in saved) && !('splitPosition' in saved)) {
+            saved.split=false;
+            saved.splitPosition=0.5;
+         }
+      }
+   }
+   lsbCheck(saved.formatVersion===LSB_INSTANCE_FORMAT,
+      'Unsupported LRGB Stretch Balance settings format. Open this icon with a compatible script version.');
+
+   const errors=[];
+   function range(label,value,[lo,hi,digits]) {
+      if (Number.isFinite(value) && value>=lo && value<=hi) return true;
+      const actual=Number.isFinite(value) ? ' ('+value+')' : '';
+      errors.push(label+actual+' must be a number from '+lo.toFixed(digits)+' to '+hi.toFixed(digits)+'.');
+      return false;
+   }
+   function flag(label,value) {
+      if (typeof value!=='boolean') errors.push(label+' must be on or off.');
+   }
+   flag('Automatic mode',saved.auto);
+   const validLimit=range('Background',saved.ceiling,LSB_RANGES.ceiling);
+   range('Saturation',saved.saturation,LSB_RANGES.saturation);
+   range('Max. saturation increase',saved.rise,LSB_RANGES.unit);
+   flag('Local contrast on L',saved.localContrast);
+   range('Local contrast amount',saved.contrastAmount,LSB_RANGES.contrast);
+   if (saved.localContrast===true && !LSB_HAS_CONTRAST)
+      errors.push('Local contrast requires LocalContrastTransformation on PixInsight 1.9.6 build 1727 or later.');
+   for (const [channel,p] of [['L',saved.l],['RGB',saved.rgb]]) {
+      if (!record(p)) { errors.push('Missing or invalid '+channel+' MAS settings.'); continue; }
+      if (range(channel+' target background',p.target,LSB_RANGES.target) &&
+          saved.auto===false && validLimit && p.target>saved.ceiling+1e-9)
+         errors.push(channel+' target background ('+p.target+') exceeds the Background limit ('+saved.ceiling+') in Manual mode.');
+      range(channel+' aggressiveness',p.aggression,LSB_RANGES.unit);
+      range(channel+' range compression',p.compression,LSB_RANGES.unit);
+      range(channel+' contrast recovery',p.recovery,LSB_RANGES.unit);
+      if (!LSB_SCALES.includes(p.scale))
+         errors.push(channel+' scale separation must be one of '+LSB_SCALES.join(', ')+' pixels.');
+      if (channel==='RGB') {
+         flag('Enhance RGB saturation',p.enhance);
+         range('RGB saturation amount',p.amount,LSB_RANGES.unit);
+         range('RGB saturation boost',p.boost,LSB_RANGES.unit);
+         flag('MAS lightness mask',p.mask);
+      }
+   }
+   range('Blink interval (s)',saved.interval,LSB_RANGES.interval);
+   flag('Split view',saved.split);
+   range('Split divider position',saved.splitPosition,LSB_RANGES.unit);
+   if (LSB_LABELS.indexOf(saved.comparison)<1 &&
+       !(saved.comparison===LSB_CONTRAST_LABEL && saved.localContrast===true))
+      errors.push('The selected comparison is unavailable for these settings.');
+
+   const views=[];
+   for (const [name,ref] of [['Luminance',saved.lView],['RGB target',saved.rgbView]]) {
+      if (ref===null) continue; // An unassigned input is valid in a reusable preset.
+      if (!record(ref) || typeof ref.id!=='string' || !/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(ref.id) ||
+          ![ref.width,ref.height].every(x=>Number.isSafeInteger(x) && x>0))
+         errors.push(name+' requires a valid main image ID and positive integer dimensions.');
+      else views.push(ref);
+   }
+   const r=saved.roi;
+   if (r!==null && (!record(r) || ![r.x,r.y,r.w,r.h].every(Number.isSafeInteger) ||
+       r.x<0 || r.y<0 || r.w<16 || r.h<16 || !views.length ||
+       views.some(v=>r.x>v.width-r.w || r.y>v.height-r.h)))
+      errors.push('The sky rectangle must be at least 16 × 16 pixels and fit inside the saved images.');
+   if ('skyName' in saved && (typeof saved.skyName!=='string' || !saved.skyName.trim() || !r))
+      errors.push('The sky reference name requires a saved sky rectangle.');
+   if (errors.length)
+      throw new Error('Invalid LRGB Stretch Balance settings.\n\n'+errors.join('\n'));
+   return saved;
+}
+
 // Keep the nested MAS settings and sky rectangle together as a single Script
 // parameter. Base64 keeps JSON punctuation out of the process argument list.
 function lsbReadInstance() {
    if (!Parameters.has('lsbSettings')) return null;
+   let saved;
    try {
-      const saved=JSON.parse(ByteArray.fromBase64(Parameters.getString('lsbSettings')).utf8ToString());
-      const defaults=lsbDefaults();
-      // Icons created before 0.7.0 always used the MAS output directly.
-      if (!('localContrast' in saved) && !('contrastAmount' in saved)) {
-         saved.localContrast=false;
-         saved.contrastAmount=defaults.contrastAmount;
-      }
-      for (const [values,expected] of [[saved,defaults],[saved.l,defaults.l],[saved.rgb,defaults.rgb]])
-         for (const [key,value] of Object.entries(expected)) {
-            if (typeof value==='boolean' && typeof values[key]!=='boolean' ||
-                typeof value==='number' && !Number.isFinite(values[key])) throw Error();
-         }
-      if (!LSB_SCALES.includes(saved.l.scale) || !LSB_SCALES.includes(saved.rgb.scale) ||
-          !Number.isFinite(saved.interval) || saved.interval<0.1 || saved.interval>10 ||
-          saved.contrastAmount<0.01 || saved.contrastAmount>1) throw Error();
-      return saved;
+      const payload=Parameters.getString('lsbSettings');
+      const json=ByteArray.fromBase64(payload).utf8ToString();
+      if (ByteArray.stringToUTF8(json).toBase64()!==payload) throw Error();
+      saved=JSON.parse(json);
    } catch(e) {
-      throw new Error('Cannot read this LRGB Stretch Balance process icon. Create a new instance from the script.');
+      throw new Error('Cannot read this LRGB Stretch Balance process icon. The saved settings are damaged.');
    }
+   return lsbValidateInstance(saved);
 }
 
 function lsbStoreInstance(settings) {
-   Parameters.set('lsbSettings',ByteArray.stringToUTF8(JSON.stringify(settings)).toBase64());
+   const payload=ByteArray.stringToUTF8(JSON.stringify(lsbValidateInstance(settings))).toBase64();
+   Parameters.clear();
+   Parameters.set('lsbSettings',payload);
 }
 
 // Let PixInsight serialize the current script, including its actual path and
@@ -815,7 +896,6 @@ function lsbLibraryProcess(settings) {
    const previous=(new Script).parameters;
    try {
       // Do not copy unrelated launch parameters into a shareable preset.
-      Parameters.clear();
       lsbStoreInstance(settings);
       const xml=(new Script).toSource('XPSM 1.0').trim();
       lsbCheck(/^<instance\b[^>]*\bclass="Script"/.test(xml),'PixInsight could not serialize this script.');
@@ -1000,7 +1080,7 @@ class LSBDialog extends Dialog {
       const fieldWidth=Math.max(this.font.width('0.0000')+Math.round(17*scale),Math.round(74*scale));
       const width=nameWidth+fieldWidth*2+Math.round(38*scale);
       this.panel.setFixedWidth(width);
-      const number=(parent,lo,hi,digits,tip)=>{
+      const number=(parent,[lo,hi,digits],tip)=>{
          const n=new NumericEdit(parent); n.label.hide(); n.autoEditWidth=false;
          n.setRange(lo,hi); n.setPrecision(digits); n.enableFixedPrecision(true);
          n.edit.setFixedWidth(fieldWidth); n.setFixedWidth(fieldWidth);
@@ -1024,9 +1104,9 @@ class LSBDialog extends Dialog {
       addField(g,'Sky reference',this.roi);
       this.panel.sizer.add(g);
       g=lsbBox(this.panel,'Protection limits');
-      this.ceiling=number(g,0.01,0.5,3,'Maximum reference median, checked for stretched L and each RGB channel before and after the merge.');
-      this.saturation=number(g,0.10,1,2,'Maximum allowed HSV saturation at every pixel of the accepted result.');
-      this.rise=number(g,0,1,2,'Limit the increase over the stretched RGB saturation at each pixel. Zero allows no increase. One uses only the absolute limit.');
+      this.ceiling=number(g,LSB_RANGES.ceiling,'Maximum reference median, checked for stretched L and each RGB channel before and after the merge.');
+      this.saturation=number(g,LSB_RANGES.saturation,'Maximum allowed HSV saturation at every pixel of the accepted result.');
+      this.rise=number(g,LSB_RANGES.unit,'Limit the increase over the stretched RGB saturation at each pixel. Zero allows no increase. One uses only the absolute limit.');
       g.sizer.add(lsbRow(lsbLabel(g,'Background'),null,this.ceiling));
       g.sizer.add(lsbRow(lsbLabel(g,'Saturation'),null,this.saturation));
       g.sizer.add(lsbRow(lsbLabel(g,'Max. saturation increase'),null,this.rise));
@@ -1063,7 +1143,7 @@ class LSBDialog extends Dialog {
             if (k==='scale') {
                c=lsbChoice(m,LSB_SCALES.map(String)); c.setFixedWidth(fieldWidth); c.toolTip=tip;
                c.onItemSelected=()=>this.invalidate();
-            } else c=number(m,k==='target' ? 0.001 : 0,k==='target' ? 0.5 : 1,k==='target' ? 3 : 2,tip);
+            } else c=number(m,k==='target' ? LSB_RANGES.target : LSB_RANGES.unit,tip);
             controls.push(c);
          }
          pair(name,controls[0],controls[1],tip);
@@ -1071,8 +1151,8 @@ class LSBDialog extends Dialog {
       this.enhance=new CheckBox(m); this.enhance.text='Enhance RGB saturation';
       this.enhance.toolTip='Optional MAS color enhancement before combination. The final saturation limit still applies.';
       m.sizer.add(this.enhance);
-      this.amount=number(m,0,1,2,'Strength of the optional MAS saturation enhancement.');
-      this.boost=number(m,0,1,2,'Higher values favor enhancement of less saturated colors.');
+      this.amount=number(m,LSB_RANGES.unit,'Strength of the optional MAS saturation enhancement.');
+      this.boost=number(m,LSB_RANGES.unit,'Higher values favor enhancement of less saturated colors.');
       m.sizer.add(lsbRow(lsbLabel(m,'Amount'),this.amount,null,lsbLabel(m,'Boost'),this.boost));
       this.mask=new CheckBox(m); this.mask.text='Use MAS lightness mask';
       m.sizer.add(this.mask);
@@ -1085,7 +1165,7 @@ class LSBDialog extends Dialog {
          'Requires LocalContrastTransformation on PixInsight 1.9.6 build 1727 or later.';
       this.localContrast.enabled=LSB_HAS_CONTRAST;
       this.localContrast.onCheck=()=>this.invalidate();
-      this.contrastAmount=number(this.panel,0.01,1,2,'Local contrast strength on stretched L. Start at 0.25 and check noise, star cores and color before applying.');
+      this.contrastAmount=number(this.panel,LSB_RANGES.contrast,'Local contrast strength on stretched L. Start at 0.25 and check noise, star cores and color before applying.');
       this.panel.sizer.add(lsbRow(this.localContrast,null,lsbLabel(this.panel,'Amount'),this.contrastAmount));
       this.panel.sizer.addStretch();
       this.tabs=new TabBox(this);
@@ -1110,8 +1190,9 @@ class LSBDialog extends Dialog {
       this.clearSplit=lsbInstallSplit(this);
       this.blinkInterval=new NumericEdit(page);
       this.blinkInterval.label.text='Interval (s):';
-      this.blinkInterval.setRange(0.10,10);
-      this.blinkInterval.setPrecision(2);
+      const [minInterval,maxInterval,intervalDigits]=LSB_RANGES.interval;
+      this.blinkInterval.setRange(minInterval,maxInterval);
+      this.blinkInterval.setPrecision(intervalDigits);
       this.blinkInterval.edit.setScaledFixedWidth(64);
       this.blinkInterval.toolTip='Time to show each image before switching, from 0.10 to 10 seconds.';
       this.blinkInterval.onValueUpdated=value=>this.setBlinkInterval(value);
@@ -1159,7 +1240,8 @@ class LSBDialog extends Dialog {
             this.exportInstance();
             this.newInstance();
          } catch(e) {
-            this.status.text='Could not create a process icon. '+(e.message || String(e));
+            new MessageBox('Could not create a process icon.\n\n'+(e.message || String(e)),
+               this.windowTitle,StdIcon.Warning,StdButton.Ok).execute();
          }
       };
       if (CoreApplication.versionBuild>=1727) {
@@ -1204,17 +1286,18 @@ class LSBDialog extends Dialog {
 
    instanceSettings() {
       const input=v=>lsbExists(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
-      const saved={...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
+      const saved={formatVersion:LSB_INSTANCE_FORMAT,...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
          interval:this.blinkInterval.value,comparison:this.compare.itemText(this.comparisonFrame),
          split:this.split.checked,splitPosition:this.splitPosition};
       if (saved.roi) saved.skyName=this.roi.itemText(this.roi.currentItem);
       return saved;
    }
    exportInstance() {
-      Parameters.clear();
       lsbStoreInstance(this.instanceSettings());
    }
    restoreInstance(saved) {
+      // Check direct restores as well as icons decoded from Parameters.
+      saved=lsbValidateInstance(saved);
       const missing=[];
       for (const [list,ref,color] of [[this.l,saved.lView,false],[this.rgb,saved.rgbView,true]]) {
          if (!ref) continue;
@@ -1251,10 +1334,10 @@ class LSBDialog extends Dialog {
       this.ceiling.setValue(saved.ceiling); this.saturation.setValue(saved.saturation); this.rise.setValue(saved.rise);
       this.setParameters(saved);
       this.setBlinkInterval(saved.interval);
-      this.comparisonFrame=saved.localContrast && saved.comparison===LSB_CONTRAST_LABEL ?
-         LSB_WITHOUT_CONTRAST : Math.max(1,LSB_LABELS.indexOf(saved.comparison));
-      this.split.checked=saved.split===true;
-      this.splitPosition=Number.isFinite(saved.splitPosition) ? lsbBound(saved.splitPosition,0,1) : 0.5;
+      this.comparisonFrame=saved.comparison===LSB_CONTRAST_LABEL ?
+         LSB_WITHOUT_CONTRAST : LSB_LABELS.indexOf(saved.comparison);
+      this.split.checked=saved.split;
+      this.splitPosition=saved.splitPosition;
       this.invalidate();
       if (missing.length)
          this.status.text='Saved image unavailable or changed. Select '+missing.join(' and ')+' and check the sky reference.';
@@ -1518,7 +1601,14 @@ class LSBDialog extends Dialog {
 function lsbMain() {
    CoreApplication.ensureMinimumVersion(1,9,5);
    if (Parameters.isViewTarget) throw new Error('Run '+LSB_TITLE+' globally to select both images.');
-   const dialog=new LSBDialog(lsbReadInstance());
+   let saved;
+   try { saved=lsbReadInstance(); }
+   catch(e) {
+      new MessageBox((e.message || String(e))+'\n\nNo settings were loaded. Run the script from the Script menu to create a new icon.',
+         LSB_TITLE,StdIcon.Warning,StdButton.Ok).execute();
+      return;
+   }
+   const dialog=new LSBDialog(saved);
    try { dialog.execute(); }
    finally { dialog.dispose(); }
 }

@@ -40,16 +40,17 @@
 <li class="pidoc_tocItem"><a href="#__Prepare_the_images__">3&emsp;Prepare the images</a></li>
 <li class="pidoc_tocItem"><a href="#__Split_view__">4&emsp;Split view</a></li>
 <li class="pidoc_tocItem"><a href="#__Saving_a_process_icon__">5&emsp;Saving a process icon</a></li>
-<li class="pidoc_tocItem"><a href="#__Saving_a_PixInsight_library__">6&emsp;Saving a PixInsight library</a></li>
-<li class="pidoc_tocItem"><a href="#__Choosing_the_background__">7&emsp;Choosing the background</a></li>
-<li class="pidoc_tocItem"><a href="#__Stretch_settings__">8&emsp;Stretch settings</a></li>
-<li class="pidoc_tocItem"><a href="#__Local_contrast_on_L__">9&emsp;Local contrast on L</a></li>
-<li class="pidoc_tocItem"><a href="#__Interpreting_the_color_checks__">10&emsp;Interpreting the color checks</a></li>
-<li class="pidoc_tocItem"><a href="#__Protection_by_limit__">11&emsp;Protection by limit</a></li>
-<li class="pidoc_tocItem"><a href="#__Reading_the_measurements__">12&emsp;Reading the measurements</a></li>
-<li class="pidoc_tocItem"><a href="#__If_Apply_to_RGB_is_disabled__">13&emsp;If Apply to RGB is disabled</a></li>
-<li class="pidoc_tocItem"><a href="#__Undo_masks_and_storage__">14&emsp;Undo, masks and storage</a></li>
-<li class="pidoc_tocItem"><a href="#__Acknowledgment__">15&emsp;Acknowledgment</a></li>
+<li class="pidoc_tocItem"><a href="#__If_a_saved_setup_is_rejected__">6&emsp;If a saved setup is rejected</a></li>
+<li class="pidoc_tocItem"><a href="#__Saving_a_PixInsight_library__">7&emsp;Saving a PixInsight library</a></li>
+<li class="pidoc_tocItem"><a href="#__Choosing_the_background__">8&emsp;Choosing the background</a></li>
+<li class="pidoc_tocItem"><a href="#__Stretch_settings__">9&emsp;Stretch settings</a></li>
+<li class="pidoc_tocItem"><a href="#__Local_contrast_on_L__">10&emsp;Local contrast on L</a></li>
+<li class="pidoc_tocItem"><a href="#__Interpreting_the_color_checks__">11&emsp;Interpreting the color checks</a></li>
+<li class="pidoc_tocItem"><a href="#__Protection_by_limit__">12&emsp;Protection by limit</a></li>
+<li class="pidoc_tocItem"><a href="#__Reading_the_measurements__">13&emsp;Reading the measurements</a></li>
+<li class="pidoc_tocItem"><a href="#__If_Apply_to_RGB_is_disabled__">14&emsp;If Apply to RGB is disabled</a></li>
+<li class="pidoc_tocItem"><a href="#__Undo_masks_and_storage__">15&emsp;Undo, masks and storage</a></li>
+<li class="pidoc_tocItem"><a href="#__Acknowledgment__">16&emsp;Acknowledgment</a></li>
 </ul>
 </div>
 
@@ -59,7 +60,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>LRGB Stretch Balance 0.7.0 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
+<p>LRGB Stretch Balance 0.7.1 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
 <p>LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.</p>
 <p><strong>Only Apply to RGB changes an input.</strong> It writes the reviewed full-resolution image to the selected RGB window. The L image stays linear.</p>
    </div>
@@ -84,7 +85,7 @@
    <h3 class="pidoc_sectionTitle">3&emsp;Prepare the images</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Prepare_the_images', this );">[hide]</p>
    <div id="Prepare_the_images">
-<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.7.0 was tested with PixInsight 1.9.6 build 1727.</p>
+<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.7.1 was tested with PixInsight 1.9.6 build 1727.</p>
 <p>For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.</p>
 <p>Finish the linear processing, including background removal, color calibration such as SPCC on RGB, denoising and deconvolution. Use a single-channel L image and a three-channel RGB image in 32-bit or 64-bit floating point without alpha channels. Both must be at least 128 by 128 pixels. A screen transfer function (STF) is fine. The script reads the actual samples.</p>
 <p>If the field contains extended dust, consider marking a representative patch of sky with a PixInsight preview on either image before starting. Avoid stars, dark dust lanes, clipping and registration borders.</p>
@@ -107,14 +108,25 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Saving_a_process_icon', this );">[hide]</p>
    <div id="Saving_a_process_icon">
 <p>Drag the blue <strong>New Instance</strong> triangle at the bottom left of the dialog onto an empty area of the PixInsight desktop. You can save the current settings before or after building a preview. Dragging stops blinking and leaves both images unchanged.</p>
-<p>The icon stores the input view identifiers and dimensions, sky reference, MAS settings, local contrast setting and amount, protection limits, blink interval, comparison choice, split mode and divider position. Icons made before version 0.7.0 open with local contrast off. The icon contains no image or preview pixels. To keep it across sessions, save the process icons or the PixInsight project.</p>
+<p>The icon stores the input view identifiers and dimensions, sky reference, MAS settings, local contrast setting and amount, protection limits, blink interval, comparison choice, split mode and divider position. The icon contains no image or preview pixels. To keep it across sessions, save the process icons or the PixInsight project.</p>
 <p>Open the icon globally to restore the dialog. Check the inputs and select <strong>Build preview</strong>. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to <strong>Manual</strong>, then drag the triangle.</p>
 <p>The script selects open images with matching identifiers, dimensions and color type. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, <strong>Saved sky rectangle</strong> retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.</p>
    </div>
 </div>
 
+<div class="pidoc_section" id="__If_a_saved_setup_is_rejected__">
+   <h3 class="pidoc_sectionTitle">6&emsp;If a saved setup is rejected</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'If_a_saved_setup_is_rejected', this );">[hide]</p>
+   <div id="If_a_saved_setup_is_rejected">
+<p>The script checks desktop and library icons before loading or saving them. It checks the processing limits, MAS values, image references, sky rectangle and display settings together. A warning identifies invalid fields and gives their allowed ranges. The script stops before loading any part of an invalid setup. Neither input image changes.</p>
+<p><strong>When saving,</strong> correct the listed settings and try again. In Manual mode, keep both MAS targets at or below the Background limit. Automatic mode recalculates the targets when you build a preview. A failed settings check leaves any existing library file intact.</p>
+<p><strong>When opening an icon,</strong> use a compatible script version if the warning reports an unsupported settings format. For a damaged icon, start the script from the Script menu, review the settings and create a new icon. Older icons that predate Split view open with the divider centered and Split view off. Icons that predate Local contrast on L open with that option off.</p>
+<p>If a valid setup refers to an image that is closed or has changed dimensions or color type, the dialog still opens. Select the input again and check the sky reference before building a preview.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Saving_a_PixInsight_library__">
-   <h3 class="pidoc_sectionTitle">6&emsp;Saving a PixInsight library</h3>
+   <h3 class="pidoc_sectionTitle">7&emsp;Saving a PixInsight library</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Saving_a_PixInsight_library', this );">[hide]</p>
    <div id="Saving_a_PixInsight_library">
 <p>On PixInsight 1.9.6 build 1727 or later, click <strong>Save library</strong> beside the blue <strong>New Instance</strong> triangle. The library always includes the current process icon. You can save the settings before applying the result and continue reviewing the same preview.</p>
@@ -127,7 +139,7 @@
 </div>
 
 <div class="pidoc_section" id="__Choosing_the_background__">
-   <h3 class="pidoc_sectionTitle">7&emsp;Choosing the background</h3>
+   <h3 class="pidoc_sectionTitle">8&emsp;Choosing the background</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Choosing_the_background', this );">[hide]</p>
    <div id="Choosing_the_background">
 <p>Automatic sky selection tests a 10 by 10 grid of interior squares. It rejects clipped or flat candidates, then ranks median brightness, brightness spread and the brightest samples separately in L, R, G and B. It favors medians near the 18th percentile of the candidate medians, with little variation and few bright outliers. L carries the same weight as R, G and B together. Both MAS stretches use the same winning square. Measurements shows its coordinates and dimensions.</p>
@@ -140,7 +152,7 @@
 </div>
 
 <div class="pidoc_section" id="__Stretch_settings__">
-   <h3 class="pidoc_sectionTitle">8&emsp;Stretch settings</h3>
+   <h3 class="pidoc_sectionTitle">9&emsp;Stretch settings</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Stretch_settings', this );">[hide]</p>
    <div id="Stretch_settings">
 <p>Automatic mode tries four RGB stretches and nine L stretches on paired samples from the field. For large inputs, sampling uses a regular stride without averaging the noise away. The search compares CIE lightness against L across different brightness ranges. It penalizes a darker L more strongly, and considers the reference level, background noise, clipping and highlight contrast. The search is a starting point for visual review. It cannot determine the artistic intent for a specific object.</p>
@@ -153,7 +165,7 @@
 </div>
 
 <div class="pidoc_section" id="__Local_contrast_on_L__">
-   <h3 class="pidoc_sectionTitle">9&emsp;Local contrast on L</h3>
+   <h3 class="pidoc_sectionTitle">10&emsp;Local contrast on L</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Local_contrast_on_L', this );">[hide]</p>
    <div id="Local_contrast_on_L">
 <p>On PixInsight 1.9.6 build 1727 or later, select <strong>Local contrast on L</strong> below the MAS controls to bring out structure in the luminance image. This option is off by default. Start with <strong>Amount</strong> at 0.25, within a range of 0.01 to 1.00. The same control works in Automatic and Manual modes.</p>
@@ -164,7 +176,7 @@
 </div>
 
 <div class="pidoc_section" id="__Interpreting_the_color_checks__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Interpreting the color checks</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Interpreting the color checks</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Interpreting_the_color_checks', this );">[hide]</p>
    <div id="Interpreting_the_color_checks">
 <p><strong>LRGB before protection</strong> shows the direct output of LRGBCombination. <strong>Protected LRGB</strong> shows the same combination after the script limits saturation. This is the image that Apply writes to RGB. Both views use exactly the same stretches and combination settings.</p>
@@ -177,7 +189,7 @@
 </div>
 
 <div class="pidoc_section" id="__Protection_by_limit__">
-   <h3 class="pidoc_sectionTitle">11&emsp;Protection by limit</h3>
+   <h3 class="pidoc_sectionTitle">12&emsp;Protection by limit</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Protection_by_limit', this );">[hide]</p>
    <div id="Protection_by_limit">
 <p>Select <strong>Protection by limit</strong> below the preview. The map uses the same stretch as <strong>Protection difference</strong>. Color identifies the limit and brightness shows the size of the correction. Black means unchanged. At reduced zoom, neighboring colors can blend. Inspect individual pixels at 1:1.</p>
@@ -189,7 +201,7 @@
 </div>
 
 <div class="pidoc_section" id="__Reading_the_measurements__">
-   <h3 class="pidoc_sectionTitle">12&emsp;Reading the measurements</h3>
+   <h3 class="pidoc_sectionTitle">13&emsp;Reading the measurements</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Reading_the_measurements', this );">[hide]</p>
    <div id="Reading_the_measurements">
 <p>The Measurements tab reports values for the last full-resolution pass.</p>
@@ -202,7 +214,7 @@
 </div>
 
 <div class="pidoc_section" id="__If_Apply_to_RGB_is_disabled__">
-   <h3 class="pidoc_sectionTitle">13&emsp;If Apply to RGB is disabled</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;If Apply to RGB is disabled</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'If_Apply_to_RGB_is_disabled', this );">[hide]</p>
    <div id="If_Apply_to_RGB_is_disabled">
 <p>Build a preview after changing the input images, sky region, background limit, stretch settings, local contrast or saturation limits. If the sky exceeds the limit, inspect the yellow rectangle, then choose a better sky reference or lower the manual targets and rebuild. Selecting a display image below the preview, stepping between views and changing the blink interval all keep the current result available.</p>
@@ -210,7 +222,7 @@
 </div>
 
 <div class="pidoc_section" id="__Undo_masks_and_storage__">
-   <h3 class="pidoc_sectionTitle">14&emsp;Undo, masks and storage</h3>
+   <h3 class="pidoc_sectionTitle">15&emsp;Undo, masks and storage</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Undo_masks_and_storage', this );">[hide]</p>
    <div id="Undo_masks_and_storage">
 <p>Previewing and comparing use hidden PixInsight windows and display bitmaps. Input masks and display stretches do not affect the calculations. Applying writes the protected pixel data over the whole RGB image in one undoable processing step. The script temporarily disables masking during this write and restores the previous mask state. It resets the RGB display STF to identity to avoid a second visual stretch. Undo restores the original linear pixels. Reapply a display STF if needed after Undo.</p>
@@ -222,7 +234,7 @@
 </div>
 
 <div class="pidoc_section" id="__Acknowledgment__">
-   <h3 class="pidoc_sectionTitle">15&emsp;Acknowledgment</h3>
+   <h3 class="pidoc_sectionTitle">16&emsp;Acknowledgment</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Acknowledgment', this );">[hide]</p>
    <div id="Acknowledgment">
 <p>This product is based on software from the PixInsight project, developed by Pleiades Astrophoto and its contributors (https://pixinsight.com/).</p>
@@ -232,7 +244,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 17:40:54 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 17:51:44 UTC</p>
 </div>
 <br/>
 <br/>

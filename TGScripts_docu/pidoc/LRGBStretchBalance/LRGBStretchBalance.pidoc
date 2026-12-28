@@ -4,7 +4,7 @@
 \brief{Match the stretches of registered linear L and RGB images, combine them and inspect where saturation protection changes the result.}
 
 \description{
-LRGB Stretch Balance 0.7.0 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
+LRGB Stretch Balance 0.7.1 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.
 
 LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.
 
@@ -12,7 +12,7 @@ LRGBCombination receives the stretched L as its only source channel and uses the
 }
 
 \section{Prepare the images}{
-Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.7.0 was tested with PixInsight 1.9.6 build 1727.
+Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.7.1 was tested with PixInsight 1.9.6 build 1727.
 
 For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.
 
@@ -52,11 +52,21 @@ You can change comparisons and move the divider without rebuilding. \s{Apply to 
 \section{Saving a process icon}{
 Drag the blue \s{New Instance} triangle at the bottom left of the dialog onto an empty area of the PixInsight desktop. You can save the current settings before or after building a preview. Dragging stops blinking and leaves both images unchanged.
 
-The icon stores the input view identifiers and dimensions, sky reference, MAS settings, local contrast setting and amount, protection limits, blink interval, comparison choice, split mode and divider position. Icons made before version 0.7.0 open with local contrast off. The icon contains no image or preview pixels. To keep it across sessions, save the process icons or the PixInsight project.
+The icon stores the input view identifiers and dimensions, sky reference, MAS settings, local contrast setting and amount, protection limits, blink interval, comparison choice, split mode and divider position. The icon contains no image or preview pixels. To keep it across sessions, save the process icons or the PixInsight project.
 
 Open the icon globally to restore the dialog. Check the inputs and select \s{Build preview}. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to \s{Manual}, then drag the triangle.
 
 The script selects open images with matching identifiers, dimensions and color type. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, \s{Saved sky rectangle} retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.
+}
+
+\section{If a saved setup is rejected}{
+The script checks desktop and library icons before loading or saving them. It checks the processing limits, MAS values, image references, sky rectangle and display settings together. A warning identifies invalid fields and gives their allowed ranges. The script stops before loading any part of an invalid setup. Neither input image changes.
+
+\s{When saving,} correct the listed settings and try again. In Manual mode, keep both MAS targets at or below the Background limit. Automatic mode recalculates the targets when you build a preview. A failed settings check leaves any existing library file intact.
+
+\s{When opening an icon,} use a compatible script version if the warning reports an unsupported settings format. For a damaged icon, start the script from the Script menu, review the settings and create a new icon. Older icons that predate Split view open with the divider centered and Split view off. Icons that predate Local contrast on L open with that option off.
+
+If a valid setup refers to an image that is closed or has changed dimensions or color type, the dialog still opens. Select the input again and check the sky reference before building a preview.
 }
 
 \section{Saving a PixInsight library}{
