@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="94ccc8f8509f47d3c029e1764733c599474873b6" type="script" releaseDate="20261227182705">
+      <package fileName="TGScripts_repository.tar.gz" sha1="69b1448df8c6b88291034eb596dd40c93af60306" type="script" releaseDate="20261228104559">
          <title>
-            TGScripts - Astro Bucket List 1.5.5
+            TGScripts - SubframeQualityReview 1.5.3
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,16 +39,13 @@
          </remove>
          <description>
             <p>
-               Astro Bucket List 1.5.5 requires PixInsight 1.9.6 build 1727 or later. Export a night of observing as a PixInsight library with reports, charts, target shortcuts and process cubes. Markdown reports and PixInsight document icons include Finder charts, altitude plots with filter sequences, imaging checklists and timing alerts.
+               SubframeQualityReview 1.5.3 requires PixInsight 1.9.6 build 1727 or later. Import WBPP instances from nested PixInsight libraries and polyhedron faces, including XPSM files with large attachments.
             </p>
             <p>
-               Export highlighted targets while planning continues. Click a single highlighted row again to clear it. Changing the selection during re-ranking no longer restores unwanted targets. Plan and library exports ask for confirmation before exporting multiple targets.
+               Compare images on all three Blink tabs with a draggable Split view divider. Optional Local contrast reveals faint detail without changing measurements. When comparing a trail mask with the original, pixels outside the mask look identical in Normal and Split views.
             </p>
             <p>
-               Create smaller process cubes by linking saved images and reports. Linked thumbnails now reflect the current file on disk. Finder charts can switch to IAU constellation abbreviations to reduce crowding, and exports preserve each target&apos;s saved labels.
-            </p>
-            <p>
-               Find now matches partial SNR G and PN G identifiers, including zero-padded latitudes. Optional local contrast in Image review brings out faint structures without changing the source image, astrometry or measurements.
+               Curvelet assist helps find faint streaks in the trail editor. An optional multiscale sky mask excludes faint stars and compact structures from the sky estimate for Object SNR. Toolbar icons and review checkmarks render more clearly on high-DPI displays.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -57,4 +54,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-27T18:28:46.243Z" encoding="Base64">0SvuTTA7O5L+pmddWFI7+l/O4XK9xKFao9wr0pW6qu+GJS9lJJoTaI+j/c2m8NVqlxkKPwmMoQBiT/THHHcfAA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-28T10:48:09.323Z" encoding="Base64">wO5za/oQ2a83wZFw/qgvKnw+5OuN8KRcHw7kbFZFMNVvohXW/NhqB4EGRrs0foNdJsgyNNkmHTAXFc5EhNMoAw==</Signature>
