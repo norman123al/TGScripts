@@ -1,8 +1,8 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.13.1
- * Native PixInsight / PJSR script; tested with PixInsight 1.9.5.
- * TG Scripts menu package. Runtime target: PixInsight 1.9.5 with V8.
+/* Star Spike Protection Mask 1.14.0
+ * Native PixInsight / PJSR script. Curvelet assist requires 1.9.6 build 1727.
+ * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
  * Works on actual image samples, not the ScreenTransferFunction display.
  * Outputs a Float32 protection mask or a median-filled image. Applying removal
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.13.1";
+var SPM_VERSION = "1.14.0";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -184,6 +184,7 @@ function SPMOptions() {
    this.adaptThresholds = true;
    this.minArms = 2;
    this.spikeContrast = 0.025;
+   this.curveletAssist = false;
    this.autoAngle = true;
    this.angleDegrees = 0;
    this.maxLength = 600;
@@ -203,18 +204,18 @@ function SPMOptions() {
  */
 var SPM_PARAMETER_TYPES = {
    minArea:"number",coreThreshold:"number",adaptThresholds:"boolean",
-   minArms:"number",spikeContrast:"number",autoAngle:"boolean",angleDegrees:"number",
+   minArms:"number",spikeContrast:"number",curveletAssist:"boolean",autoAngle:"boolean",angleDegrees:"number",
    maxLength:"number",
    coreRadiusPercent:"number",growRadius:"number",blurSigma:"number",saveAsXisf:"boolean",sourceSTF:"boolean",blinkInterval:"number",compareRemoval:"boolean",sourceId:"string"
 };
 SPMOptions.prototype.exportParameters=function() {
    SPMValidate(this);
    Parameters.clear();
-   Parameters.set("spmSchemaVersion",8);
+   Parameters.set("spmSchemaVersion",9);
    for(var key in SPM_PARAMETER_TYPES)Parameters.set(key,this[key]);
 };
 SPMOptions.prototype.importParameters=function() {
-   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>8)
+   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>9)
       throw new Error("This instance requires a newer version of Star Spike Protection Mask.");
    for(var key in SPM_PARAMETER_TYPES)if(Parameters.has(key)) {
       var type=SPM_PARAMETER_TYPES[key];
@@ -255,6 +256,9 @@ function SPMResolveSource(o,targetView) {
 function SPMCheckAbort() {
    CoreApplication.processEvents();
    if ( console.abortRequested ) throw new Error("Mask creation cancelled.");
+}
+function SPMHasCurvelets() {
+   return typeof Image.curveletBandNoise==="function";
 }
 /** Interpolated quantile of a small sample list. Sorts v in place; empty => 0. */
 function SPMQuantile(v, q) {
@@ -312,6 +316,9 @@ function SPMEngine(view, options) {
       }
    } finally {if(luminance)luminance.free();im.popSelections();}
    SPMCheckAbort();this.candidates=[];this.stars=[];this.angle=0;
+   this.useCurvelets=options.curveletAssist && SPMHasCurvelets();
+   if(options.curveletAssist && !this.useCurvelets)
+      console.warningln("Curvelet assist requires PixInsight 1.9.6 build 1727. Using standard spike detection.");
    this.calibrateCutoffs();
 }
 /** Estimate the sky and bright-star scale without applying a stretch to the
@@ -815,6 +822,64 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    return {weights:weights,confirmed:signal>=floor && prominence>=.65*floor};
 };
 
+/** Luminance above the local sky on the fitted line. Both sides of the
+ * ridge must fit in the frame, even when testing a clipped star. */
+SPMEngine.prototype.tipContrast=function(star,cs,sn,axis,r) {
+   const t=axis.offset+r*axis.slope,x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
+   const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
+   const sky=SPM_TIP_SKY_OFFSETS.map(d=>this.sample(x-d*sn,y+d*cs));
+   return sky.every(isFinite)?ridge-SPMQuantile(sky,.5):NaN;
+};
+
+/** Require local support in the unfiltered image before consulting a wider
+ * window. A bright inner arm can still dominate that window after the ridge
+ * has ended. A compact peak on the line can also dominate a short average. */
+SPMEngine.prototype.hasTipSignal=function(star,cs,sn,axis,r) {
+   const values=[];
+   for(let j=r-4;j<=Math.min(r+11,this.o.maxLength);++j) {
+      const contrast=this.tipContrast(star,cs,sn,axis,j);
+      if(isFinite(contrast))values.push(contrast);
+   }
+   if(values.length<8)return false;
+   const median=SPMQuantile(values,.5);
+   // The quantile sorts in place. Ignore a single hot pixel when testing
+   // whether a compact peak dominates the surrounding faint ridge.
+   const peak=values[values.length-2];
+   return median>=.3*this.armFloor && peak<=Math.max(6*this.armFloor,4*median);
+};
+
+/** Filter one small region around a marginal tip. Keep the original pixel
+ * grid and leave a margin around the strip to avoid filtering its boundary.
+ * Nearby sections share this tile. The native image is never a user view. */
+SPMEngine.prototype.curveletTile=function(star,cs,sn,axis,r) {
+   const reach=48,ahead=r+reach/2,t=axis.offset+ahead*axis.slope;
+   const w=Math.min(192,this.width),h=Math.min(192,this.height);
+   const x0=Math.max(0,Math.min(this.width-w,Math.round(star.x+ahead*cs-t*sn-w/2)));
+   const y0=Math.max(0,Math.min(this.height-h,Math.round(star.y+ahead*sn+t*cs-h/2)));
+   const samples=new Float32Array(w*h),rect=new Rect(0,0,w,h);
+   for(let y=0;y<h;++y) {
+      const first=(y0+y)*this.width+x0;
+      samples.set(this.a.subarray(first,first+w),y*w);
+   }
+   SPMCheckAbort();
+   const image=new Image(w,h);
+   try {
+      image.setSamples(samples,rect,0);
+      // Suppress noise at the three finest scales, preserving the residual.
+      image.curveletFilter([[2.35],[2.35],[2.35],[0,1,1]],0,16);
+      image.getSamples(samples,rect,0);
+   } finally {image.free();}
+   SPMCheckAbort();
+   // Reuse the normal strip sampler with tile-local coordinates and the
+   // source's calibrated contrast floor. No second detector pass is needed.
+   const tile=Object.create(SPMEngine.prototype);
+   tile.width=w;tile.height=h;tile.a=samples;
+   tile.armFloor=this.armFloor;tile.o=this.o;
+   tile.origin={x:star.x-x0,y:star.y-y0};
+   tile.last=r+reach;
+   return tile;
+};
+
 /** A long averaging window can still see the inner arm after its center has
  * crossed onto sky. Bound the extension by the last locally supported ridge
  * sample. The median of the same sky strips rejects a star on one flank.
@@ -824,10 +889,7 @@ SPMEngine.prototype.tipEndpoint=function(star,cs,sn,axis,length,limit) {
    let end=length;
    const recent=[],floor=.25*this.armFloor;
    for(let r=Math.max(0,length-6);r<=limit;++r) {
-      const t=axis.offset+r*axis.slope,x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
-      const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
-      const sky=SPM_TIP_SKY_OFFSETS.map(d=>this.sample(x-d*sn,y+d*cs)).filter(isFinite);
-      const contrast=sky.length===6?ridge-SPMQuantile(sky,.5):0;
+      const contrast=this.tipContrast(star,cs,sn,axis,r);
       recent.push(isFinite(contrast)?contrast:0);
       if(recent.length>7)recent.shift();
       if(r>length && contrast>=.5*floor && recent.length===7 &&
@@ -857,6 +919,21 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
       if(cut && cut.confirmed){last=sections.length-1;misses=0;}else ++misses;
       if((r>=length && misses*step >= (longArm?span:2*step)) || r===this.o.maxLength)break;
       if((sections.length&15)===0)SPMCheckAbort();
+   }
+   // Only revisit marginal sections in the original search. A filtered hit
+   // must never restart the search and connect a detached star across a gap.
+   if(this.useCurvelets && Math.min(this.width,this.height)>=32) {
+      let tile=null;
+      for(let i=0;i<sections.length;++i) {
+         const {r,cut}=sections[i];
+         if(r<length || !cut || cut.confirmed || !this.hasTipSignal(star,cs,sn,axis,r))continue;
+         if(!tile || r>tile.last)tile=this.curveletTile(star,cs,sn,axis,r);
+         const support=tile.tipSection(tile.origin,cs,sn,axis,r,32);
+         if(support && support.confirmed) {
+            cut.confirmed=true;
+            last=Math.max(last,i);
+         }
+      }
    }
    if(last<1)return {data:data,width:width};
    const tip=this.tipEndpoint(star,cs,sn,axis,length,sections[last].r);
@@ -1133,6 +1210,7 @@ SPMEngine.prototype.render=function() {
          new FITSKeyword("COMMENT","","Source: "+this.sourceId+"; selected stars: "+this.stars.length),
          new FITSKeyword("COMMENT","","Core area >= "+o.minArea+" px; core level "+this.coreLevel.toFixed(6)),
          new FITSKeyword("COMMENT","","Spike contrast "+this.armFloor.toFixed(6)+"; adaptive "+o.adaptThresholds),
+         new FITSKeyword("COMMENT","","Curvelet assist: "+(this.useCurvelets?"on":"off")),
          new FITSKeyword("COMMENT","","Luminance core radius: "+o.coreRadiusPercent+"% of measured halo radius"),
          new FITSKeyword("COMMENT","","Protected-area growth radius: "+o.growRadius+" px (disk)"),
          new FITSKeyword("COMMENT","","Whole-mask Gaussian blur: "+(o.blurSigma>0?"sigma "+o.blurSigma+" px":"off"))];
@@ -1275,6 +1353,14 @@ class SPMDialog extends Dialog {
       "Zero includes all qualifying bright stars. Two includes many clipped or asymmetric stars; three or four is stricter. Stars without detected arms receive only core protection.",this.selectionGroup);
    this.contrast=numeric("Minimum luminance contrast",'spikeContrast',.0001,.3,4,
       "Contrast needed to start a spike. On an established arm, light averaged along its straight ridge can reveal a faint tip. Adaptive thresholds use the bright-star signal and background noise.",this.spikesGroup);
+   this.curvelet=new CheckBox(this.spikesGroup);
+   this.curvelet.text="Curvelet assist";
+   this.curvelet.enabled=SPMHasCurvelets();
+   this.curvelet.checked=this.curvelet.enabled && o.curveletAssist;
+   this.curvelet.toolTip=this.curvelet.enabled?
+      "Check faint extensions of measured spikes with a directional filter. Mask widths and endpoints come from the original luminance. Adds processing time.":
+      "Curvelet assist requires PixInsight 1.9.6 build 1727 or later.";
+   this.curvelet.onCheck=function(v){o.curveletAssist=v;self.invalidate();};
    this.auto=new CheckBox(this.spikesGroup);this.auto.text="Measure spike angle automatically";this.auto.checked=o.autoAngle;
    this.auto.onCheck=function(v){o.autoAngle=v;self.angle.enabled=!v;self.invalidate();};
    this.angle=numeric("Spike-axis angle (degrees)",'angleDegrees',0,90,2,
@@ -1308,6 +1394,7 @@ class SPMDialog extends Dialog {
       for(var key in SPM_PARAMETER_TYPES)if(key!="sourceId")o[key]=defaults[key];
       for(var key in self.numericControls)self.numericControls[key].setValue(o[key]);
       self.adaptive.checked=o.adaptThresholds;
+      self.curvelet.checked=o.curveletAssist;
       self.auto.checked=o.autoAngle;self.angle.enabled=!o.autoAngle;
       self.save.checked=o.saveAsXisf;
       self.sourceView=null;self.invalidate();
@@ -1427,7 +1514,7 @@ class SPMDialog extends Dialog {
       group.sizer.margin=6;group.sizer.spacing=4;
    });
    [this.adaptive,this.area,this.core,this.arms].forEach(function(c){self.selectionGroup.sizer.add(c);});
-   [this.contrast,this.auto,this.angle,this.length].forEach(function(c){self.spikesGroup.sizer.add(c);});
+   [this.contrast,this.curvelet,this.auto,this.angle,this.length].forEach(function(c){self.spikesGroup.sizer.add(c);});
    [this.coreRadius,this.grow,this.blurSigma,this.save].forEach(function(c){self.maskGroup.sizer.add(c);});
    this.parameters.sizer=new VerticalSizer;
    this.parameters.sizer.margin=6;this.parameters.sizer.spacing=6;
