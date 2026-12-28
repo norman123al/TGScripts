@@ -75,7 +75,7 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.16.2 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.16.3 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -132,7 +132,7 @@
    <h4 class="pidoc_parameterTitle">2.6&emsp;Curvelet assist</h4>
 <p>Under Spike detection, enable Curvelet assist when the mask misses a faint extension of a visible spike. The option starts off. Compare the same star at 1:1 with the option off and on, updating the preview each time. Set growth and blur to zero to see the measured edges clearly.</p>
 <p>The script applies a directional noise filter to small, temporary copies of the image around uncertain sections of an established arm. The filter can help confirm a faint ridge along the measured straight line. The original luminance determines the protection strength, width and endpoint.</p>
-<p>The detector checks the light between sections of the spike. A sustained gap of sky ends the search, even if another star lies on the same line farther out. A bright star beside the spike can affect the background estimate on one side. In that case the opposite side helps the detector follow a continuous spike. Maximum spike length still limits the search. If the star itself is missing, adjust Star selection or Minimum luminance contrast first.</p>
+<p>The detector samples the sky on both sides of the spike to account for a brightness gradient across it. A sustained gap of sky ends the search, even if another star lies on the same line farther out. When a bright star affects the sky estimate on one side, the clearer side helps the detector follow a continuous spike. Maximum spike length still limits the search. If the star itself is missing, adjust Star selection or Minimum luminance contrast first.</p>
 <p>This extra check takes time on images with many spikes. The triangle stores the choice with the other settings. PixInsight builds without curvelet support disable the checkbox and use standard detection.</p>
 </div>
 
@@ -277,11 +277,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="B7fqWpyB9Mad0sOa" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="I9F3TUUgYR73OMhP" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="B7fqWpyB9Mad0sOa_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('B7fqWpyB9Mad0sOa', 'images/growth_0px_detail.png'); pidoc_hideGroup('B7fqWpyB9Mad0sOa', 3); pidoc_setOpacity('B7fqWpyB9Mad0sOa_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="B7fqWpyB9Mad0sOa_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('B7fqWpyB9Mad0sOa', 'images/growth_2px_detail.png'); pidoc_hideGroup('B7fqWpyB9Mad0sOa', 3); pidoc_setOpacity('B7fqWpyB9Mad0sOa_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="B7fqWpyB9Mad0sOa_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('B7fqWpyB9Mad0sOa', 'images/growth_5px_detail.png'); pidoc_hideGroup('B7fqWpyB9Mad0sOa', 3); pidoc_setOpacity('B7fqWpyB9Mad0sOa_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="I9F3TUUgYR73OMhP_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('I9F3TUUgYR73OMhP', 'images/growth_0px_detail.png'); pidoc_hideGroup('I9F3TUUgYR73OMhP', 3); pidoc_setOpacity('I9F3TUUgYR73OMhP_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="I9F3TUUgYR73OMhP_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('I9F3TUUgYR73OMhP', 'images/growth_2px_detail.png'); pidoc_hideGroup('I9F3TUUgYR73OMhP', 3); pidoc_setOpacity('I9F3TUUgYR73OMhP_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="I9F3TUUgYR73OMhP_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('I9F3TUUgYR73OMhP', 'images/growth_5px_detail.png'); pidoc_hideGroup('I9F3TUUgYR73OMhP', 3); pidoc_setOpacity('I9F3TUUgYR73OMhP_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -333,7 +333,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 23:25:19 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 23:53:06 UTC</p>
 </div>
 <br/>
 <br/>

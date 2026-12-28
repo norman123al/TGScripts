@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.16.2
+/* Star Spike Protection Mask 1.16.3
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.16.2";
+var SPM_VERSION = "1.16.3";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -799,6 +799,20 @@ SPMEngine.prototype.refineTipAxis=function(star,cs,sn,axis,length) {
 };
 
 const SPM_TIP_SKY_OFFSETS=[-15,-10,-6,6,10,15];
+const SPM_TIP_BLOCK=8; // number of longitudinal samples in a tip section group
+
+/** Opposite strips have the same mean on a linear sky. When a star
+ * distorts those means, estimate the gradient from the darker flank.
+ * The strip order is significant here, before any median sorts it. */
+function SPMTipSky(sky,floor) {
+   const pairs=[0,1,2].map(i=>(sky[i]+sky[5-i])/2);
+   const contaminated=Math.max(...pairs)-Math.min(...pairs)>2*floor;
+   const span=SPM_TIP_SKY_OFFSETS[5]-SPM_TIP_SKY_OFFSETS[3];
+   const left=(sky[2]-sky[0])/span,right=(sky[5]-sky[3])/span;
+   const side=sky[0]+sky[1]+sky[2]<sky[3]+sky[4]+sky[5]?0:3;
+   const slope=contaminated?(side===0?left:right):(left+right)/2;
+   return {contaminated,side,slope};
+}
 
 /** Compare the ridge with six parallel sky strips. Each group averages eight
  * longitudinal samples. Their median rejects compact sources, and the scatter
@@ -809,10 +823,10 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    if(!isFinite(this.sample(star.x+r*cs-t*sn,star.y+r*sn+t*cs)))return null;
    const cuts=[],deviations=[];
    const start=Math.min(r-span/2,this.o.maxLength-23);
-   for(let first=start;first<start+span;first+=8) {
+   for(let first=start;first<start+span;first+=SPM_TIP_BLOCK) {
       const sums=new Float64Array(15);
       let count=0;
-      for(let j=first;j<first+8;++j) {
+      for(let j=first;j<first+SPM_TIP_BLOCK;++j) {
          if(j<0 || j>this.o.maxLength)continue;
          const center=axis.offset+j*axis.slope;
          const bx=star.x+j*cs-center*sn,by=star.y+j*sn+center*cs;
@@ -824,7 +838,14 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
          ++count;
       }
       if(count<6)continue;
-      const sky=Array.from(sums.slice(9),v=>v/count);
+      let sky=Array.from(sums.slice(9),v=>v/count);
+      // If a field star covers one flank, keep the three samples on the
+      // other side only when they agree after projection onto the axis.
+      const {contaminated,side,slope}=SPMTipSky(sky,this.armFloor);
+      if(contaminated) {
+         const clean=sky.slice(side,side+3).map((v,i)=>v-slope*SPM_TIP_SKY_OFFSETS[side+i]);
+         if(Math.max(...clean)-Math.min(...clean)<this.armFloor)sky=clean;
+      }
       const background=SPMQuantile(sky,.5);
       for(const v of sky)deviations.push(Math.abs(v-background));
       cuts.push(Array.from(sums.slice(0,9),v=>v/count-background));
@@ -845,16 +866,16 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    return {weights:weights,confirmed:signal>=floor && prominence>=.65*floor};
 };
 
-/** A field star on one flank can raise the six-strip median above a real
- * spike. Use the two darkest sky strips as a conservative background for
- * gap detection only. The full median still determines endpoint contrast. */
+/** Remove the transverse sky slope before testing continuity. Only the
+ * original two-sided contrast can establish an endpoint. */
 SPMEngine.prototype.tipSample=function(star,cs,sn,axis,r) {
    const t=axis.offset+r*axis.slope,x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
    const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
    const sky=SPM_TIP_SKY_OFFSETS.map(d=>this.sample(x-d*sn,y+d*cs));
    if(!isFinite(ridge) || !sky.every(isFinite))return null;
-   const contrast=ridge-SPMQuantile(sky,.5); // sorts sky in place
-   return {contrast,support:ridge-(sky[0]+sky[1])/2};
+   const {contaminated,slope}=SPMTipSky(sky,this.armFloor);
+   const level=sky.map((v,i)=>v-slope*SPM_TIP_SKY_OFFSETS[i]).sort((a,b)=>a-b);
+   return {contrast:ridge-SPMQuantile(sky,.5),support:ridge-(level[0]+level[1])/2,contaminated};
 };
 
 /** Require local support in the unfiltered image before consulting a wider
@@ -911,7 +932,7 @@ SPMEngine.prototype.curveletTile=function(star,cs,sn,axis,r) {
  * full interval of sky so neither can lend support across that gap. */
 SPMEngine.prototype.boundTipSections=function(star,cs,sn,axis,length,sections) {
    const recent=[],support=[],floor=.25*this.armFloor;
-   const block=8; // same longitudinal sampling as tipSection
+   const block=SPM_TIP_BLOCK;
    let r=Math.max(0,length-6),end=length,lastBright=length;
    for(let i=0;i<sections.length;++i) {
       const section=sections[i];
@@ -934,7 +955,7 @@ SPMEngine.prototype.boundTipSections=function(star,cs,sn,axis,length,sections) {
          // bright peak, check the preceding block outside the peak's own
          // wings for a ridge measured against both sides of the sky.
          if(contrast>=4*this.armFloor) {
-            if(r-lastBright>2*block && this.detachedTipPeak(star,cs,sn,axis,r,block)) {
+            if(r-lastBright>2*block && this.tipGap(star,cs,sn,axis,r-2*block)) {
                while(sections.length && sections[sections.length-1].r>r-block)sections.pop();
                return;
             }
@@ -946,17 +967,18 @@ SPMEngine.prototype.boundTipSections=function(star,cs,sn,axis,length,sections) {
    }
 };
 
-/** Recheck only the first bright sample after two quiet blocks. A strongly
- * contaminated sky estimate on one flank should not terminate a real arm. */
-SPMEngine.prototype.detachedTipPeak=function(star,cs,sn,axis,r,block) {
+/** A signed average distinguishes noise from sustained faint light. Use
+ * the cleaner sky estimate only where a star distorts the opposite pairs.
+ * Require a full block so missing samples at a frame edge are not sky. */
+SPMEngine.prototype.tipGap=function(star,cs,sn,axis,first) {
    let sum=0;
-   for(let j=r-2*block;j<r-block;++j) {
+   for(let j=first;j<first+SPM_TIP_BLOCK;++j) {
       const sample=this.tipSample(star,cs,sn,axis,j);
-      if(!sample)continue;
-      const signal=sample.support-sample.contrast>2*this.armFloor?sample.support:sample.contrast;
+      if(!sample)return false;
+      const signal=sample.contaminated?sample.support:sample.contrast;
       sum+=Math.max(-this.armFloor,Math.min(this.armFloor,signal));
    }
-   return sum<block*.125*this.armFloor;
+   return sum<SPM_TIP_BLOCK*.125*this.armFloor;
 };
 
 /** Augment the outer part of an independently acquired arm. Interpolate the
@@ -973,6 +995,19 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
    // slopes. On shorter arms keep the brighter inner fit and the shorter window.
    const longArm=length>=144,span=longArm?72:40;
    const axis=longArm?this.refineTipAxis(star,cs,sn,innerAxis,length):innerAxis;
+   // The initial seven-sample acquisition can carry a bright end onto
+   // noise and then pick up a second star. Check sharp drops in the outer
+   // window before trusting that length as the start of the faint search.
+   let brightRun=0;
+   for(let r=Math.max(start,length-span);r<=Math.min(length+1,this.o.maxLength-SPM_TIP_BLOCK+1);++r) {
+      const sample=this.tipSample(star,cs,sn,axis,r);
+      if(brightRun>=SPM_TIP_BLOCK && sample && sample.contrast<this.armFloor &&
+         this.tipGap(star,cs,sn,axis,r)) {
+         star.lengths[arm]=r-1;
+         return {data:data,width:width};
+      }
+      brightRun=sample && sample.contrast>=4*this.armFloor?brightRun+1:0;
+   }
    let misses=0;
    for(let r=start;r<=this.o.maxLength;r=Math.min(this.o.maxLength,r+step)) {
       const cut=this.tipSection(star,cs,sn,axis,r,span);
