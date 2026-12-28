@@ -1,7 +1,7 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.15.0
- * Native PixInsight / PJSR script. Curvelet assist requires 1.9.6 build 1727.
+/* Star Spike Protection Mask 1.16.0
+ * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
  * Works on actual image samples, not the ScreenTransferFunction display.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.15.0";
+var SPM_VERSION = "1.16.0";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -131,8 +131,9 @@ function SPMRemoveSpikes(source,mask,inPlace) {
    }
 }
 
-/** Cache the mask and the two source-derived display frames. The removal
- * uses the finished mask and measures channel medians before applying STF. */
+/** Cache the mask and one pair of source-derived frames for the current
+ * display settings. Blink, pan and divider movement reuse these bitmaps.
+ * The removal uses the finished mask and the original channel medians. */
 class SPMPreviewFrames {
    constructor(view,mask) {
       const source=view.image;
@@ -146,11 +147,13 @@ class SPMPreviewFrames {
       this.medians=null;
       this.cache={};
    }
-   bitmap(kind,useSTF) {
+   bitmap(kind,useSTF,localContrast=false) {
       if(kind==="mask")return this.maskBitmap;
-      if(this.cache.stf!==useSTF)this.cache={stf:useSTF};
+      if(this.cache.stf!==useSTF || this.cache.contrast!==localContrast)
+         this.cache={stf:useSTF,contrast:localContrast};
       if(this.cache[kind])return this.cache[kind];
-      if(kind==="source" && !useSTF)return this.cache.source=SPMPreviewBitmap(this.source);
+      if(kind==="source" && !useSTF && !localContrast)
+         return this.cache.source=SPMPreviewBitmap(this.source);
       const display=new Image;
       try {
          const src=this.source,rect=new Rect(0,0,src.width,src.height);
@@ -163,6 +166,16 @@ class SPMPreviewFrames {
          if(useSTF) {
             if(!this.stretch)this.stretch=src.computeAutoStretch();
             display.applyDisplayFunction(this.stretch);
+         }
+         // Work in display space, after any stretch and before 8-bit rendering.
+         // Favor extended bright detail, suppress pixel noise and protect cores.
+         // Only this temporary copy is filtered, never the source or mask.
+         if(localContrast) {
+            display.lastSelectedChannel=display.numberOfNominalChannels-1;
+            display.localLaplacianFilter({amount:1,minScale:8,maxScale:128,
+               edgeThreshold:.32,brightStructures:.7,midtonesProtection:.25,
+               highlightProtection:true,noiseThreshold:1.5});
+            display.resetSelections();
          }
          return this.cache[kind]=display.render();
       } finally {display.free();}
@@ -193,6 +206,7 @@ function SPMOptions() {
    this.blurSigma = 0;
    this.saveAsXisf = true;
    this.sourceSTF = true;
+   this.localContrast = false;
    this.blinkInterval = .75;
    this.compareRemoval = false;
    this.splitView = false;
@@ -209,17 +223,17 @@ var SPM_PARAMETER_TYPES = {
    minArms:"number",spikeContrast:"number",curveletAssist:"boolean",autoAngle:"boolean",angleDegrees:"number",
    maxLength:"number",
    coreRadiusPercent:"number",growRadius:"number",blurSigma:"number",saveAsXisf:"boolean",
-   sourceSTF:"boolean",blinkInterval:"number",compareRemoval:"boolean",
+   sourceSTF:"boolean",localContrast:"boolean",blinkInterval:"number",compareRemoval:"boolean",
    splitView:"boolean",splitPosition:"number",sourceId:"string"
 };
 SPMOptions.prototype.exportParameters=function() {
    SPMValidate(this);
    Parameters.clear();
-   Parameters.set("spmSchemaVersion",10);
+   Parameters.set("spmSchemaVersion",11);
    for(var key in SPM_PARAMETER_TYPES)Parameters.set(key,this[key]);
 };
 SPMOptions.prototype.importParameters=function() {
-   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>10)
+   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>11)
       throw new Error("This instance requires a newer version of Star Spike Protection Mask.");
    for(var key in SPM_PARAMETER_TYPES)if(Parameters.has(key)) {
       var type=SPM_PARAMETER_TYPES[key];
@@ -263,6 +277,11 @@ function SPMCheckAbort() {
 }
 function SPMHasCurvelets() {
    return typeof Image.curveletBandNoise==="function";
+}
+function SPMHasLocalContrast() {
+   const probe=new Image;
+   try {return typeof probe.localLaplacianFilter==="function";}
+   finally {probe.free();}
 }
 /** Interpolated quantile of a small sample list. Sorts v in place; empty => 0. */
 function SPMQuantile(v, q) {
@@ -1342,6 +1361,14 @@ class SPMComparisonPage extends Control {
    this.stf.toolTip="Use the source view's screen stretch, or AutoSTF for a neutral source STF.";
    this.stf.checked=o.sourceSTF;
    this.viewer.appendTopControl(this.stf);
+   this.hasLocalContrast=SPMHasLocalContrast();
+   this.contrast=new CheckBox(this.viewer);
+   this.contrast.text="Local contrast";
+   this.contrast.checked=this.hasLocalContrast && o.localContrast;
+   this.contrast.toolTip=this.hasLocalContrast?
+      "Enhance faint detail in the source and spike-removed previews. For linear images, keep Display STF on. Detection, masks and outputs stay unchanged.":
+      "Local contrast requires PixInsight 1.9.6 build 1727 or later.";
+   this.viewer.appendTopControl(this.contrast);
    this.split=new ToolButton(this.viewer);
    this.split.setScaledFixedSize(24,24);
    this.split.icon=this.scaledResource(CoreApplication.versionBuild>=1727?
@@ -1364,6 +1391,7 @@ class SPMComparisonPage extends Control {
    this.step=new ToolButton(this);this.step.setScaledFixedSize(24,24);
    this.step.icon=this.scaledResource(":/icons/step-forward.png");
    this.step.toolTip="Pause and show the other frame. In Split view, swap sides.";
+   const maskStatus="Black protects · White allows edits";
    this.timer=new Timer(o.blinkInterval,true,this);
    this.stop=()=>{
       this.timer.stop();this.play.icon=playIcon;this.play.toolTip="Start blinking. In Split view, swap sides at each interval.";
@@ -1371,23 +1399,24 @@ class SPMComparisonPage extends Control {
    this.showFrame=kind=>{
       if(!owner.frames)return false;
       try {
-         const split=this.split.checked;
-         const base=owner.frames.bitmap(split?"source":kind,o.sourceSTF);
-         const overlay=split?owner.frames.bitmap(this.comparison,o.sourceSTF):null;
+         const split=this.split.checked,contrast=this.contrast.checked;
+         const base=owner.frames.bitmap(split?"source":kind,o.sourceSTF,contrast);
+         const overlay=split?owner.frames.bitmap(this.comparison,o.sourceSTF,contrast):null;
          if(overlay!==this.overlay)this.clearSplit();
          this.overlay=overlay;
-         this.frame=kind;this.displayedSTF=o.sourceSTF;
+         this.frame=kind;this.displayedSTF=o.sourceSTF;this.displayedContrast=contrast;
          if(!this.viewer.isValid){this.viewer.setImage(base);this.viewer.zoomToFit();}
          else if(base!==this.baseBitmap)this.viewer.regenerate(base);
          else this.viewer.forceRedraw();
          this.baseBitmap=base;
-         const comparison=this.comparison==="mask"?"Protection mask":"Spike-removed image";
+         // Keep both side labels visible at the minimum dialog width.
          if(split) {
-            const left=kind==="source"?"Source image":comparison;
-            const right=kind==="source"?comparison:"Source image";
-            this.viewer.setStatusMessage("Left · "+left+"    |    Right · "+right);
-         } else this.viewer.setStatusMessage(kind==="mask"?"Mask — black protects; white allows processing":
-            (kind==="source"?"Source image":comparison)+(o.sourceSTF?" — STF on":" — STF off"));
+            const comparison=this.comparison==="mask"?"Mask":"Spike removal";
+            const left=kind==="source"?"Source":comparison;
+            const right=kind==="source"?comparison:"Source";
+            this.viewer.setStatusMessage("Left · "+left+"  |  Right · "+right);
+         } else this.viewer.setStatusMessage(kind==="mask"?maskStatus:
+            (kind==="source"?"Source image":"Spike-removed image")+(o.sourceSTF?" — STF on":" — STF off"));
          return true;
       } catch(err) {
          this.stop();this.viewer.setStatusMessage("Cannot display the preview: "+String(err));return false;
@@ -1406,6 +1435,14 @@ class SPMComparisonPage extends Control {
       this.timer.stop();this.timer.interval=v;if(playing)this.timer.start();
    };
    this.stf.onCheck=v=>{o.sourceSTF=v;this.refresh();};
+   this.contrast.onCheck=v=>{
+      o.localContrast=v;
+      if(!this.split.checked && this.frame==="mask" && owner.frames) {
+         // The mask must keep its exact values. Defer filtering to the next
+         // source frame and explain why the current frame did not change.
+         this.viewer.setStatusMessage(v?"Step to see the enhanced source":maskStatus);
+      } else this.refresh();
+   };
    this.split.onClick=()=>{
       this.stop();
       o.splitView=this.split.checked;
@@ -1418,8 +1455,10 @@ class SPMComparisonPage extends Control {
       if(this.showFrame(kind) && this.timer.isRunning)this.timer.start();
    };
    this.refresh=()=>{
-      if(owner.frames && (!this.viewer.isValid || ((this.split.checked || this.frame!=="mask") && this.displayedSTF!==o.sourceSTF)))
-         this.showFrame(this.frame);
+      if(!owner.frames)return;
+      const showsImage=this.split.checked || this.frame!=="mask";
+      const changed=this.displayedSTF!==o.sourceSTF || this.displayedContrast!==this.contrast.checked;
+      if(!this.viewer.isValid || (showsImage && changed))this.showFrame(this.frame);
    };
    this.onShow=()=>this.refresh();
    this.onHide=()=>{this.stop();this.clearSplit();};
@@ -1432,6 +1471,7 @@ class SPMComparisonPage extends Control {
  }
  setReady(ready) {
    this.play.enabled=ready;this.step.enabled=ready;this.stf.enabled=ready;this.split.enabled=ready;
+   this.contrast.enabled=ready && this.hasLocalContrast;
  }
  clear() {
    this.stop();this.clearSplit();this.overlay=this.baseBitmap=null;
@@ -1536,7 +1576,7 @@ class SPMDialog extends Dialog {
       self.sourceView=null;self.invalidate();
       const page=self.previewPage;
       page.interval.setValue(o.blinkInterval);page.timer.interval=o.blinkInterval;
-      page.stf.checked=o.sourceSTF;page.split.checked=o.splitView;
+      page.stf.checked=o.sourceSTF;page.contrast.checked=o.localContrast;page.split.checked=o.splitView;
       page.compare.currentItem=0;page.compare.onItemSelected(0);
       self.tabs.currentPageIndex=0;
       self.status.text="Default parameters restored. Update preview or create a mask.";

@@ -3,7 +3,7 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | StarSpikeProtectionMask</title>
-   <meta name="keywords" content="stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view" />
+   <meta name="keywords" content="stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view, local contrast" />
    <meta name="author" content="" />
    <meta name="description" content="Create luminance-guided protection masks for bright stars and diffraction spikes." />
    <meta name="robots" content="INDEX,FOLLOW" />
@@ -28,7 +28,7 @@
 <p>Create luminance-guided protection masks for bright stars and diffraction spikes. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view</p>
+<p><strong>Keywords:</strong> stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view, local contrast</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -75,7 +75,7 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.15.0 runs with the V8 scripting engine. Curvelet assist requires PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.16.0 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -238,11 +238,13 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Preview_and_source_comparison', this );">[hide]</p>
    <div id="Preview_and_source_comparison">
 <p>The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.</p>
-<p>Click the Split view button beside Display STF to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.</p>
+<p>Click the Split view button above the preview to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.</p>
 <p>At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.</p>
 <p>Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or leaving the tab pauses playback.</p>
 <p>Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness.</p>
-<p>The new-instance triangle saves the comparison, interval, STF preference, Split view setting and divider position. Reset returns to a single frame with the divider centered for the next split.</p>
+<p>Enable <strong>Local contrast</strong> beside Display STF to inspect faint spike extensions. For linear images, keep Display STF on. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.</p>
+<p>Local contrast starts off. It applies a local Laplacian filter to the source and spike-removed previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.</p>
+<p>The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns Local contrast off and returns to a single frame with the divider centered for the next split.</p>
 <p>Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.</p>
    </div>
 </div>
@@ -253,7 +255,7 @@
    <div id="Create_or_apply_a_spikeremoved_image">
 <p>In the bottom row, click the picture with a plus sign to create a separate spike-removed image. The new window uses the source dimensions and sample format. Its name includes <span class="pidoc_code">_spikes_removed</span>. Use File &gt; Save As to keep it.</p>
 <p>To edit the open source view, click the picture with a pencil. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal uses the script's protection mask and preserves alpha channels. Any previously enabled image mask is restored after the operation.</p>
-<p>The green checkmark and view-target instances create protection masks. Split view, blinking and Display STF affect only the preview. Each bottom-row button performs the same action whichever comparison is displayed.</p>
+<p>The green checkmark and view-target instances create protection masks. Split view, blinking, Display STF and Local contrast affect only the preview. Each bottom-row button performs the same action whichever comparison is displayed.</p>
    </div>
 </div>
 
@@ -273,11 +275,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="6SwKcbn4cDrUDA3t" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="7vF3l7f3oUsDYBpN" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="6SwKcbn4cDrUDA3t_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('6SwKcbn4cDrUDA3t', 'images/growth_0px_detail.png'); pidoc_hideGroup('6SwKcbn4cDrUDA3t', 3); pidoc_setOpacity('6SwKcbn4cDrUDA3t_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="6SwKcbn4cDrUDA3t_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('6SwKcbn4cDrUDA3t', 'images/growth_2px_detail.png'); pidoc_hideGroup('6SwKcbn4cDrUDA3t', 3); pidoc_setOpacity('6SwKcbn4cDrUDA3t_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="6SwKcbn4cDrUDA3t_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('6SwKcbn4cDrUDA3t', 'images/growth_5px_detail.png'); pidoc_hideGroup('6SwKcbn4cDrUDA3t', 3); pidoc_setOpacity('6SwKcbn4cDrUDA3t_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="7vF3l7f3oUsDYBpN_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('7vF3l7f3oUsDYBpN', 'images/growth_0px_detail.png'); pidoc_hideGroup('7vF3l7f3oUsDYBpN', 3); pidoc_setOpacity('7vF3l7f3oUsDYBpN_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="7vF3l7f3oUsDYBpN_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('7vF3l7f3oUsDYBpN', 'images/growth_2px_detail.png'); pidoc_hideGroup('7vF3l7f3oUsDYBpN', 3); pidoc_setOpacity('7vF3l7f3oUsDYBpN_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="7vF3l7f3oUsDYBpN_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('7vF3l7f3oUsDYBpN', 'images/growth_5px_detail.png'); pidoc_hideGroup('7vF3l7f3oUsDYBpN', 3); pidoc_setOpacity('7vF3l7f3oUsDYBpN_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -329,7 +331,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 22:35:43 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 22:48:27 UTC</p>
 </div>
 <br/>
 <br/>
