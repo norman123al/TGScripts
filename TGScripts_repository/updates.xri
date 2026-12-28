@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="e5775a79b69227090ad38736dbfee29c4aee9e7c" type="script" releaseDate="20261228163600">
+      <package fileName="TGScripts_repository.tar.gz" sha1="c63c2c0bea847278621928e875c778d277df3fae" type="script" releaseDate="20261228215844">
          <title>
-            TGScripts - Stellar Color Match 0.17.6
+            TGScripts - LRGB Stretch Balance 0.7.2
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,13 +39,13 @@
          </remove>
          <description>
             <p>
-               Stellar Color Match 0.17.6 adds LocalContrastTransformation and multiscale sharpening for starless luminance. Adjust detail across a range of scales and use an optional luminance mask to protect selected regions.
+               LRGB Stretch Balance 0.7.2 adds a draggable Split view for comparing images at the same zoom. Protection by limit shows which saturation limit each pixel exceeded.
             </p>
             <p>
-               Drag the split divider to compare original and processed images. Draft 1:2 and reuse of completed processing steps speed up preview updates. The viewer keeps the same region in view when you switch between Draft and full-resolution Screen.
+               Enable Local contrast on L to bring out detail after stretching. Compare the result with and without local contrast while keeping the same stretch and saturation settings.
             </p>
             <p>
-               Save portable presets in PixInsight Libraries without tying them to specific images. Background stays selected when you choose the inputs. Turning off a filter with a reversed range or leaving split comparison no longer blocks preview updates.
+               Save setups, processing notes and optional image links in a PixInsight library. Linked inputs require a unique match to an unmodified open image. The script checks image dimensions when saving and loading setups and keeps a sky reference selected on L alone when you add a matching RGB image.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -54,4 +54,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-28T16:38:02.954Z" encoding="Base64">S0ldLUzQqgZLeae9j4Jdbv3KtLZz/mHU0zlmFT/GNT4foDWmYqD6anhjsAA+pAx6YULtQ0R9B3U1eWHLSUT0Cg==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-28T22:00:32.116Z" encoding="Base64">WFujGFHPgYK0Rt3WdeH6Br/yqkUS0f4SsE/zoh00Rrkodb457Qil6nXD6c8BdX5HOswjOUGdlbzANVv4ZryQDQ==</Signature>
