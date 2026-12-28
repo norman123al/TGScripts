@@ -47,11 +47,12 @@
 <li class="pidoc_tocItem"><a href="#__Blink_and_inspect_small_differences__">10&emsp;Blink and inspect small differences</a></li>
 <li class="pidoc_tocItem"><a href="#__Reading_the_statistics__">11&emsp;Reading the statistics</a></li>
 <li class="pidoc_tocItem"><a href="#__Save_a_process_icon__">12&emsp;Save a process icon</a></li>
-<li class="pidoc_tocItem"><a href="#__Choosing_the_reference__">13&emsp;Choosing the reference</a></li>
-<li class="pidoc_tocItem"><a href="#__How_to_interpret_the_match__">14&emsp;How to interpret the match</a></li>
-<li class="pidoc_tocItem"><a href="#__Green_and_magenta__">15&emsp;Green and magenta</a></li>
-<li class="pidoc_tocItem"><a href="#__Outputs_and_storage__">16&emsp;Outputs and storage</a></li>
-<li class="pidoc_tocItem"><a href="#__Acknowledgment__">17&emsp;Acknowledgment</a></li>
+<li class="pidoc_tocItem"><a href="#__Portable_presets_and_PixInsight_libraries__">13&emsp;Portable presets and PixInsight libraries</a></li>
+<li class="pidoc_tocItem"><a href="#__Choosing_the_reference__">14&emsp;Choosing the reference</a></li>
+<li class="pidoc_tocItem"><a href="#__How_to_interpret_the_match__">15&emsp;How to interpret the match</a></li>
+<li class="pidoc_tocItem"><a href="#__Green_and_magenta__">16&emsp;Green and magenta</a></li>
+<li class="pidoc_tocItem"><a href="#__Outputs_and_storage__">17&emsp;Outputs and storage</a></li>
+<li class="pidoc_tocItem"><a href="#__Acknowledgment__">18&emsp;Acknowledgment</a></li>
 </ul>
 </div>
 
@@ -61,7 +62,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Stellar Color Match 0.16.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
+<p>Stellar Color Match 0.17.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
 <p><strong>Previews leave both originals unchanged.</strong> The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.</p>
    </div>
 </div>
@@ -199,8 +200,18 @@
    </div>
 </div>
 
+<div class="pidoc_section" id="__Portable_presets_and_PixInsight_libraries__">
+   <h3 class="pidoc_sectionTitle">13&emsp;Portable presets and PixInsight libraries</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Portable_presets_and_PixInsight_libraries', this );">[hide]</p>
+   <div id="Portable_presets_and_PixInsight_libraries">
+<p>Use Workspace &gt; New Library and open the library. Drag the <strong>Portable preset</strong> symbol beside the blue triangle onto the open library or onto the workspace. It stores the processing controls and the Automatic or Background reference without view names, named preview coordinates or direct application. A named reference becomes Automatic. To retain specific view identifiers and a named reference, drag the normal New Instance triangle instead.</p>
+<p>Drag each main image view selector onto the open library to include a copy of the starless image, stars or mask. Image copies can be large. To save the collection, select the library icon and use Process &gt; Process Icons &gt; Save Selected Icons. PixInsight manages the icon file and its location.</p>
+<p>Library contents are private to PixInsight. Double-click stored images to open them on a workspace, then launch the preset globally. Select your inputs and turn on Screen stars when ready. Masked adjustments cover the full image until you select a mask. The first mask selection restores the saved mask choices. An explicit change to Optimize takes precedence. Check the scopes before applying. Reset clears pending mask choices. The script never reads library files or searches for image names.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Choosing_the_reference__">
-   <h3 class="pidoc_sectionTitle">13&emsp;Choosing the reference</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;Choosing the reference</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Choosing_the_reference', this );">[hide]</p>
    <div id="Choosing_the_reference">
 <p><strong>Automatic</strong> samples a grid across the starless frame. It excludes dark and nearly clipped pixels, then uses a brightness threshold based on the upper fifth of the field and the estimated background variation. The median HSV saturation of the selected structure appears under <strong>Reference median</strong>.</p>
@@ -214,7 +225,7 @@
 </div>
 
 <div class="pidoc_section" id="__How_to_interpret_the_match__">
-   <h3 class="pidoc_sectionTitle">14&emsp;How to interpret the match</h3>
+   <h3 class="pidoc_sectionTitle">15&emsp;How to interpret the match</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'How_to_interpret_the_match', this );">[hide]</p>
    <div id="How_to_interpret_the_match">
 <p>The Screen result in each RGB channel is one minus the product of the two inverted channel values. A star on bright nebulosity can therefore appear different from the same star on dark sky. The search evaluates candidate colors over the local starless pixels. The final combination uses the native PixelMath Screen operator.</p>
@@ -227,7 +238,7 @@
 </div>
 
 <div class="pidoc_section" id="__Green_and_magenta__">
-   <h3 class="pidoc_sectionTitle">15&emsp;Green and magenta</h3>
+   <h3 class="pidoc_sectionTitle">16&emsp;Green and magenta</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Green_and_magenta', this );">[hide]</p>
    <div id="Green_and_magenta">
 <p>Both controls default to 0.80. Reset restores these amounts. Existing process icons retain the values saved in them. Green runs SCNR with Maximum Neutral to reduce green above both red and blue. Magenta inverts the stars, runs green SCNR with Maximum Neutral and inverts the result again. This raises green where it falls below both red and blue. Green values already between red and blue are left alone. The script restores the weighted stellar brightness measured after any MTF adjustment before adjusting chroma.</p>
@@ -236,7 +247,7 @@
 </div>
 
 <div class="pidoc_section" id="__Outputs_and_storage__">
-   <h3 class="pidoc_sectionTitle">16&emsp;Outputs and storage</h3>
+   <h3 class="pidoc_sectionTitle">17&emsp;Outputs and storage</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Outputs_and_storage', this );">[hide]</p>
    <div id="Outputs_and_storage">
 <p>A new composite is a floating-point RGB image with the starless RGB working space, FITS keywords and existing astrometric solution. The optional stars image uses the stars metadata. New windows omit embedded ICC profiles. Check the output profile if you use custom color management.</p>
@@ -248,7 +259,7 @@
 </div>
 
 <div class="pidoc_section" id="__Acknowledgment__">
-   <h3 class="pidoc_sectionTitle">17&emsp;Acknowledgment</h3>
+   <h3 class="pidoc_sectionTitle">18&emsp;Acknowledgment</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Acknowledgment', this );">[hide]</p>
    <div id="Acknowledgment">
 <p>This product is based on software from the PixInsight project, developed by Pleiades Astrophoto and its contributors (https://pixinsight.com/).</p>
@@ -258,7 +269,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:57:29 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:58:54 UTC</p>
 </div>
 <br/>
 <br/>

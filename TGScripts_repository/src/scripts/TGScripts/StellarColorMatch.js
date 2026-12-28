@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.16.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.17.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.16.0';
+const SCM_VERSION = '0.17.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -1344,16 +1344,20 @@ class SCMDialog extends Dialog {
       this.status.minHeight=Math.ceil(2.4*this.font.height);
       this.instance=scmIcon(this,':/process-interface/new-instance.png',null,
          'New Instance. Drag the triangle to the PixInsight desktop to save the settings as a process icon.');
-      this.instance.onMousePress=(x,y,button)=>{
+      this.library=scmIcon(this,':/icons/save-as.png',null,
+         'Portable preset. Drag onto an open PixInsight library or the workspace to reuse settings on other images. Omits image IDs, named previews and direct application. Open the library images separately and select them in the script.');
+      const dragInstance=(source,portable,button)=>{
          if (button!==MouseButton.Left || this.running) return;
-         this.instance.hasFocus=true;
-         this.instance.pushed=false;
+         source.hasFocus=true;
+         source.pushed=false;
          try {
             this.setBlinking(false);
-            this.exportInstance();
+            this.exportInstance(portable);
             this.newInstance();
          } catch(e) { this.status.text='Could not create an icon. '+(e.message || String(e)); }
       };
+      this.instance.onMousePress=(x,y,button)=>dragInstance(this.instance,false,button);
+      this.library.onMousePress=(x,y,button)=>dragInstance(this.library,true,button);
       this.help=scmIcon(this,':/process-interface/browse-documentation.png',()=>{ this.setBlinking(false); scmHelp(); },
          'Help. Open the Stellar Color Match user guide.');
       this.reset=scmIcon(this,':/process-interface/reset.png',()=>this.resetOptions(),
@@ -1396,7 +1400,7 @@ class SCMDialog extends Dialog {
       this.sizer.margin=10; this.sizer.spacing=8;
       this.sizer.add(scmRow(this.panel,[this.tabs,100]),100);
       this.sizer.add(scmRow(this.busy,[this.status,100]));
-      const actions=scmRow(this.instance,this.reset,null,this.screenLabel,this.screenStars);
+      const actions=scmRow(this.instance,this.library,this.reset,null,this.screenLabel,this.screenStars);
       actions.addSpacing(10);
       actions.add(this.draft);
       actions.addSpacing(8);
@@ -1419,7 +1423,10 @@ class SCMDialog extends Dialog {
          const changesROI=this.optimize.currentItem===0 && this.roi.currentItem!==0;
          this.invalidate(changesROI,!changesROI);
       };
-      this.optimize.onItemSelected=()=>this.invalidate(this.roi.currentItem!==0);
+      this.optimize.onItemSelected=()=>{
+         if (this.presetMask) this.presetMask.optimize=this.optimize.currentItem;
+         this.invalidate(this.roi.currentItem!==0);
+      };
       this.detailScope.onItemSelected=()=>{
          if (scmFilters(this.options()).length) this.invalidate();
       };
@@ -1429,6 +1436,9 @@ class SCMDialog extends Dialog {
          if (this.maskNotice && this.status.text.startsWith(this.maskNotice))
             this.status.text=this.status.text.slice(this.maskNotice.length);
          this.maskNotice='';
+         const restore=this.presetMask && scmGray(this.maskList.currentView);
+         if (restore) Object.assign(previous,this.presetMask);
+         this.presetMask=null;
          this.maskChoices(previous);
          if (scmUsesMask(previous)) this.invalidate();
       };
@@ -1458,7 +1468,7 @@ class SCMDialog extends Dialog {
          this.resize(screen.width-(frame.width-this.width),screen.height-(frame.height-this.height));
       }
    }
-   exportInstance() {
+   exportInstance(portable=false) {
       const ref=v=>scmValid(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
       const o=this.options(), r=this.regions[this.roi.currentItem];
       const saved={...o,schema:1,base:ref(this.base.currentView),stars:ref(this.stars.currentView),
@@ -1467,6 +1477,12 @@ class SCMDialog extends Dialog {
          background:this.roi.currentItem===SCM_BACKGROUND,
          roi:r ? {name:this.roi.itemText(this.roi.currentItem),
             x0:r.x0,y0:r.y0,x1:r.x1,y1:r.y1} : null};
+      // Library items are deliberately invisible to PJSR. A portable
+      // instance stores processing intent independently of workspace IDs.
+      if (portable) {
+         Object.assign(saved,{portable:true,base:null,stars:null,mask:null,roi:null,inPlace:false,screenStars:false});
+         if (this.presetMask) Object.assign(saved,this.presetMask);
+      }
       const data=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
       Parameters.clear();
       Parameters.set('scmSettings',data);
@@ -1499,6 +1515,10 @@ class SCMDialog extends Dialog {
       // Make that visible and default to a new window for this restoration.
       this.maskNotice=scmUsesMask(saved) && !scmGray(this.maskList.currentView) ?
          'Saved mask unavailable. Enabled adjustments use the full starless image. ' : '';
+      if (saved.portable && (saved.optimize===2 || saved.detailMask)) {
+         this.presetMask={optimize:saved.optimize,detailMask:saved.detailMask};
+         this.maskNotice='Portable preset uses the full image until you select a mask. ';
+      }
       this.loadAdjustments(saved);
       this.keep.checked=saved.keep;
       this.keepBase.checked=saved.keepBase;
@@ -1556,6 +1576,7 @@ class SCMDialog extends Dialog {
       this.setIntervalSeconds(SCM_INTERVAL);
       this.roi.currentItem=this.mode.currentItem=0;
       this.maskNotice='';
+      this.presetMask=null;
       this.maskList.currentView=new View;
       this.loadAdjustments(scmDefaults());
       this.inPlace.checked=this.keep.checked=this.keepBase.checked=false;
@@ -1588,7 +1609,7 @@ class SCMDialog extends Dialog {
       this.screenStars.icon=this.switchIcons[screen ? 1 : 0];
       this.refresh.visible=!this.autoPreview.checked || !!this.retryPreview;
       this.refresh.enabled=!this.running && base && (!screen || scmRGB(this.stars.currentView));
-      this.panel.enabled=this.instance.enabled=this.reset.enabled=this.help.enabled=!this.running;
+      this.panel.enabled=this.library.enabled=this.instance.enabled=this.reset.enabled=this.help.enabled=!this.running;
       const optimize=this.optimize.currentItem;
       this.roi.enabled=this.usesReference();
       this.relative.enabled=screen && auto;

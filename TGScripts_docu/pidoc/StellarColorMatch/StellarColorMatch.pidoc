@@ -4,7 +4,7 @@
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.16.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
+Stellar Color Match 0.17.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -141,6 +141,14 @@ Open the icon globally. \s{Auto preview} starts a fresh preview unless you saved
 The icon remembers direct application for the saved starless target. You must still build a complete preview and click the green check mark. Icons created before version 0.6.0 default to a new window.
 
 If a saved input is missing or has incompatible dimensions or color type, its selector stays empty. If a saved adjustment required an unavailable mask, the script shows a warning, previews that adjustment on the full starless image and defaults to creating a new output window. Select a replacement mask and choose the masked options again to restore protection. On a matching starless image, \s{Saved reference} reuses the saved coordinates if the named preview was moved or deleted.
+}
+
+\section{Portable presets and PixInsight libraries}{
+Use Workspace > New Library and open the library. Drag the \s{Portable preset} symbol beside the blue triangle onto the open library or onto the workspace. It stores the processing controls and the Automatic or Background reference without view names, named preview coordinates or direct application. A named reference becomes Automatic. To retain specific view identifiers and a named reference, drag the normal New Instance triangle instead.
+
+Drag each main image view selector onto the open library to include a copy of the starless image, stars or mask. Image copies can be large. To save the collection, select the library icon and use Process > Process Icons > Save Selected Icons. PixInsight manages the icon file and its location.
+
+Library contents are private to PixInsight. Double-click stored images to open them on a workspace, then launch the preset globally. Select your inputs and turn on Screen stars when ready. Masked adjustments cover the full image until you select a mask. The first mask selection restores the saved mask choices. An explicit change to Optimize takes precedence. Check the scopes before applying. Reset clears pending mask choices. The script never reads library files or searches for image names.
 }
 
 \section{Choosing the reference}{
