@@ -11,7 +11,7 @@ Star Spike Protection Mask creates a full-size grayscale mask that protects brig
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.16.0 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.16.2 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
 }
 
 \usage {
@@ -97,7 +97,9 @@ For a star centered outside the image, the detector starts measuring each arm wh
 \parameter {Curvelet assist} {
 Under Spike detection, enable Curvelet assist when the mask misses a faint extension of a visible spike. The option starts off. Compare the same star at 1:1 with the option off and on, updating the preview each time. Set growth and blur to zero to see the measured edges clearly.
 
-The script applies a directional noise filter to small, temporary copies of the image around uncertain sections of an established arm. The filter can help confirm a faint ridge along the measured straight line. The original luminance determines the protection strength, width and endpoint. Maximum spike length still limits the search. If the star itself is missing, adjust Star selection or Minimum luminance contrast first.
+The script applies a directional noise filter to small, temporary copies of the image around uncertain sections of an established arm. The filter can help confirm a faint ridge along the measured straight line. The original luminance determines the protection strength, width and endpoint.
+
+The detector checks the light between sections of the spike. A sustained gap of sky ends the search, even if another star lies on the same line farther out. A bright star beside the spike can affect the background estimate on one side. In that case the opposite side helps the detector follow a continuous spike. Maximum spike length still limits the search. If the star itself is missing, adjust Star selection or Minimum luminance contrast first.
 
 This extra check takes time on images with many spikes. The triangle stores the choice with the other settings. PixInsight builds without curvelet support disable the checkbox and use standard detection.
 }
@@ -148,6 +150,8 @@ Show a save dialog after interactive mask creation. If disabled, save the genera
 The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.
 
 Click the Split view button above the preview to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
+
+For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.
 
 At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.
 

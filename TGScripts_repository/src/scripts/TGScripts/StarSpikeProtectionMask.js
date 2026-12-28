@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.16.0
+/* Star Spike Protection Mask 1.16.2
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.16.0";
+var SPM_VERSION = "1.16.2";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -845,13 +845,16 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    return {weights:weights,confirmed:signal>=floor && prominence>=.65*floor};
 };
 
-/** Luminance above the local sky on the fitted line. Both sides of the
- * ridge must fit in the frame, even when testing a clipped star. */
-SPMEngine.prototype.tipContrast=function(star,cs,sn,axis,r) {
+/** A field star on one flank can raise the six-strip median above a real
+ * spike. Use the two darkest sky strips as a conservative background for
+ * gap detection only. The full median still determines endpoint contrast. */
+SPMEngine.prototype.tipSample=function(star,cs,sn,axis,r) {
    const t=axis.offset+r*axis.slope,x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
    const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
    const sky=SPM_TIP_SKY_OFFSETS.map(d=>this.sample(x-d*sn,y+d*cs));
-   return sky.every(isFinite)?ridge-SPMQuantile(sky,.5):NaN;
+   if(!isFinite(ridge) || !sky.every(isFinite))return null;
+   const contrast=ridge-SPMQuantile(sky,.5); // sorts sky in place
+   return {contrast,support:ridge-(sky[0]+sky[1])/2};
 };
 
 /** Require local support in the unfiltered image before consulting a wider
@@ -860,8 +863,8 @@ SPMEngine.prototype.tipContrast=function(star,cs,sn,axis,r) {
 SPMEngine.prototype.hasTipSignal=function(star,cs,sn,axis,r) {
    const values=[];
    for(let j=r-4;j<=Math.min(r+11,this.o.maxLength);++j) {
-      const contrast=this.tipContrast(star,cs,sn,axis,j);
-      if(isFinite(contrast))values.push(contrast);
+      const sample=this.tipSample(star,cs,sn,axis,j);
+      if(sample)values.push(sample.contrast);
    }
    if(values.length<8)return false;
    const median=SPMQuantile(values,.5);
@@ -903,22 +906,57 @@ SPMEngine.prototype.curveletTile=function(star,cs,sn,axis,r) {
    return tile;
 };
 
-/** A long averaging window can still see the inner arm after its center has
- * crossed onto sky. Bound the extension by the last locally supported ridge
- * sample. The median of the same sky strips rejects a star on one flank.
- * A seven-pixel neighborhood ending at the sample must also show contrast. */
-SPMEngine.prototype.tipEndpoint=function(star,cs,sn,axis,length,limit) {
-   if(limit<=length)return limit;
-   let end=length;
-   const recent=[],floor=.25*this.armFloor;
-   for(let r=Math.max(0,length-6);r<=limit;++r) {
-      const contrast=this.tipContrast(star,cs,sn,axis,r);
-      recent.push(isFinite(contrast)?contrast:0);
-      if(recent.length>7)recent.shift();
-      if(r>length && contrast>=.5*floor && recent.length===7 &&
-         SPMQuantile(recent.slice(),.5)>=floor)end=r;
+/** Walk the original ridge once, before promoting marginal sections. Wide
+ * windows can contain both the inner arm and a detached star. Stop at a
+ * full interval of sky so neither can lend support across that gap. */
+SPMEngine.prototype.boundTipSections=function(star,cs,sn,axis,length,sections) {
+   const recent=[],support=[],floor=.25*this.armFloor;
+   const block=8; // same longitudinal sampling as tipSection
+   let r=Math.max(0,length-6),end=length,lastBright=length;
+   for(let i=0;i<sections.length;++i) {
+      const section=sections[i];
+      if(section.r<=length){section.end=section.r;continue;}
+      for(;r<=section.r;++r) {
+         const sample=this.tipSample(star,cs,sn,axis,r);
+         const contrast=sample?sample.contrast:0;
+         recent.push(contrast);
+         if(recent.length>7)recent.shift();
+         if(r<=length)continue;
+         // Even the darker sky estimate must show light through the gap.
+         // Cap each vote so a hot pixel or a star's wing cannot carry a block.
+         support.push(sample?Math.max(0,Math.min(floor,sample.support)):0);
+         if(support.length>block)support.shift();
+         if(support.length===block && support.reduce((a,b)=>a+b,0)<block*.5*floor) {
+            sections.length=i;
+            return;
+         }
+         // Noise can lift the optimistic estimate. Before accepting a sudden
+         // bright peak, check the preceding block outside the peak's own
+         // wings for a ridge measured against both sides of the sky.
+         if(contrast>=4*this.armFloor) {
+            if(r-lastBright>2*block && this.detachedTipPeak(star,cs,sn,axis,r,block)) {
+               while(sections.length && sections[sections.length-1].r>r-block)sections.pop();
+               return;
+            }
+            lastBright=r;
+         }
+         if(contrast>=.5*floor && recent.length===7 && SPMQuantile(recent.slice(),.5)>=floor)end=r;
+      }
+      section.end=end;
    }
-   return end;
+};
+
+/** Recheck only the first bright sample after two quiet blocks. A strongly
+ * contaminated sky estimate on one flank should not terminate a real arm. */
+SPMEngine.prototype.detachedTipPeak=function(star,cs,sn,axis,r,block) {
+   let sum=0;
+   for(let j=r-2*block;j<r-block;++j) {
+      const sample=this.tipSample(star,cs,sn,axis,j);
+      if(!sample)continue;
+      const signal=sample.support-sample.contrast>2*this.armFloor?sample.support:sample.contrast;
+      sum+=Math.max(-this.armFloor,Math.min(this.armFloor,signal));
+   }
+   return sum<block*.125*this.armFloor;
 };
 
 /** Augment the outer part of an independently acquired arm. Interpolate the
@@ -935,14 +973,16 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
    // slopes. On shorter arms keep the brighter inner fit and the shorter window.
    const longArm=length>=144,span=longArm?72:40;
    const axis=longArm?this.refineTipAxis(star,cs,sn,innerAxis,length):innerAxis;
-   let misses=0,last=-1;
+   let misses=0;
    for(let r=start;r<=this.o.maxLength;r=Math.min(this.o.maxLength,r+step)) {
       const cut=this.tipSection(star,cs,sn,axis,r,span);
       sections.push({r:r,cut:cut});
-      if(cut && cut.confirmed){last=sections.length-1;misses=0;}else ++misses;
+      if(cut && cut.confirmed)misses=0;else ++misses;
       if((r>=length && misses*step >= (longArm?span:2*step)) || r===this.o.maxLength)break;
       if((sections.length&15)===0)SPMCheckAbort();
    }
+   while(sections.length && !sections[sections.length-1].cut)sections.pop();
+   this.boundTipSections(star,cs,sn,axis,length,sections);
    // Only revisit marginal sections in the original search. A filtered hit
    // must never restart the search and connect a detached star across a gap.
    if(this.useCurvelets && Math.min(this.width,this.height)>=32) {
@@ -952,14 +992,13 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
          if(r<length || !cut || cut.confirmed || !this.hasTipSignal(star,cs,sn,axis,r))continue;
          if(!tile || r>tile.last)tile=this.curveletTile(star,cs,sn,axis,r);
          const support=tile.tipSection(tile.origin,cs,sn,axis,r,32);
-         if(support && support.confirmed) {
-            cut.confirmed=true;
-            last=Math.max(last,i);
-         }
+         if(support && support.confirmed)cut.confirmed=true;
       }
    }
+   let last=sections.length-1;
+   while(last>=1 && !sections[last].cut?.confirmed)--last;
    if(last<1)return {data:data,width:width};
-   const tip=this.tipEndpoint(star,cs,sn,axis,length,sections[last].r);
+   const tip=sections[last].end;
    const newLength=Math.max(length,tip);
    const newWidth=Math.max(width,Math.ceil(Math.max(Math.abs(axis.offset+axis.slope*start),
                                                      Math.abs(axis.offset+axis.slope*tip)))+4);
@@ -1285,6 +1324,10 @@ function SPMInstallSplit(page,o) {
       try {
          g.resetTransformation();
          g.clipRect=page.frame==="source" ? new Rect(x,0,vp.width,vp.height) : new Rect(0,0,x,vp.height);
+         // ImageView already painted the source across the whole viewport.
+         // Restore its canvas on the comparison side so translucent pixels
+         // composite against the same background as a single-frame preview.
+         g.fillRect(0,0,vp.width,vp.height,new Brush(view.viewportCanvasColor));
          g.translateTransformation(origin.x,origin.y);
          if (scale>=1)
             g.drawScaledBitmap(0,0,Math.round(bitmap.width*scale),Math.round(bitmap.height*scale),bitmap);
