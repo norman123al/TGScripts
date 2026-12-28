@@ -1,10 +1,10 @@
 \documentclass{PIScriptDoc}
 \script{StellarColorMatch}
-\keywords{stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch}
+\keywords{stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, MultiscaleLinearTransform, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch}
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.15.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
+Stellar Color Match 0.16.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.
 }
@@ -76,9 +76,11 @@ Open \s{Starless detail}. All filters start off. The number on the tab counts th
 
 \s{Laplacian} enables LocalContrastTransformation (LCT). On stretched luminance, start with Amount 0.25, Edge limit 0.15 and scales 2 to 64 pixels. Negative amounts soften detail. Lower the edge limit to protect strong transitions. Raise the minimum scale or Noise threshold to avoid strengthening fine noise. Noise is measured in standard deviations and zero disables this protection. Midtones defaults to 0.50 and reduces changes in deep shadows and highlights. Protect highlights further reduces changes around bright cores.
 
+\s{Multiscale} applies MultiscaleLinearTransform (MLT) with the second-generation Starlet or Multiscale linear transform. Start with a bias of 0.10 on layers 2 through 3. Layer 1 includes very fine detail and noise. Each successive layer corresponds to roughly twice the size. Set First and Last to the same value to sharpen one band. The residual is preserved, noise thresholding is off and Reduce ringing enables native deringing. Use one sharpening method at first and inspect edges at 1:1. Half-size drafts shift the layer numbers down by one, limited to layer 1.
+
 \s{UnsharpMask} sharpens edges. Start with a Gaussian sigma of 2.00 pixels and an amount of 0.35. Smaller sigma values target finer detail. Inspect bright edges at 1:1 and reduce the amount if halos or noise become prominent.
 
-The script extracts CIE Y luminance using the starless RGB working space. It runs LHE, LCT and UnsharpMask in that order on that grayscale image. In masked mode it blends their combined result with the original luminance once. Black preserves the original pixel, white admits the full result and gray scales the change proportionally. It replaces only luminance in the RGB copy. Changing luminance can affect measured HSV saturation.
+The script extracts CIE Y luminance using the starless RGB working space. It runs LHE, LCT, MLT and UnsharpMask in that order on that grayscale image. In masked mode it blends their combined result with the original luminance once. Black preserves the original pixel, white admits the full result and gray scales the change proportionally. It replaces only luminance in the RGB copy. Changing luminance can affect measured HSV saturation.
 
 The \s{Optimize} selector controls saturation separately. Select \s{Starless image with mask} for both operations to protect the same regions throughout. Each unmasked operation can also change areas where the mask is black. The script measures saturation after luminance processing, applies any color optimization and then measures the final reference for star matching.
 

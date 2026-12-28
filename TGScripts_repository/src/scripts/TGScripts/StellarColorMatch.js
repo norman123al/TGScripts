@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.15.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.16.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.15.0';
+const SCM_VERSION = '0.16.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -21,9 +21,10 @@ const SCM_BACKGROUND=1; // Reference list starts with Automatic and Background.
 
 const SCM_TONE={mtf:0.50,detailMask:false,lhe:false,radius:64,contrast:2,lheAmount:0.30,
    usm:false,sigma:2,usmAmount:0.35,
-   lct:false,lctAmount:0.25,edge:0.15,minScale:2,maxScale:64,midtones:0.50,noise:0,protect:true};
+   lct:false,lctAmount:0.25,edge:0.15,minScale:2,maxScale:64,midtones:0.50,noise:0,protect:true,
+   multiscale:false,transform:0,firstLayer:2,lastLayer:3,bias:0.10,dering:true};
 function scmFilters(o) {
-   return [o.lhe && 'LHE',o.lct && 'LCT',o.usm && 'UnsharpMask'].filter(Boolean);
+   return [o.lhe && 'LHE',o.lct && 'LCT',o.multiscale && 'MLT',o.usm && 'UnsharpMask'].filter(Boolean);
 }
 function scmDefaults() {
    return { auto:true, relative:1, gain:1, green:0.80, magenta:0.80, roi:null, background:false, optimize:0, goal:0.70, mask:null,
@@ -43,10 +44,12 @@ function scmGray(v) {
 }
 function scmSettingsValid(o) {
    const valid=(x,low,high)=>Number.isFinite(x) && x>=low && x<=high;
-   return [o.auto,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.background].every(x=>typeof x==='boolean') &&
+   return [o.auto,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.multiscale,o.dering,o.background].every(x=>typeof x==='boolean') &&
       !(o.background && o.roi) &&
       valid(o.mtf,0.01,0.99) && Number.isInteger(o.radius) && valid(o.radius,16,512) &&
-      valid(o.lctAmount,-1,1) && valid(o.edge,0.01,1) && valid(o.noise,0,10) &&
+      [0,1].includes(o.transform) && valid(o.bias,0.01,0.50) &&
+      [o.firstLayer,o.lastLayer].every(n=>Number.isInteger(n) && valid(n,1,6)) &&
+      o.firstLayer<=o.lastLayer && valid(o.lctAmount,-1,1) && valid(o.edge,0.01,1) && valid(o.noise,0,10) &&
       valid(o.midtones,0,1) && [o.minScale,o.maxScale].every(n=>Number.isInteger(n) && valid(n,1,512)) &&
       o.minScale<=o.maxScale && valid(o.contrast,1,8) && valid(o.lheAmount,0.01,1) && valid(o.sigma,0.5,20) &&
       valid(o.usmAmount,0.01,0.95) && [o.relative,o.gain,o.green,o.magenta].every(Number.isFinite) &&
@@ -62,6 +65,7 @@ function scmValidate(a,s,o,starlessOnly=false) {
       scmCheck(a.image.width===s.image.width && a.image.height===s.image.height,
          'Register the images and crop them to the same dimensions.');
    }
+   scmCheck(o.firstLayer<=o.lastLayer,'Choose a last multiscale layer at or above the first layer.');
    scmCheck(o.minScale<=o.maxScale,'The minimum Laplacian scale must be at most the maximum scale.');
    scmCheck(scmSettingsValid(o),'The color, midtones or detail settings are out of range.');
    if (scmUsesMask(o))
@@ -356,6 +360,24 @@ function scmDetail(view,source,o,progress) {
             } finally { y.endProcess(); }
          } else scmRun(p,y,'LocalContrastTransformation');
       }
+      if (o.multiscale) {
+         progress('Sharpening selected starless scales');
+         const p=new MultiscaleLinearTransform;
+         p.transform=o.transform===0 ? MultiscaleLinearTransform.SecondGenerationStarletTransform :
+            MultiscaleLinearTransform.SecondGenerationMultiscaleLinearTransform;
+         const shift=o.halfScale ? 1 : 0;
+         const first=Math.max(1,o.firstLayer-shift), last=Math.max(1,o.lastLayer-shift);
+         // Only bias selected detail bands. Always preserve the residual.
+         p.layers=Array.from({length:last+1},(_,i)=>{
+            const selected=i>=first-1 && i<last;
+            return [true,selected,selected ? o.bias : 0,false,3,1,1];
+         });
+         p.noiseThresholding=false;
+         p.deringing=o.dering;
+         p.outputDeringingMaps=false;
+         p.linear=false;
+         scmRun(p,y,'MultiscaleLinearTransform');
+      }
       if (o.usm) {
          progress('Sharpening starless luminance');
          const p=new UnsharpMask;
@@ -389,7 +411,7 @@ function scmDetail(view,source,o,progress) {
                   for (let i=0;i<n;++i) if (a[i]===z[i]) { r[i]=R[i]; g[i]=G[i]; b[i]=B[i]; }
                });
       }
-      return {lhe:o.lhe,lct:o.lct,usm:o.usm,masked:o.detailMask,meanBefore:sum/total,meanAfter:result/total,
+      return {lhe:o.lhe,lct:o.lct,multiscale:o.multiscale,usm:o.usm,masked:o.detailMask,meanBefore:sum/total,meanAfter:result/total,
          changed,protectedCount};
    } finally { scmClose(gray); before.free(); }
 }
@@ -758,7 +780,8 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          scmFingerprint(v,progress)) : '';
       const imageKey=keyFor(a,0), maskKey=scmUsesMask(o) ? keyFor(o.mask,2) : '';
       const detailKey=JSON.stringify([imageKey,o.detailMask ? maskKey : '',o.lhe,o.radius,o.contrast,o.lheAmount,
-         o.lct,o.lctAmount,o.minScale,o.maxScale,o.noise,o.midtones,o.protect,o.edge,o.usm,o.sigma,o.usmAmount]);
+         o.lct,o.lctAmount,o.minScale,o.maxScale,o.noise,o.midtones,o.protect,o.edge,
+         o.multiscale,o.transform,o.firstLayer,o.lastLayer,o.bias,o.dering,o.usm,o.sigma,o.usmAmount]);
       const rect=o.roi;
       const skyKey=JSON.stringify([detailKey,o.optimize,o.goal,o.optimize===2 ? maskKey : '',
          rect && [rect.x0,rect.y0,rect.x1,rect.y1]]);
@@ -1198,6 +1221,17 @@ class SCMDialog extends Dialog {
       this.noise=number(g,'Noise σ',0,10,'Noise threshold in standard deviations. Increase to suppress contrast changes in noisy regions. Zero disables it.');
       this.protect=toggle(g,'Protect highlights','Reduce changes near bright cores and saturated luminance.');
       section.sizer.addStretch();
+      section=filterPage('Multiscale');
+      g=group('Second-generation sharpening');
+      this.multiscale=toggle(g,'MultiscaleLinearTransform','Sharpen selected bands of starless CIE Y after local contrast and before UnsharpMask. Start with one sharpening method.');
+      this.transform=field(g,'Transform',scmChoice(g,['Starlet','Multiscale linear']),
+         'Choose a second-generation transform. Both preserve the residual and use positive reconstruction.');
+      this.transform.onItemSelected=()=>this.invalidate();
+      this.firstLayer=number(g,'First layer',1,6,'First layer to sharpen. Layer 1 includes the finest detail and noise. Start at 2.',false,true);
+      this.lastLayer=number(g,'Last layer',1,6,'Last layer to sharpen. Each successive layer roughly doubles the structure size.',false,true);
+      this.bias=number(g,'Bias',0.01,0.50,'Positive bias applied only to the selected layers. Start with 0.10 and inspect at 1:1.');
+      this.dering=toggle(g,'Reduce ringing','Enable native deringing to limit dark rings at high-contrast boundaries.');
+      section.sizer.addStretch();
       section=this.panel;
       g=group('Saturation before and after');
       this.readings=[];
@@ -1505,8 +1539,11 @@ class SCMDialog extends Dialog {
       this.usm.checked=o.usm;
       this.lct.checked=o.lct;
       this.protect.checked=o.protect;
+      this.multiscale.checked=o.multiscale;
+      this.dering.checked=o.dering;
+      this.transform.currentItem=o.transform;
       this.maskChoices(o);
-      for (const key of ['relative','gain','green','magenta','goal','mtf','radius','contrast','lheAmount','sigma','usmAmount','lctAmount','edge','minScale','maxScale','midtones','noise'])
+      for (const key of ['relative','gain','green','magenta','goal','mtf','radius','contrast','lheAmount','sigma','usmAmount','lctAmount','edge','minScale','maxScale','midtones','noise','firstLayer','lastLayer','bias'])
          this[key].setValue(o[key]);
    }
    resetOptions() {
@@ -1537,6 +1574,8 @@ class SCMDialog extends Dialog {
          lct:this.lct.checked,lctAmount:this.lctAmount.value,edge:this.edge.value,
          minScale:this.minScale.value,maxScale:this.maxScale.value,midtones:this.midtones.value,
          noise:this.noise.value,protect:this.protect.checked,
+         multiscale:this.multiscale.checked,transform:this.transform.currentItem,dering:this.dering.checked,
+         firstLayer:this.firstLayer.value,lastLayer:this.lastLayer.value,bias:this.bias.value,
          sigma:this.sigma.value,usmAmount:this.usmAmount.value,
          optimize:this.optimize.currentItem,goal:this.goal.value,mask:this.maskList.currentView};
    }
@@ -1557,6 +1596,8 @@ class SCMDialog extends Dialog {
       const count=scmFilters(this.options()).length, detail=count>0;
       for (const key of ['lctAmount','edge','minScale','maxScale','midtones','noise','protect'])
          this[key].enabled=this.lct.checked;
+      for (const key of ['transform','firstLayer','lastLayer','bias','dering'])
+         this[key].enabled=this.multiscale.checked;
       this.settings.setPageLabel(1,'Starless detail'+(detail ? ' ('+count+')' : ''));
       this.radius.enabled=this.contrast.enabled=this.lheAmount.enabled=this.lhe.checked;
       this.sigma.enabled=this.usmAmount.enabled=this.usm.checked;

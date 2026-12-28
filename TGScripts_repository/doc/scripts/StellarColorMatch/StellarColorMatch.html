@@ -3,7 +3,7 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | StellarColorMatch</title>
-   <meta name="keywords" content="stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch" />
+   <meta name="keywords" content="stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, MultiscaleLinearTransform, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch" />
    <meta name="author" content="" />
    <meta name="description" content="Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen." />
    <meta name="robots" content="INDEX,FOLLOW" />
@@ -28,7 +28,7 @@
 <p>Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch</p>
+<p><strong>Keywords:</strong> stars, starless image, star recombination, saturation, RGB, Screen, SCNR, PixelMath, MTF, LocalHistogramEqualization, LHE, LocalContrastTransformation, MultiscaleLinearTransform, UnsharpMask, luminance mask, New Instance, process icon, preview, blink, difference, statistics, nonlinear, stretch</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -61,7 +61,7 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Stellar Color Match 0.15.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
+<p>Stellar Color Match 0.16.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.</p>
 <p><strong>Previews leave both originals unchanged.</strong> The green check mark creates a new composite by default. You can also apply the reviewed Screen result directly to the starless image and keep either processed layer as a separate image.</p>
    </div>
 </div>
@@ -133,8 +133,9 @@
 <p><strong>Apply to</strong> controls all detail filters. Without a selected mask it is fixed at <strong>Full image</strong>. Enabling a filter then processes luminance across the entire starless image. After selecting a grayscale mask, choose <strong>Starless image with mask</strong> to limit these changes or <strong>Starless image without mask</strong> to keep full coverage. The mask is read-only.</p>
 <p><strong>LocalHistogramEqualization (LHE)</strong> enhances local contrast. Start with a circular kernel radius of 64 pixels, a contrast limit of 2.00 and an amount of 0.30. Smaller radii emphasize finer structures. High contrast limits can make background noise more visible. The script uses an 8-bit local histogram.</p>
 <p><strong>Laplacian</strong> enables LocalContrastTransformation (LCT). On stretched luminance, start with Amount 0.25, Edge limit 0.15 and scales 2 to 64 pixels. Negative amounts soften detail. Lower the edge limit to protect strong transitions. Raise the minimum scale or Noise threshold to avoid strengthening fine noise. Noise is measured in standard deviations and zero disables this protection. Midtones defaults to 0.50 and reduces changes in deep shadows and highlights. Protect highlights further reduces changes around bright cores.</p>
+<p><strong>Multiscale</strong> applies MultiscaleLinearTransform (MLT) with the second-generation Starlet or Multiscale linear transform. Start with a bias of 0.10 on layers 2 through 3. Layer 1 includes very fine detail and noise. Each successive layer corresponds to roughly twice the size. Set First and Last to the same value to sharpen one band. The residual is preserved, noise thresholding is off and Reduce ringing enables native deringing. Use one sharpening method at first and inspect edges at 1:1. Half-size drafts shift the layer numbers down by one, limited to layer 1.</p>
 <p><strong>UnsharpMask</strong> sharpens edges. Start with a Gaussian sigma of 2.00 pixels and an amount of 0.35. Smaller sigma values target finer detail. Inspect bright edges at 1:1 and reduce the amount if halos or noise become prominent.</p>
-<p>The script extracts CIE Y luminance using the starless RGB working space. It runs LHE, LCT and UnsharpMask in that order on that grayscale image. In masked mode it blends their combined result with the original luminance once. Black preserves the original pixel, white admits the full result and gray scales the change proportionally. It replaces only luminance in the RGB copy. Changing luminance can affect measured HSV saturation.</p>
+<p>The script extracts CIE Y luminance using the starless RGB working space. It runs LHE, LCT, MLT and UnsharpMask in that order on that grayscale image. In masked mode it blends their combined result with the original luminance once. Black preserves the original pixel, white admits the full result and gray scales the change proportionally. It replaces only luminance in the RGB copy. Changing luminance can affect measured HSV saturation.</p>
 <p>The <strong>Optimize</strong> selector controls saturation separately. Select <strong>Starless image with mask</strong> for both operations to protect the same regions throughout. Each unmasked operation can also change areas where the mask is black. The script measures saturation after luminance processing, applies any color optimization and then measures the final reference for star matching.</p>
 <p>Turn off <strong>Screen stars</strong> to blink the original and processed versions or inspect <strong>Starless difference</strong>. Statistics show the mean CIE Y before and after the detail step and the number of changed luminance samples. The RGB difference and saturation statistics compare the original starless image with the result of all enabled starless adjustments.</p>
    </div>
@@ -257,7 +258,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:56:25 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-28 14:57:29 UTC</p>
 </div>
 <br/>
 <br/>
