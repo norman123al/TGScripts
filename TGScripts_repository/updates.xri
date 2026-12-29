@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="e91c125b04ebfe80817a5a4548b1617da1be93c7" type="script" releaseDate="20261229002019">
+      <package fileName="TGScripts_repository.tar.gz" sha1="126537605fea1faa22bd4d17f2dcec801e3408d7" type="script" releaseDate="20261229105705">
          <title>
-            TGScripts - Star Spike Protection Mask 1.16.4
+            TGScripts - LRGB Deconvolution Match 1.20.1
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,13 +39,13 @@
          </remove>
          <description>
             <p>
-               Star Spike Protection Mask 1.16.4 adds optional Curvelet assist to trace faint diffraction spikes. The detector accounts for sky gradients and stops at gaps before separate stars. The length warning now uses the final measurements of all four arms.
+               LRGB Deconvolution Match 1.20.1 improves stellar sharpening and halo matching for registered linear L and RGB images. Calibration can retry at a different halo setting when too few stars qualify. The script reuses luminance and star measurements and shows progress during optimization.
             </p>
             <p>
-               Drag the Split view divider to compare the source with the protection mask or the spike-removed image at the same zoom. Transparent previews keep the two images separate.
+               Drag the split-view divider or blink between images. Hover over the FWHM plot to read star widths, right-click to cycle through overlapping points and click to inspect a star. The preview and report identify stars with dark rings in the reference image.
             </p>
             <p>
-               Enable Local contrast to inspect faint spike tips in the source and spike-removed previews. It leaves detection, mask values and output pixels unchanged.
+               Save a Markdown report after the reference preview or a full match. Choose a PixInsight library (.xpsm) to keep the report and a reusable script setup together.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -54,4 +54,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-29T00:21:38.725Z" encoding="Base64">HqUOfc4mb/YINSc4NOdBBX7u+PwetaWGDqAIW0Zowi+/0tnJ8Z0FjR57RPtFb5OVPOcIleDZfvYDgewFjUKrCA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-29T11:01:10.338Z" encoding="Base64">RbuM0ZETfTOoR8CYl3vW49ebXpmMN+FqR7VO3o0P3e1VoVMCjIs2fyXtZCdEVXr53OLYwgnFneXb22scA2/tDw==</Signature>

@@ -3,11 +3,11 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | LRGBDeconvolutionMatch</title>
-   <meta name="keywords" content="deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink" />
+   <meta name="keywords" content="deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report, optimization progress, PixInsight library, XPSM" />
    <meta name="author" content="" />
    <meta name="description" content="Prepare registered linear luminance and RGB images by comparing stellar halos and widths." />
    <meta name="robots" content="INDEX,FOLLOW" />
-   <meta name="generator" content="PixInsight Documentation Compiler script version 1.8.1" />
+   <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
    <script type="text/javascript" src="../../pidoc/scripts/pidoc-utility.js"></script>
    <link type="text/css" href="../../pidoc/css/pidoc-common.css" rel="stylesheet" />
@@ -28,7 +28,7 @@
 <p>Prepare registered linear luminance and RGB images by comparing stellar halos and widths. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink</p>
+<p><strong>Keywords:</strong> deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report, optimization progress, PixInsight library, XPSM</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -44,15 +44,20 @@
 <li class="pidoc_tocItem"><a href="#__Halo_profile_comparison__">7&emsp;Halo profile comparison</a></li>
 <li class="pidoc_tocItem"><a href="#__Shared_deconvolution__">8&emsp;Shared deconvolution</a></li>
 <li class="pidoc_tocItem"><a href="#__Recommended_workflow__">9&emsp;Recommended workflow</a></li>
-<li class="pidoc_tocItem"><a href="#__Using_the_results__">10&emsp;Using the results</a></li>
-<li class="pidoc_tocItem"><a href="#__Reference_beforeafter_preview__">11&emsp;Reference before/after preview</a></li>
-<li class="pidoc_tocItem"><a href="#__BlurXTerminator_report__">12&emsp;BlurXTerminator report</a></li>
-<li class="pidoc_tocItem"><a href="#__FWHM_comparison__">13&emsp;FWHM comparison</a></li>
-<li class="pidoc_tocItem"><a href="#__Matched_L__RGB_preview__">14&emsp;Matched L / RGB preview</a></li>
-<li class="pidoc_tocItem"><a href="#__Automatic_star_measurements__">15&emsp;Automatic star measurements</a></li>
-<li class="pidoc_tocItem"><a href="#__Symbol_buttons__">16&emsp;Symbol buttons</a></li>
-<li class="pidoc_tocItem"><a href="#__Troubleshooting__">17&emsp;Troubleshooting</a></li>
-<li class="pidoc_tocItem"><a href="#__License__">18&emsp;License</a></li>
+<li class="pidoc_tocItem"><a href="#__Following_the_optimization_progress__">10&emsp;Following the optimization progress</a></li>
+<li class="pidoc_tocItem"><a href="#__Using_the_results__">11&emsp;Using the results</a></li>
+<li class="pidoc_tocItem"><a href="#__Comparing_images_in_Split_view__">12&emsp;Comparing images in Split view</a></li>
+<li class="pidoc_tocItem"><a href="#__Reference_beforeafter_preview__">13&emsp;Reference before/after preview</a></li>
+<li class="pidoc_tocItem"><a href="#__BlurXTerminator_report__">14&emsp;BlurXTerminator report</a></li>
+<li class="pidoc_tocItem"><a href="#__Saving_the_report__">15&emsp;Saving the report</a></li>
+<li class="pidoc_tocItem"><a href="#__Using_a_PixInsight_library__">16&emsp;Using a PixInsight library</a></li>
+<li class="pidoc_tocItem"><a href="#__FWHM_comparison__">17&emsp;FWHM comparison</a></li>
+<li class="pidoc_tocItem"><a href="#__Inspecting_a_star_from_the_plot__">18&emsp;Inspecting a star from the plot</a></li>
+<li class="pidoc_tocItem"><a href="#__Matched_L__RGB_preview__">19&emsp;Matched L / RGB preview</a></li>
+<li class="pidoc_tocItem"><a href="#__Automatic_star_measurements__">20&emsp;Automatic star measurements</a></li>
+<li class="pidoc_tocItem"><a href="#__Symbol_buttons__">21&emsp;Symbol buttons</a></li>
+<li class="pidoc_tocItem"><a href="#__Troubleshooting__">22&emsp;Troubleshooting</a></li>
+<li class="pidoc_tocItem"><a href="#__License__">23&emsp;License</a></li>
 </ul>
 </div>
 
@@ -64,7 +69,7 @@
    <div id="Description">
 <p>LRGB Deconvolution Match helps prepare linear Luminance and RGB images for LRGB composition, particularly when the data were acquired with different telescope setups that may have had different pixel scales. The inputs must already be registered to a common pixel grid. Choose the sharper image as the reference and set its BlurXTerminator sharpening. Inspect the reference before and after deconvolution, then let the script adjust the other image to match the measured halo profiles while checking stellar widths independently.</p>
 <p>The script estimates Sharpen Stars for the other image from the measured reference sharpening, then refines it using actual deconvolution trials on the other image. The refined value stays fixed while Adjust Star Halos is varied. Halo improvements are retained only when they preserve the measured star-width match. Sharpen Nonstellar is a value you choose for both images, and Automatic PSF stays enabled. The reference result stays fixed during matching.</p>
-<p>After reviewing the results, choose either to create new linear image windows or to apply the results directly to both input images with Undo support. Calculating and blinking previews leave the inputs unchanged. Stretching and LRGB combination are separate steps that you perform afterward.</p>
+<p>Click a point in the FWHM plot to inspect that star. Move the Split view divider across it or blink between the two frames. Both previews leave the inputs unchanged. After reviewing the results, create new linear image windows or apply the results directly to both input images with Undo support. Stretching and LRGB combination are separate steps that you perform afterward.</p>
    </div>
 </div>
 
@@ -73,7 +78,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Opening_the_script', this );">[hide]</p>
    <div id="Opening_the_script">
 <p>With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script &gt; TG Scripts &gt; LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.</p>
-<p>Version 1.15.1 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.</p>
+<p>Version 1.20.1 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering, aperture overlays and library export. Open a grayscale luminance image and a three-channel RGB image before starting.</p>
 <p>If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.</p>
 <p>The Images, Deconvolution settings and BlurXTerminator report sections can be collapsed independently by clicking their headers or arrow buttons. All three start expanded. Deconvolution settings contains the Reference deconvolution, Other image: halo optimization and Shared deconvolution groups. Collapsing a section preserves its settings and calculated results; expand it again to view or edit its contents. The preview tabs and bottom action buttons remain available. Section toggles are unavailable while processing.</p>
 <p>Drag the triangle at the bottom-right corner to resize the dialog. The image previews start with a compact preferred size and can shrink further; the minimum dialog size is determined by the visible controls. Collapse sections to allow a smaller window. Section toggles preserve your chosen window size when the controls fit, and expanding a section enlarges the window only when necessary to avoid overlap. In a small window, use the scroll bars in FWHM comparison to reach the complete plot, legend and explanatory text.</p>
@@ -122,10 +127,12 @@
 <p>All three median widths use the same reference-qualified stars. When Luminance is the reference, the other image's starting width is measured in the original extracted linear RGB luminance. When RGB is the reference, the script estimates sharpening for Luminance.</p>
 <p>The estimate assumes approximately proportional fractional sharpening and similar responses in both images. It is not an exact conversion supplied by BlurXTerminator. It provides the starting value for measured refinement, since different images can respond differently to the same sharpening strength.</p>
 <p>If the estimate exceeds BlurXTerminator's supported maximum of 0.70, the initial trial uses 0.70. The report retains the original estimate and identifies the limit. Measured refinement stays within 0 to 0.70. Reaching a parameter limit does not imply a successful match.</p>
-<p>Stellar refinement starts at your minimum Adjust Star Halos setting. This establishes the star-width match with the smallest halos allowed by your selected interval. The script measures how the other image responds to sharpening and uses a safeguarded secant/Newton approximation to approach zero median signed FWHM difference. It retains the usable trial with the lowest median absolute paired FWHM mismatch, then the lower 90th-percentile mismatch. A stronger setting is not automatically better: oversharpened trials can be rejected. The initial star selection stays fixed, and a replacement cannot discard stars measured successfully in the retained trial. Candidates with detected dark rings are not retained. If the starting trial is rejected, the script tries weaker sharpening within the execution budget. A small signed FWHM difference alone cannot establish successful convergence for a rejected result.</p>
+<p>Calibration starts with the reference image's Adjust Star Halos value. If that value lies outside the other image's limits, calibration starts at the nearer limit. The reference itself keeps your settings.</p>
+<p>If the first trial yields too few paired star widths or halo profiles, the script tries the same Sharpen Stars value once at a different halo setting within your limits. This can recover measurable stars without sacrificing sharpening. With the default limits and a reference halo of 0.00, the retry uses +0.20. If neither trial is usable, the script tries weaker sharpening within the remaining trial budget.</p>
+<p>The script refines Sharpen Stars from the measured differences in star widths. It favors the lowest median absolute paired FWHM mismatch, then the lower 90th-percentile mismatch. A replacement must preserve the stars and profiles measured successfully in the retained trial. Trials with detected dark rings are rejected. Once the retained result meets the luminance FWHM and halo criteria, the script can proceed directly to the final channel checks.</p>
 <p>The refined Sharpen Stars value then stays fixed during halo matching. The reference output is never changed to force a match. The report distinguishes the initial estimate from the measured sharpening actually used.</p>
 <p>Calibration requires a positive reference Sharpen Stars value and a measurable reduction in reference FWHM. It cannot produce a positive sharpening estimate if the other image is already narrower than the reference result. An invalid calibration is reported; no substitute sharpening value is chosen.</p>
-<p>Minimum Adjust Star Halos and Maximum Adjust Star Halos: defaults -0.50 and +0.50. Narrow the interval to limit halo changes, or set both limits to the same value to hold halos fixed while refining stellar sharpening. Halo optimization begins with the retained stellar-calibration result at the minimum halo setting.</p>
+<p>Minimum Adjust Star Halos and Maximum Adjust Star Halos default to -0.50 and +0.50. Narrow the interval to limit halo changes. Set both limits to the same value to hold halos fixed throughout calibration and skip the alternative halo trial. Halo optimization starts from the retained calibration result.</p>
 <p>The halo search follows measured outer-profile differences using Newton approximation. A halo candidate can replace the retained result only if neither the median nor the 90th-percentile FWHM mismatch increases, measurement support is preserved, and no dark rings are detected. Halo improvement alone cannot replace a better star-width match. Successful termination requires that the retained result satisfies the profile and extracted-luminance FWHM criteria. A rejected candidate cannot end the search merely by passing those absolute limits; later candidates can still be evaluated. The search can also stop at its convergence, parameter or execution limits while retaining a result marked REVIEW. Every trial starts from the original image. Previously calculated settings are reused, and the selected result needs no final BlurXTerminator repeat.</p>
 <p>FWHM uses fixed limits: 5 percent for the median absolute paired mismatch, and 10 percent for the 90th-percentile mismatch and supported regions' median mismatches. The final result also checks each RGB channel against Luminance using these limits. The halo profile limits are described below. No tolerance setting is required.</p>
 <p>The halo limits apply only to the other image. The reference retains its own settings. The final values actually used for each image appear below the preview tabs. Stellar widths take priority when the closest halo profiles would worsen FWHM agreement. A retained result that fails any final criterion is marked REVIEW, even if another trial had better halo agreement. With Sharpen Stars fixed, matching the halo and core simultaneously may be impossible.</p>
@@ -165,17 +172,30 @@
 <p>1. Select Luminance and RGB in the Images group, then choose the sharper reference.</p>
 <p>2. Set the reference Sharpen Stars and Adjust Star Halos values, choose Sharpen Nonstellar, and review the other image's halo limits.</p>
 <p>3. Click the magnifier in the bottom action row to deconvolve the reference. The script opens Reference before/after and disables the magnifier while that reference result is available.</p>
-<p>4. Use play or step to blink BEFORE BXT and AFTER initial BXT. Inspect stars, halos and nonstellar detail at 1:1 or a higher zoom. Review FWHM comparison to see how the measured reference star widths changed. If necessary, revise the reference settings and repeat this stage.</p>
+<p>4. Choose Split view or blink between the original and deconvolved reference. Inspect stars, halos and nonstellar detail at 1:1 or a higher zoom. Review FWHM comparison to see how the measured reference star widths changed. If necessary, revise the reference settings and repeat this stage.</p>
 <p>5. Review the initial Sharpen Stars estimate below the tabs. Click the gears in the bottom row to match the other image to the reference you inspected. The script refines stellar sharpening using measured FWHM, then holds sharpening fixed while matching halos. To run both stages together, click the gears before calculating a reference preview.</p>
-<p>6. Inspect Matched L / RGB and FWHM comparison. Review both the halo-profile report and the final paired FWHM statistics, together with the PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.</p>
-<p>7. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.</p>
-<p>Stellar refinement uses at most six other-image trials. Halo matching considers at most ten settings, reusing the retained stellar trial, so matching requires at most sixteen BlurXTerminator runs including the reference. It normally stops earlier when measurements converge. The actual execution count, separate stellar and additional halo counts, and stopping reason appear below the tabs. Use the Process Console Abort control to cancel a calculation.</p>
+<p>6. In FWHM comparison, click a green diamond far from the dashed equality line. Compare the star cores and halos in Matched L / RGB. Review the halo report, paired FWHM statistics, PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.</p>
+<p>7. Click the disk symbol to save a Markdown report. To keep a reusable script setup with that report, choose PixInsight library (.xpsm).</p>
+<p>8. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.</p>
 <p>Changing either input or a processing setting clears the current results. With both inputs selected, the magnifier then becomes available again. Changing a display option or switching tabs keeps the prepared reference. After a completed match, click the gears to calculate a fresh pair. Recalculate if an input image has been edited outside the script.</p>
    </div>
 </div>
 
+<div class="pidoc_section" id="__Following_the_optimization_progress__">
+   <h3 class="pidoc_sectionTitle">10&emsp;Following the optimization progress</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Following_the_optimization_progress', this );">[hide]</p>
+   <div id="Following_the_optimization_progress">
+<p>During processing, a strip above the bottom buttons highlights the current stage in blue. Checkmarks identify completed stages. The strip stays visible when the BlurXTerminator report is collapsed. Each stage can take a different amount of time, and the optimizer can finish early.</p>
+<p>The magnifier shows two stages. Stars tracks the search for common stars by image region and the initial color channel checks. Reference applies BlurXTerminator once and measures the sharpened stars.</p>
+<p>The gears show five stages. With a prepared reference, Stars and Reference are already checked. Calibration checks the available halo profiles and refines Sharpen Stars. Halos compares the retained result with the reference and adjusts the halo setting if needed. Checks compares the final luminance images, checks each RGB channel and prepares the previews.</p>
+<p>The line below the strip shows the current task. During a BlurXTerminator run it identifies the image, the Sharpen Stars and Adjust Star Halos values, the trial within the current stage and the overall run number. For example, the first stellar trial is BXT run 2 because the reference accounts for run 1.</p>
+<p>Calibration can use up to six trials, including a retry at another halo setting. Halos starts with the retained calibration result and can run up to nine additional trials. Reusing an earlier result does not advance either counter. A full match therefore uses at most sixteen BlurXTerminator runs. The limits are upper bounds. The Halos stage can finish without a new run.</p>
+<p>Use Abort in the Process Console to cancel a calculation. The strip disappears when processing stops. After a completed match, the BlurXTerminator report lists the actual run counts and the reason the search stopped.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Using_the_results__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Using the results</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Using the results</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Using_the_results', this );">[hide]</p>
    <div id="Using_the_results">
 <p>Both result buttons become available after the full match, including a result marked REVIEW. Inspect the previews and the report before using either button. Neither button runs BlurXTerminator again, stretches the data, performs LRGB combination or saves files to disk.</p>
@@ -187,29 +207,73 @@
    </div>
 </div>
 
+<div class="pidoc_section" id="__Comparing_images_in_Split_view__">
+   <h3 class="pidoc_sectionTitle">12&emsp;Comparing images in Split view</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Comparing_images_in_Split_view', this );">[hide]</p>
+   <div id="Comparing_images_in_Split_view">
+<p>Click the divided rectangle next to Play beneath either preview. Both sides show the same part of the sky at the same scale. The label above the image identifies the left and right frames.</p>
+<p>On Reference before/after, the original reference starts on the left and the deconvolved reference on the right. On Matched L / RGB, deconvolved Luminance starts on the left and the extracted luminance of the deconvolved RGB image on the right.</p>
+<p>Zoom in on a bright, isolated star. Drag the vertical divider across its center and outer halo to inspect changes in width, faint wings or dark rings. Drag away from the divider in pan mode to move the whole field. Zoom and pan affect both sides together.</p>
+<p>Step swaps the two sides once. Play swaps them every 0.75 seconds. Click the black Stop square or drag the divider to pause playback. Click Split view again to see the left frame alone. Play and Step then switch between full frames.</p>
+<p>Each preview keeps its own divider position. Switching tabs stops playback. Changing Display STF or Align preview brightness keeps the divider and magnification in place. These controls affect only the display. They do not run BlurXTerminator again or change measurements or output pixels.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Reference_beforeafter_preview__">
-   <h3 class="pidoc_sectionTitle">11&emsp;Reference before/after preview</h3>
+   <h3 class="pidoc_sectionTitle">13&emsp;Reference before/after preview</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Reference_beforeafter_preview', this );">[hide]</p>
    <div id="Reference_beforeafter_preview">
 <p>This tab compares the reference before deconvolution with its initial BlurXTerminator result. An RGB reference is displayed as its extracted luminance in both frames.</p>
-<p>Use Play and Step below the image in Reference before/after to compare the original reference with its deconvolved result. Play alternates frames every 0.75 seconds and changes to a black Stop square during playback. Step pauses blinking and switches one frame. The label above the image identifies BEFORE BXT or AFTER initial BXT. Zoom and pan are preserved while switching frames. The zoom controls above the image provide zoom in, zoom out, 1:1 and fit.</p>
+<p>Use Split view, Play or Step below the image. The label above the image identifies BEFORE BXT and AFTER initial BXT. The zoom controls above the image provide zoom in, zoom out, 1:1 and fit.</p>
 <p>Display STF uses the same display stretch for both frames, based on the original reference. Brightness is not equalized between the before and after images. Disable Display STF to view the linear data directly.</p>
 <p>This preview remains available after matching and continues to show the same reference result. Switching tabs stops playback. Preview display settings never change the linear output pixels.</p>
+<img style="width:100%;" src="images/LRGBDeconvolutionMatch_main_screen.jpg" alt=""/>
+<p>The divider crosses the M74 field. Move it across the same stars at higher magnification to check how the reference settings affect their cores and halos.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__BlurXTerminator_report__">
-   <h3 class="pidoc_sectionTitle">12&emsp;BlurXTerminator report</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;BlurXTerminator report</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'BlurXTerminator_report', this );">[hide]</p>
    <div id="BlurXTerminator_report">
 <p>The report below the tabs shows one table row for Luminance and one for RGB. The first column identifies the image and its role as reference, optimized image or pending image. Separate columns show the applied Sharpen Stars, Adjust Star Halos and Sharpen Nonstellar values. Hover over a table cell to read its full contents if an image identifier is too long to fit.</p>
 <p>After the reference-only calculation, its applied settings are shown while the other image's settings remain blank, indicated by dashes. Beneath the table, read the Automatic PSF and Correct Only modes, number of BlurXTerminator runs, reference before/after FWHM, paired-star count, and the other image's initial Sharpen Stars estimate. A note identifies estimates above the supported maximum.</p>
-<p>After matching, both rows show the settings actually used for the retained results. The accompanying text shows PASS or REVIEW, Automatic PSF mode, execution counts, the initial sharpening estimate, measured refinement, halo-profile statistics and the reason the search stopped. If better halo agreement was rejected to preserve FWHM, the report explains that choice. Changing processing settings or pressing Reset clears the calculated report.</p>
+<p>After matching, both rows show the final settings. The calibration line shows the starting halo, any retry and the value retained for the start of halo matching. The final Adjust Star Halos value in the table can differ from the calibration value. The report also shows PASS or REVIEW, Automatic PSF mode, execution counts, initial and retained sharpening, halo-profile statistics and the reason the search stopped.</p>
+<p>The script optimizes the match between Luminance and extracted RGB luminance. It checks Red, Green and Blue separately on the final result. If a channel requires review, the report names it and identifies too few fits, undersampling or excessive FWHM mismatch. A channel can have too few reliable fits even when the luminance and halo comparisons pass. Changing processing settings or pressing Reset clears the calculated report.</p>
+   </div>
+</div>
+
+<div class="pidoc_section" id="__Saving_the_report__">
+   <h3 class="pidoc_sectionTitle">15&emsp;Saving the report</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Saving_the_report', this );">[hide]</p>
+   <div id="Saving_the_report">
+<p>Click the disk symbol beside Reset. The default format is a Markdown report (.md). On PixInsight 1.9.6 build 1727 or later you can also save a PixInsight library (.xpsm). Both formats include the same measurements, even when the BlurXTerminator report is collapsed. Save before changing the processing settings or closing the dialog.</p>
+<p>After the reference preview, the report shows the reference settings and measured widths before and after deconvolution. The other image is pending. Its initial Sharpen Stars estimate is separate from the applied settings. If too few halos qualify for matching, the reference report includes the available profile count.</p>
+<p>After matching, the report includes the PASS or REVIEW result, the settings used for each image, the calibration and trial counts, and the reason the search stopped. The tables summarize the FWHM fits, the final comparison of Luminance with RGB luminance and each color channel, and the halo measurements. A REVIEW result remains available for export.</p>
+<p>The individual star table uses the same star numbers as the FWHM plot. Use the position in registered pixels to locate a star again. A dash indicates a missing measurement. For example, a star can have a measured FWHM and no usable halo profile. Star numbers apply to the current calculation.</p>
+<p>Look for <em>Reference dark ring</em> in the individual star table to identify a flagged star. The script excludes its reference profile from halo optimization, so the flag appears in place of a halo mismatch. A reference dark ring requires REVIEW even when all other checks pass. If too few profiles qualify for matching, the reference report lists any detected rings in a Halo flag column. The same flags appear in reports saved in a PixInsight library.</p>
+<p>The Markdown report contains view identifiers and numerical results in UTF-8 text. Neither format includes image pixels or input file paths. Saving does not run BlurXTerminator, create image windows or modify either input.</p>
+<p>Choose a destination outside the PixInsight installation. Each save writes a new report or library. If you confirm replacement, the entire previous file is replaced, including any other items in an existing library. Use a new filename to keep both versions.</p>
+<p>The script writes files only when you request a save. It verifies a temporary .tgscripts-write-*.tmp file in the chosen folder. When replacing a file, it also creates a .tgscripts-recovery-*.tmp copy in the same folder. It removes these temporary files after a successful save. If restoring the previous file fails, the error message gives the location of the recovery copy.</p>
+<p>On Windows, choose a direct local drive path. To verify the drive and protect the PixInsight installation, saving runs the Windows utility System32/mountvol.exe with the read-only /L option. This query leaves drive mappings unchanged. Neither export format requires a network connection.</p>
+   </div>
+</div>
+
+<div class="pidoc_section" id="__Using_a_PixInsight_library__">
+   <h3 class="pidoc_sectionTitle">16&emsp;Using a PixInsight library</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Using_a_PixInsight_library', this );">[hide]</p>
+   <div id="Using_a_PixInsight_library">
+<p>Choose PixInsight library with setup and report in the Save dialog and save a file ending in .xpsm. The library holds two items. <em>Setup</em> stores your image identifiers, reference choice, deconvolution controls and display options. <em>Reference_report</em> or <em>Match_report</em> contains the measurements and the settings actually applied. The report is embedded in the library, so you can read it without the original images or a separate .md file.</p>
+<p>1. Choose Process &gt; Process Icons &gt; Merge Process Icons and select the .xpsm file to add it alongside your existing icons. Open the library on Workspace01.</p>
+<p>2. Double-click the report to review the saved calculation. Use Export Document on its context menu to save a separate copy. PixInsight uses a temporary folder to open stored documents.</p>
+<p>3. To repeat the calculation, open the original registered linear images. Right-click Setup and choose Execute in the global context. Check both image selections, especially if you have renamed a view or applied the previous result to the inputs. Select any missing images and calculate a fresh preview.</p>
+<p>Setup opens the script with the saved controls. The optimized settings and measured stars belong to the saved report. A new match measures the current images and optimizes them again.</p>
+<p>The script instance records the local script path. Before sharing a library, check that path and the image identifiers. Running Setup requires the script and BlurXTerminator on the receiving computer.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__FWHM_comparison__">
-   <h3 class="pidoc_sectionTitle">13&emsp;FWHM comparison</h3>
+   <h3 class="pidoc_sectionTitle">17&emsp;FWHM comparison</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'FWHM_comparison', this );">[hide]</p>
    <div id="FWHM_comparison">
 <p>This tab first shows the reference measurements after calculating its preview. After matching finishes, one plot contains three sets of paired star measurements, each with a distinct color and symbol:</p>
@@ -237,22 +301,40 @@
    </div>
 </div>
 
+<div class="pidoc_section" id="__Inspecting_a_star_from_the_plot__">
+   <h3 class="pidoc_sectionTitle">18&emsp;Inspecting a star from the plot</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Inspecting_a_star_from_the_plot', this );">[hide]</p>
+   <div id="Inspecting_a_star_from_the_plot">
+<p>Move the pointer over a point in FWHM comparison without pressing a mouse button. A white ring highlights the point and the plot shows the star number and both widths in pixels. If points overlap, keep the pointer still and right-click to cycle through nearby measurements. Left-click to open the highlighted star.</p>
+<p>Selecting a reference measurement opens Reference before/after. Use Step or Play to compare the original star with the deconvolved reference. Selecting an optimized measurement opens Matched L / RGB with the optimized image first. Selecting a green diamond opens the same preview with Luminance first. In Split view the first image is on the left. Switch between the two preview tabs to inspect the same location.</p>
+<p>The yellow rectangle outlines the region used to fit the star. When both final halo profiles are available, a dashed cyan circle in Matched L / RGB marks the outer edge of the halo measurement aperture. Drag the divider across the star to compare the wings.</p>
+<p>The readout below the tabs shows the star number, its position in registered image pixels and the FWHM pair from the selected point. RGB Y means extracted RGB luminance. For a blue circle or orange square the widths are before and after deconvolution. For a green diamond they are final Luminance and final RGB Y.</p>
+<p>After matching, the second line compares the two final images for that star. FWHM mismatch measures the relative difference in width. Halo mismatch measures the difference between the normalized outer profiles. An unavailable value means the star lacked a reliable pair of measurements for that comparison. A star can have a valid width measurement even when its halo is too faint to measure.</p>
+<p>If the readout shows <em>Reference dark ring</em>, inspect the star in Reference before/after. Compare the background around it before and after deconvolution.</p>
+<p>Use the magnifier beside the readout to center the star again after panning. It is available when the active preview shows the selected star and supports centering. If you have calculated only the reference, switch back to Reference before/after to use it. Near an image edge, the star can appear off-center because the preview stops at the image boundary.</p>
+<p>Return to FWHM comparison to see yellow rings around the same star in every series that includes it. Click another point to inspect a different star, or click the cross beside the readout to clear the selection and fit the previews to the window. Inspection leaves the measured sample and settings unchanged and does not run BlurXTerminator again.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Matched_L__RGB_preview__">
-   <h3 class="pidoc_sectionTitle">14&emsp;Matched L / RGB preview</h3>
+   <h3 class="pidoc_sectionTitle">19&emsp;Matched L / RGB preview</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Matched_L__RGB_preview', this );">[hide]</p>
    <div id="Matched_L__RGB_preview">
-<p>This tab blinks the final deconvolved L against the extracted luminance of the final deconvolved RGB image. The frame label identifies the image and whether it is the reference. The RGB output itself remains a color image.</p>
-<p>Use Play and Step below the image in Matched L / RGB to blink or switch between the two results. Zoom and pan work as in the reference preview. Display STF uses a shared display stretch. Align preview brightness compensates for brightness differences to make star widths easier to compare. Turn it off when you want to inspect the unadjusted relative brightness.</p>
+<p>This tab compares the final deconvolved L with the extracted luminance of the final deconvolved RGB image. The label above the image identifies the fixed reference. The RGB output itself remains a color image.</p>
+<p>Use Split view, Play or Step below the image to compare the two results. Zoom and pan work as in the reference preview. Display STF uses a shared display stretch. Align preview brightness compensates for brightness differences to make star widths easier to compare. Turn it off when you want to inspect the unadjusted relative brightness.</p>
 <p>All display adjustments affect only the preview. They do not stretch or normalize the output images.</p>
+<p>Compare the star cores and outer wings with the divider, then check the measured differences in FWHM comparison and the BlurXTerminator report.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Automatic_star_measurements__">
-   <h3 class="pidoc_sectionTitle">15&emsp;Automatic star measurements</h3>
+   <h3 class="pidoc_sectionTitle">20&emsp;Automatic star measurements</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Automatic_star_measurements', this );">[hide]</p>
    <div id="Automatic_star_measurements">
 <p>Star detection and PSF fitting are automatic. No fitting parameters need to be entered. As in Linear Master Blend, the script samples isolated, unsaturated stars across the image and measures corresponding stars in both inputs. It chooses a suitable Moffat or Gaussian profile for each pair and rejects unreliable or inconsistent measurements.</p>
-<p>Each selected star keeps the same profile family and fitting area before and after deconvolution. RGB is measured through its extracted linear luminance, using the image's RGB working-space luminance coefficients. The separate RGB channels are also checked. Display STF and preview brightness alignment do not affect measurements.</p>
+<p>Each selected star keeps the same profile family and fitting area before and after deconvolution. The script extracts luminance using the RGB image's working-space coefficients. For each RGB trial, the same linear RGB luminance supplies both the star widths and the halo profiles.</p>
+<p>The final FWHM plot and report use the PSF measurements from the deconvolved reference and the selected trial. If a later trial gives a poorer match, the measurements stay with the selected images. The script measures the red, green and blue channels of the final RGB image separately and compares each with Luminance.</p>
+<p>Changing Display STF or Align preview brightness affects only the preview. The measured luminance stays linear, and the RGB result retains its color. Reset or close the dialog to release the images held for review.</p>
 <p>The reference must have at least 20 reliable before/after pairs. That reference-qualified star selection is held fixed while the other image's halo setting is optimized. Failed measurements in a trial are counted as missing; they are not replaced by newly detected stars.</p>
 <p>The match requires at least 20 valid pairs and at least 80 percent of the reference-qualified stars. Both final median FWHMs must be at least 1.60 pixels. The script also checks regional agreement and each RGB channel. A region with fewer than five stars is reported as having insufficient support; it cannot establish agreement there.</p>
 <p>The Process Console reports how many stars were accepted. The plot shows the number of pairs contributing to each comparison. If too few stars are available, check alignment, registration borders, crowding, saturation and sampling.</p>
@@ -260,14 +342,15 @@
 </div>
 
 <div class="pidoc_section" id="__Symbol_buttons__">
-   <h3 class="pidoc_sectionTitle">16&emsp;Symbol buttons</h3>
+   <h3 class="pidoc_sectionTitle">21&emsp;Symbol buttons</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Symbol_buttons', this );">[hide]</p>
    <div id="Symbol_buttons">
 <p>The magnifier in the bottom row deconvolves the reference and opens its before/after preview. It is available when both inputs are selected, processing is idle, and the current settings have no prepared reference.</p>
 <p>The gears match the other image to the prepared reference, or calculate both stages if needed. After completion, click the gears again to calculate a fresh pair.</p>
-<p>Reference before/after and Matched L / RGB each have their own Play/Stop and Step buttons beneath the image. They become available when that preview has frames. Switching tabs stops playback.</p>
+<p>Reference before/after and Matched L / RGB each have their own Split view, Play/Stop and Step buttons beneath the image. They become available when that preview has frames. Switching tabs stops playback.</p>
 <p>Triangle: drag onto the workspace to save your selected images and settings as a process instance. Run the instance globally with those images open.</p>
 <p>Reset: restore defaults, clear both image selections and clear the previews and estimate. Reference Sharpen Stars returns to 0.50 and Adjust Star Halos to 0.00; the other image's halo limits return to -0.50 through +0.50.</p>
+<p>The disk symbol saves the report alone (.md) or together with the script setup in a PixInsight library (.xpsm). It is available after the reference preview or a full match and is disabled while processing.</p>
 <p>The New Image symbol creates two linear output windows from the completed match and preserves both inputs. It becomes available after matching.</p>
 <p>The green checkmark applies the reviewed results to both input images with one Undo step per image. It becomes available after matching and is disabled once those results have been applied.</p>
 <p>Red cross: close the script. Created output images and changes applied to input images are retained.</p>
@@ -276,7 +359,7 @@
 </div>
 
 <div class="pidoc_section" id="__Troubleshooting__">
-   <h3 class="pidoc_sectionTitle">17&emsp;Troubleshooting</h3>
+   <h3 class="pidoc_sectionTitle">22&emsp;Troubleshooting</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Troubleshooting', this );">[hide]</p>
    <div id="Troubleshooting">
 <p>BlurXTerminator is unavailable: install or enable the RC Astro module for your current PixInsight version. Open BlurXTerminator to check its license and AI model, then run the script again. Restart PixInsight if requested during installation. After a PixInsight upgrade, check that BlurXTerminator is available in the running application even if its module files are still present on disk.</p>
@@ -285,7 +368,7 @@
 <p>Cannot estimate Sharpen Stars: the reference needs positive stellar sharpening and a measurable FWHM reduction. Check the reference choice and measurements. If the other image is already narrower than the reference result, reconsider which image should be the reference or the desired reference sharpening.</p>
 <p>Sharpen Stars estimate exceeds 0.70: stellar calibration starts at the supported maximum and refines within the supported range. Inspect the final FWHM and halo report. If the images still differ too much, reconsider the reference sharpening or image pair; the script cannot extend BlurXTerminator's parameter range.</p>
 <p>BlurXTerminator rejects the selected settings: matching stops before running the other image and reports the process error. The reference preview remains available. Check the installed process version, license and supported settings.</p>
-<p>Too few halo profiles: the outer wings require more space and signal than FWHM fitting. Crowding, a small isolated area, saturation, faint wings or structured background can leave fewer than 20 usable profiles. Matching stops before processing the other image, and the reference preview remains available.</p>
+<p>If fewer than 20 reliable halo profiles are available before calibration, matching stops and the reference preview remains available. The outer wings need more space and signal than FWHM fitting. Crowding, saturation, faint wings or structured background can leave too few usable profiles. Changing the other image's halo limits cannot recover profiles missing from the reference.</p>
 <p>Stellar calibration cannot bracket the target: the measured response may be too weak or may require a value outside 0 to 0.70. The best supported trial without detected dark rings is retained, and final acceptance checks still apply. If no such trial exists, matching stops with an explanation.</p>
 <p>Halo search reaches a limit or reports REVIEW: inspect the halo-profile report, FWHM comparison and Process Console. Halo agreement may remain outside its limits because improving it would worsen the retained FWHM match. Sharpen Stars stays fixed after stellar refinement. If you narrowed the halo interval, consider allowing a wider interval. Inspect the reference and reconsider its sharpening where appropriate. Dark-ring flags require visual inspection and may indicate excessive sharpening or an unreliable local background.</p>
 <p>Preview is empty: select both images and calculate the required stage. Output images look dark: they remain linear; use a display STF to view them.</p>
@@ -294,7 +377,7 @@
 </div>
 
 <div class="pidoc_section" id="__License__">
-   <h3 class="pidoc_sectionTitle">18&emsp;License</h3>
+   <h3 class="pidoc_sectionTitle">23&emsp;License</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'License', this );">[hide]</p>
    <div id="License">
 <p>The script and its user documentation are distributed under the accompanying MIT license.</p>
@@ -305,7 +388,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.8.1 on 2026-11-29 15:49:13 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-29 10:44:20 UTC</p>
 </div>
 <br/>
 <br/>

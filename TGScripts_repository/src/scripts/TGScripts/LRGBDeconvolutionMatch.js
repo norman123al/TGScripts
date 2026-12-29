@@ -1,11 +1,12 @@
 #engine v8
 #include <pjsr/controls/ImageView.js>
+#include "lib/TGFileProtection.js"
 #ifndef LDM_LIBRARY
 #feature-id LRGBDeconvolutionMatch : TG Scripts > LRGB Deconvolution Match
-#feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Compare stellar halos and widths with BlurXTerminator and blink the results.
+#feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Select stars in the FWHM plot and compare their widths and halos in blink or split previews.
 #endif
 
-/* LRGB Deconvolution Match 1.15.1 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.20.1 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -17,13 +18,19 @@
  * Every trial starts from a pristine snapshot. BXT is never applied repeatedly
  * to the same trial. FWHM measurements use fixed source positions and one PSF
  * model family per star, with fit rejection and matched-star support checks.
+ * Each RGB result supplies one linear luminance for widths, halos and previews.
+ * The final comparison reuses the PSF fits from the reference and selected trial.
+ * Select a plotted measurement to inspect that star in the registered previews.
+ * Save a Markdown report or a PixInsight library with the setup and report.
  * Halo optimization compares background-subtracted, flux-normalized annular
- * pixel profiles at fixed radii. Measured stellar sharpening is refined first;
- * subsequent halo trials preserve the retained FWHM match.
+ * pixel profiles at fixed radii. Calibration starts at the reference halo
+ * within the selected bounds. If too few stars survive, try another halo
+ * before reducing sharpening. Later halo trials preserve the FWHM match.
+ * The progress indicator counts new BlurXTerminator runs in each stage.
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.15.1';
+const LDM_VERSION = '1.20.1';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -339,9 +346,10 @@ function ldmConsistentPairs(pairs) {
    });
    return pairs.filter(p=>dimensions.every((fn,i)=>Math.abs(fn(p)-bounds[i].m)<=bounds[i].d));
 }
-function ldmMeasureSources(l,y) {
+function ldmMeasureSources(l,y,onRegion) {
    let tiles=ldmPSFTiles(l.width,l.height),pairs=[];
    for(let i=0;i<tiles.length;++i){
+      if(onRegion)onRegion(i+1,tiles.length);
       ldmAbort();console.writeln('Measuring PSF region '+(i+1)+'/'+tiles.length+'...');
       let a=null,b=null,r=tiles[i];
       let cell=Math.min(2,Math.floor(3*(r.x0+r.x1)/2/l.width))+
@@ -370,6 +378,7 @@ function ldmMeasure(im,stars,o,channel=0) {
    return results;
 }
 
+function ldmRequiredWidths(total){return Math.max(LDM_MIN_STARS,Math.ceil(total*.8));}
 /** All statistics are paired: same source index on both sides. */
 function ldmCompare(l, r, stars) {
    let ratios=[], absolute=[], lf=[], rf=[], cells=Array.from({length:9},()=>[]);
@@ -378,7 +387,7 @@ function ldmCompare(l, r, stars) {
       ratios.push(d); absolute.push(Math.abs(d)); lf.push(l[i].f); rf.push(r[i].f);
       cells[stars[i].cell].push(Math.abs(d));
    }
-   let enough=ratios.length>=LDM_MIN_STARS && ratios.length>=Math.ceil(stars.length*0.8);
+   let enough=ratios.length>=ldmRequiredWidths(stars.length);
    let med=ldmMedian(absolute), p90=ldmQuantile(absolute,0.9);
    let regions=cells.map(c=>({n:c.length,error:ldmMedian(c)}));
    let regionOK=regions.every(c=>c.n<5 || c.error<=LDM_TAIL_MISMATCH);
@@ -502,23 +511,49 @@ function ldmWidthPreserved(a,b){
       a.widthMetric.median<=b.widthMetric.median+1e-9 &&
       a.widthMetric.p90<=b.widthMetric.p90+1e-9;
 }
-/** Calibrate on the other image itself, at the selected minimum halo setting.
+function ldmStartingHalo(o){return ldmClamp(o.referenceHalo,o.haloMin,o.haloMax);}
+// BXT returns single-precision settings. The initial halo trial must reuse
+// the retained stellar result even if the readback rounded at the sixth digit.
+function ldmSettingKey(value){return Math.abs(value)<.5e-6?'0.000000':Math.fround(value).toFixed(6);}
+function ldmTrialKey(stars,halo){return ldmSettingKey(stars)+':'+ldmSettingKey(halo);}
+
+/** Calibrate on the other image itself, starting at the bounded reference halo.
  * Signed residual is positive when the other image's stars are wider, for
  * either reference choice. An unsafe endpoint may bracket the root but is
  * never retained. Flat/unbracketed responses retain the best measured trial.
  */
-function ldmSharpenNewton(start,evaluate){
-   let cache=new Map,best=null;
+function ldmSharpenNewton(start,evaluate,o,log=()=>{}){
+   const startHalo=ldmStartingHalo(o),cache=new Map;
+   let halo=startHalo,retryHalo=null,best=null;
    function run(s){
       s=ldmClamp(s,0,LDM_MAX_STARS);
-      let key=s.toFixed(8);if(cache.has(key))return cache.get(key);
-      let t=evaluate(s);cache.set(key,t);
+      let key=ldmTrialKey(s,halo);if(cache.has(key))return cache.get(key);
+      let t=evaluate(s,halo);cache.set(key,t);
       if(ldmPreferWidth(t,best))best=t;
       return t;
    }
-   function done(reason){return {best:best,count:cache.size,reason:reason};}
+   function done(reason){return {best,count:cache.size,reason,startHalo,retryHalo};}
    function measured(t){return t.widthMetric.enough && Number.isFinite(t.widthResidual);}
+   function coverage(t){
+      const m=t.widthMetric,h=t.haloMetric;
+      return Math.min(m.n/m.total,h.n/h.total);
+   }
    let first=run(start);
+   // A poor fit can come from the halo setting itself. Test the same strength
+   // one fifth of the interval toward the side with more room. Choose one
+   // halo before forming any secant, including during safety recovery.
+   if(!first.widthMetric.enough || !first.haloMetric.enough){
+      const direction=o.haloMax-startHalo>=startHalo-o.haloMin?1:-1;
+      const alternate=ldmClamp(startHalo+direction*.2*(o.haloMax-o.haloMin),o.haloMin,o.haloMax);
+      if(ldmSettingKey(alternate)!==ldmSettingKey(startHalo)){
+         retryHalo=halo=alternate;
+         log('Too few paired widths or halo profiles. Retrying the same Sharpen Stars at Adjust Star Halos '+halo.toFixed(6)+'.');
+         const retry=run(start);
+         if(ldmSafeCandidate(retry) || (!retry.haloMetric.dark && coverage(retry)>coverage(first)))
+            first=retry;
+         else halo=startHalo;
+      }
+   }
    // A centered residual cannot certify a rejected image. Back off sharpening
    // to find an admissible starting point before using its FWHM response.
    // Reserve the last recovery trial for zero so this stays within the budget.
@@ -529,12 +564,21 @@ function ldmSharpenNewton(start,evaluate){
    }
    if(!ldmSafeCandidate(first))return done('No admissible stellar starting trial within the supported range and trial budget');
    if(!measured(first))return done('Insufficient paired widths for stellar calibration');
+   if(first===best && first.metric.pass)return done('Measured stellar widths and halo profiles meet their criteria');
    if(first===best && Math.abs(first.widthResidual)<.005)return done('Admissible starting setting centers the paired FWHM residual');
    if(cache.size>=LDM_MAX_SHARPEN_TRIALS)return done('Stellar calibration trial budget reached after safety recovery');
    let edge=first.widthResidual>0?LDM_MAX_STARS:0;
    if(Math.abs(edge-first.strength)<1e-6)return done('Sharpen Stars is at its supported boundary');
    let second=run(edge);
+   // A distant endpoint can destroy the PSF fits. Approach the supported
+   // starting point from that side until a usable width is available.
+   while(!measured(second) && cache.size<LDM_MAX_SHARPEN_TRIALS && Math.abs(first.strength-second.strength)>=.005){
+      const count=cache.size;
+      second=run((first.strength+second.strength)/2);
+      if(cache.size===count)break;
+   }
    if(!measured(second))return done('Endpoint has insufficient paired widths; retained the best supported result');
+   if(second===best && second.metric.pass)return done('Measured stellar widths and halo profiles meet their criteria');
    if(second===best && Math.abs(second.widthResidual)<.005)return done('Admissible endpoint centers the paired FWHM residual');
    if(first.widthResidual*second.widthResidual>=0)return done('Target is not bracketed within the supported Sharpen Stars range');
    let lo=first.strength<second.strength?first:second,hi=lo===first?second:first;
@@ -547,6 +591,7 @@ function ldmSharpenNewton(start,evaluate){
       let count=cache.size,t=run(s);
       if(cache.size===count)return done('No new stellar calibration step');
       if(!measured(t))return done('Stellar trial lost measurement support');
+      if(t===best && t.metric.pass)return done('Measured stellar widths and halo profiles meet their criteria');
       if(t===best && Math.abs(t.widthResidual)<.005)return done('Paired FWHM residual centered by admissible measured stellar calibration');
       if(t.widthResidual*lo.widthResidual>0)lo=t;else hi=t;
    }
@@ -577,10 +622,11 @@ function ldmHaloNewton(o,startHalo,evaluate,log=()=>{},isRetained=t=>ldmSafeCand
    let span=o.haloMax-o.haloMin,cache=new Map,best=null;
    function run(x){
       x=span>0?ldmClamp(x,0,1):0;
-      let key=x.toFixed(8);
+      const setting=ldmClamp(o.haloMin+x*span,o.haloMin,o.haloMax);
+      let key=ldmSettingKey(setting);
       if(cache.has(key))return cache.get(key);
       if(cache.size>=LDM_MAX_TRIALS)return null;
-      let t=evaluate(o.haloMin+x*span);
+      let t=evaluate(setting);
       t.x=x;t.cost=ldmCost(t.residuals);cache.set(key,t);
       if(ldmPrefer(t,best))best=t;
       return t;
@@ -588,9 +634,13 @@ function ldmHaloNewton(o,startHalo,evaluate,log=()=>{},isRetained=t=>ldmSafeCand
    let x0=span>0?ldmClamp((startHalo-o.haloMin)/span,0,1):0;
    let current=run(x0),base=current;
    function result(reason){return {best:best,count:cache.size,reason:reason};}
-   if(current.metric.pass && isRetained(current))return result('Retained starting halo setting meets the profile and FWHM criteria');
+   if(current.metric.pass && isRetained(current))return result('Calibration meets the halo and luminance FWHM criteria');
    if(span===0)return result('The halo setting is fixed');
-   let delta=x0<=0.9?0.1:-0.1,probe=run(x0+delta);
+   // Begin toward smaller wings if they are too strong, within the bounds.
+   let delta=base.haloMetric.wingRatio>1?-.1:.1;
+   if(x0+delta<0 || x0+delta>1)delta=-delta;
+   let probe=run(x0+delta);
+   if(probe===base)return result('No distinct halo probe within numerical precision');
    let J=base.residuals.map((r,i)=>r!==null && probe.residuals[i]!==null?(probe.residuals[i]-r)/delta:null);
    if(probe.metric.pass && isRetained(probe))return result('Retained halo derivative probe meets the profile and FWHM criteria');
    if(!best)return result('No usable starting or halo derivative-probe result');
@@ -639,9 +689,11 @@ class LDMAnalysis {
       this.owned=[]; this.o=o; this.report=[]; this.outputs=null; this.status=status;
       this.appliedToInputs=false;
       this.bxtRuns=0;this.bestOther=null;this.referenceBefore=null;this.referenceOutput=null;
+      this.sourceY=null;this.resultY=null;
       this.trialCache=new Map;this.searchPhase='sharpen';
       try {
-         ldmValidate(l,rgb,o); ldmBXT(0,o.haloMin,o.nonstellar); // Fail before allocating on missing BXT.
+         ldmValidate(l,rgb,o); ldmBXT(0,ldmStartingHalo(o),o.nonstellar); // Fail before allocating on missing BXT.
+         status('Preparing the registered images...','stars');
          this.sourceL=l.id; this.sourceRGB=rgb.id;
          this.inputStates=[ldmInputState(l),ldmInputState(rgb)];
          this.l=ldmCopy(l,'LDM_source_L'); this.owned.push(this.l);
@@ -649,11 +701,15 @@ class LDMAnalysis {
          let weights=Array.from(rgb.window.rgbWorkingSpace.Y), sum=weights.reduce((a,b)=>a+b,0);
          if (!(sum>0) || weights.some(x=>!Number.isFinite(x) || x<0)) throw new Error('Invalid RGB luminance coefficients.');
          this.weights=weights.map(x=>x/sum);
-         status('Detecting and fitting common stars...');
-         let y=ldmLuminance(this.rgb.mainView.image,this.weights),source;
-         try{source=ldmMeasureSources(this.l.mainView.image,y);}finally{y.free();}
+         status('Extracting linear RGB luminance...','stars');
+         this.sourceY=ldmLuminance(this.rgb.mainView.image,this.weights);
+         const source=ldmMeasureSources(this.l.mainView.image,this.sourceY,
+            (i,n)=>status('Fitting common stars · Region '+i+' of '+n,'stars'));
          let stars=source.stars,lf=source.l,rf=source.rgb,channels=[];
-         for(let c=0;c<3;++c)channels.push(ldmMeasure(this.rgb.mainView.image,stars,o,c));
+         for(let c=0;c<3;++c){
+            status('Checking initial star widths · '+['Red','Green','Blue'][c]+' channel','stars');
+            channels.push(ldmMeasure(this.rgb.mainView.image,stars,o,c));
+         }
          this.log('Automatic PSF sampling: '+source.tiles+' regions; '+source.detected+
             ' fitted pairs; '+stars.length+' after source outlier rejection.');
 
@@ -676,13 +732,14 @@ class LDMAnalysis {
          this.log('Fixed reference: '+(this.referenceKey==='l'?this.sourceL:this.sourceRGB)+
             (o.reference==='auto'?' (smaller measured baseline FWHM on the common pixel grid).':' (selected by user).'));
          this.log('Reference user settings: Sharpen Stars='+o.referenceStars+'; Adjust Star Halos='+o.referenceHalo+'.');
-         if(this.referenceKey==='rgb')this.referenceBefore=ldmLuminance(this.rgb.mainView.image,this.weights);
+         if(this.referenceKey==='rgb'){this.referenceBefore=this.sourceY;this.sourceY=null;}
          else {this.referenceBefore=new Image;this.referenceBefore.assign(this.l.mainView.image);}
-         status('Deconvolving the sharper reference once with your settings...');
          let referenceOutput=this.process(this.referenceKey,o.referenceStars,o.referenceHalo);
          let referenceSettings=this.lastBXTSettings;
          this.owned.push(referenceOutput);
-         let referenceFits=this.measureWindow(referenceOutput,this.referenceKey);
+         status('Measuring deconvolved reference stars · 1 BXT run completed','reference');
+         if(this.referenceKey==='rgb')this.resultY=ldmLuminance(referenceOutput.mainView.image,this.weights);
+         let referenceFits=ldmMeasure(this.resultY || referenceOutput.mainView.image,this.stars,o);
          // The reference is already fixed by the user. Define the search cohort
          // now, excluding failed reference PSF fits. Never change this cohort
          // in response to a trial of the other image.
@@ -701,7 +758,7 @@ class LDMAnalysis {
             '; median FWHM '+referenceCheck.l.toFixed(3)+' px.');
          if(!referenceCheck.enough || !referenceCheck.sampled)
             throw new Error('Fixed reference: '+referenceCheck.n+'/'+referenceCheck.total+' reliable fits; '+
-               referenceCheck.l.toFixed(3)+' px median FWHM. At least '+Math.max(LDM_MIN_STARS,Math.ceil(this.stars.length*.8))+
+               referenceCheck.l.toFixed(3)+' px median FWHM. At least '+ldmRequiredWidths(this.stars.length)+
                ' fits and '+LDM_MIN_FWHM.toFixed(2)+' px are required. Check star fitting and reference settings.');
          this.target=referenceCheck.l;
          this.log('Fixed reference output FWHM: '+this.target.toFixed(3)+' px. This output is retained unchanged throughout the search.');
@@ -718,7 +775,7 @@ class LDMAnalysis {
          this.referenceOutput=referenceOutput;this.referenceSettings=referenceSettings;
          this.estimate=ldmEstimateStars(rm.before,rm.after,this.otherKey==='l'?this.initial.l:this.initial.rgb,referenceSettings.strength);
          this.log('Other-image Sharpen Stars estimate: '+ldmEstimateText(this.estimate));
-         this.log('Sharpen Stars will be refined on '+this.otherKey+' at halo '+o.haloMin+', then held fixed during halo matching. Automatic PSF stays enabled.');
+         this.log('Stellar calibration on '+this.otherKey+' starts at Adjust Star Halos '+ldmStartingHalo(o).toFixed(6)+'. Sharpen Stars stays fixed during halo matching. Automatic PSF stays enabled.');
          if(!referenceOnly)this.match();
       } catch (e) { this.dispose(); throw e; }
    }
@@ -729,48 +786,50 @@ class LDMAnalysis {
       if(!referenceOutput)throw new Error('Calculate the reference first.');
       // Preflight without allocating or executing a trial. Keep the reference
       // preview available when the calibration or process parameter is rejected.
-      let initialProcess=ldmEstimatedBXT(this.estimate,o.haloMin,o.nonstellar);
+      let initialProcess=ldmEstimatedBXT(this.estimate,ldmStartingHalo(o),o.nonstellar);
       // This preflight keeps the reference preview available if the image pair
       // cannot supply enough reliable, isolated outer profiles.
       this.prepareHalos();
       try {
          this.searchPhase='sharpen';
-         this.log('Refining Sharpen Stars from measured paired FWHM at halo '+o.haloMin+'. At most '+LDM_MAX_SHARPEN_TRIALS+' stellar trials.');
+         this.log('Refining Sharpen Stars from measured paired FWHM. At most '+LDM_MAX_SHARPEN_TRIALS+' stellar trials including any halo retry.');
          this.sharpening=ldmSharpenNewton(initialProcess.sharpen_stars,
-            strength=>this.trial(this.otherKey,strength,o.haloMin));
+            (strength,halo)=>this.trial(this.otherKey,strength,halo),o,s=>this.log(s));
          if(!this.bestOther)throw new Error('No sufficiently supported stellar trial without detected dark rings. Reconsider the reference settings or halo limits.');
          this.estimatedStars=this.bestOther.strength;
          this.sharpeningSettings=this.bestOther.settings;
          this.sharpeningWidth=this.bestOther.widthMetric;
-         this.log('Stellar calibration: '+this.sharpening.reason+'. Refined Sharpen Stars='+this.estimatedStars.toFixed(6)+'.');
+         this.log('Stellar calibration: '+this.sharpening.reason+'. Refined Sharpen Stars='+this.estimatedStars.toFixed(6)+
+            ', retained Adjust Star Halos='+this.sharpeningSettings.halo.toFixed(6)+'.');
          this.searchPhase='halo';
-         let haloStartRuns=this.bxtRuns;
+         this.haloStartRuns=this.bxtRuns;
+         status('Checking the retained calibration · '+this.bxtRuns+' BXT runs completed','halo');
          this.log('Sharpen Stars stays fixed. Halo trials cannot worsen the retained median or P90 FWHM mismatch, lose measured stars, or introduce detected dark rings.');
-         this.haloOptimization=ldmHaloNewton(o,o.haloMin,
+         this.haloOptimization=ldmHaloNewton(o,this.sharpeningSettings.halo,
             halo=>this.trial(this.otherKey,this.estimatedStars,halo),s=>this.log(s),t=>t===this.bestOther);
          this.optimization={count:this.bxtRuns-1,reason:this.haloOptimization.reason};
-         this.haloRuns=this.bxtRuns-haloStartRuns;
+         this.haloRuns=this.bxtRuns-this.haloStartRuns;
          if(this.haloOptimization.best!==this.bestOther)
             this.optimization.reason+='; retained the better FWHM match instead of a halo-only improvement';
          if (!this.bestOther) throw new Error('No usable candidate has sufficient PSF and halo-profile support. Revise the reference settings or image pair.');
          let fixed={strength:referenceSettings.strength,halo:referenceSettings.halo,fits:referenceFits,settings:referenceSettings};
          this.best=this.referenceKey==='l'?{l:fixed,rgb:this.bestOther}:{l:this.bestOther,rgb:fixed};
          this.log('Optimizer stopped: '+this.optimization.reason+'.');
-         this.log('Actual BlurXTerminator runs: '+this.bxtRuns+' (1 reference + '+this.sharpening.count+' stellar + '+this.haloRuns+' additional halo trials; cached trials reused; no final repeat).');
+         this.log('Actual BlurXTerminator runs: '+this.bxtRuns+' (reference 1, stellar calibration '+this.sharpening.count+
+            ', additional halo trials '+this.haloRuns+'). Cached settings reused.');
          this.log('Selected stellar sharpening: L='+this.best.l.strength.toFixed(4)+'; RGB='+this.best.rgb.strength.toFixed(4));
          this.log('Selected star halo adjustment: L='+this.best.l.halo.toFixed(4)+'; RGB='+this.best.rgb.halo.toFixed(4));
-         status('Measuring the retained best result and preparing the scatter plot...');
+         status('Comparing final L and RGB luminance · '+this.bxtRuns+' BXT runs completed','checks');
          let otherOutput=this.bestOther.window;
          let outL=this.referenceKey==='l'?referenceOutput:otherOutput;
          let outRGB=this.referenceKey==='rgb'?referenceOutput:otherOutput;
          this.outputs={l:outL,rgb:outRGB};
-         this.finalL=ldmMeasure(outL.mainView.image,this.stars,o);
-         let outY=ldmLuminance(outRGB.mainView.image,this.weights);
-         try { this.finalRGB=ldmMeasure(outY,this.stars,o); } finally { outY.free(); }
-         // Preserve the reference sample exactly; add only the retained other
-         // image, paired with its original linear fits at the same star indices.
+         // Both retained fits use the frozen star order, including null entries
+         // for failed trial fits. The last trial may have been rejected.
+         this.finalL=this.best.l.fits;
+         this.finalRGB=this.best.rgb.fits;
          let om=ldmReferenceMeasurements(this.otherKey==='l'?this.initialL:this.initialRGB,
-            this.otherKey==='l'?this.finalL:this.finalRGB,this.referenceSelectedCount);
+            this.bestOther.fits,this.referenceSelectedCount);
          this.beforeAfterMeasurements[this.otherKey]=om;
          let otherLabel=this.otherKey==='l'?'Luminance':'Extracted RGB luminance';
          this.log(otherLabel+' before / after BXT: '+om.n+'/'+om.selected+' initially selected stars paired; median combined FWHM '+
@@ -778,10 +837,14 @@ class LDMAnalysis {
          this.log(otherLabel+' median PSF X widths: '+om.beforeX.toFixed(3)+' / '+om.afterX.toFixed(3)+
             ' px; PSF Y widths: '+om.beforeY.toFixed(3)+' / '+om.afterY.toFixed(3)+' px.');
          this.log(otherLabel+' linear fit: '+ldmFitText(om.fit)+'.');
-         this.final=ldmCompare(this.finalL,this.finalRGB,this.stars);
+         // Trials always compare L against RGB luminance, in that order.
+         this.final=this.bestOther.widthMetric;
          this.haloMetric=this.bestOther.haloMetric;
          this.channelMetrics=[];
-         for (let c=0;c<3;++c) this.channelMetrics.push(ldmCompare(this.finalL,ldmMeasure(outRGB.mainView.image,this.stars,o,c),this.stars));
+         for(let c=0;c<3;++c){
+            status('Checking final star widths · '+['Red','Green','Blue'][c]+' channel · '+this.bxtRuns+' BXT runs completed','checks');
+            this.channelMetrics.push(ldmCompare(this.finalL,ldmMeasure(outRGB.mainView.image,this.stars,o,c),this.stars));
+         }
          this.passed=this.final.pass && this.channelMetrics.every(m=>m.pass) && this.haloMetric.pass && this.referenceDarkCount===0;
          this.settingsLines=['L ('+this.sourceL+'): '+this.settingsText(this.best.l.settings),
             'RGB ('+this.sourceRGB+'): '+this.settingsText(this.best.rgb.settings)];
@@ -796,9 +859,9 @@ class LDMAnalysis {
             let m=this.final.regions[c];
             this.log('Field cell '+(1+Math.floor(c/3))+','+(1+c%3)+': '+m.n+' stars; '+(m.n>=5?(100*m.error).toFixed(2)+'% median absolute mismatch':'insufficient regional support (<5).'));
          }
-         this.log(this.passed?'PASS: measured halo-profile and stellar-width criteria satisfied. Inspect the blink preview before accepting.':
+         this.log(this.passed?'PASS: measured halo-profile and stellar-width criteria satisfied. Inspect the preview before accepting.':
             'REVIEW: the retained result does not satisfy all halo-profile, dark-ring and FWHM/channel criteria with Sharpen Stars fixed. Inspect the result; it is not certified as matched.');
-         this.log('Only BXT changes output pixels. Measurements and the blink display do not stretch or normalize outputs.');
+         this.log('Only BXT changes output pixels. Measurements and previews do not stretch or normalize outputs.');
          this.log('Matching is approximate and model-dependent. Later stretches can change apparent star profiles.');
          // Source snapshots are no longer needed; release several full-frame buffers.
          ldmClose(this.l); ldmClose(this.rgb);
@@ -816,56 +879,55 @@ class LDMAnalysis {
       let w=ldmCopy((key==='l'?this.l:this.rgb).mainView,'LDM_trial_'+key);
       try {
          let p=ldmBXT(strength,halo,this.o.nonstellar);
+         // Cached settings return from trial() before reaching this point.
+         // The first halo evaluation reuses the retained stellar calibration.
+         const stage=key===this.referenceKey?'reference':this.searchPhase;
+         const trial=stage==='reference'?'Reference':stage==='sharpen'?
+            'Stellar trial '+this.bxtRuns+' (max '+LDM_MAX_SHARPEN_TRIALS+')':
+            'Halo trial '+(this.bxtRuns-this.haloStartRuns+1)+' (max '+(LDM_MAX_TRIALS-1)+')';
+         const run=trial+' · BXT run '+(this.bxtRuns+1);
+         this.status(run+' · '+(key==='l'?'L':'RGB')+' · Stars '+p.sharpen_stars.toFixed(4)+' · Halos '+p.adjust_star_halos.toFixed(4),stage);
          ++this.bxtRuns;
          if (!p.executeOn(w.mainView,false)) throw new Error('BlurXTerminator failed or was aborted.');
          this.lastBXTSettings={strength:p.sharpen_stars,halo:p.adjust_star_halos,nonstellar:p.sharpen_nonstellar};
+         if(stage!=='reference')this.status(run+' · Measuring star widths and halos...',stage);
          ldmAbort(); return w;
       } catch(e) { ldmClose(w); throw e; }
    }
-   measureWindow(w,key) {
-      let y=null;
-      try {
-         let im=w.mainView.image;
-         if(key==='rgb'){y=ldmLuminance(im,this.weights);im=y;}
-         return ldmMeasure(im,this.stars,this.o);
-      }finally{if(y)y.free();}
-   }
-   measureHaloWindow(w,key,fits) {
-      let y=null;
-      try {
-         let im=w.mainView.image;
-         if(key==='rgb'){y=ldmLuminance(im,this.weights);im=y;}
-         return ldmHaloProfiles(im,this.stars,fits,this.haloGeometry);
-      }finally{if(y)y.free();}
-   }
    prepareHalos() {
       if(this.referenceHalos)return;
-      this.status('Measuring reference halos and freezing the profile apertures...');
+      this.status('Checking which stars have reliable halo profiles · 1 BXT run completed','sharpen');
       this.haloGeometry=this.stars.map((s,i)=>ldmHaloGeometry(s,this.referenceFits[i]));
-      let ref=this.measureHaloWindow(this.referenceOutput,this.referenceKey,this.referenceFits);
-      let source=this.measureHaloWindow(this.otherKey==='l'?this.l:this.rgb,this.otherKey,
-         this.otherKey==='l'?this.initialL:this.initialRGB);
-      this.referenceDarkCount=ref.filter(p=>p && p.dark).length;
-      let selected=ref.map((p,i)=>p && source[i] && !p.dark && p.wing>Math.max(.01,10*p.wingNoise)?p:null);
+      const refImage=this.referenceKey==='rgb'?this.resultY:this.referenceOutput.mainView.image;
+      const otherImage=this.otherKey==='rgb'?this.sourceY:this.l.mainView.image;
+      const ref=ldmHaloProfiles(refImage,this.stars,this.referenceFits,this.haloGeometry);
+      const source=ldmHaloProfiles(otherImage,this.stars,this.otherKey==='l'?this.initialL:this.initialRGB,this.haloGeometry);
+      // Keep diagnostic flags in star order even for profiles excluded from matching.
+      this.referenceDarkFlags=ref.map(p=>!!p?.dark);
+      this.referenceDarkCount=this.referenceDarkFlags.filter(Boolean).length;
+      let selected=ref.map((p,i)=>p && source[i] && !this.referenceDarkFlags[i] && p.wing>Math.max(.01,10*p.wingNoise)?p:null);
       let n=selected.filter(Boolean).length;
+      this.haloReferenceCount=n;
       this.log('Halo reference selection: '+n+'/'+this.stars.length+' stars; '+this.referenceDarkCount+' reference dark-ring flags.');
       if(n<LDM_HALO_MIN_STARS)throw new Error('Only '+n+' reliable halo profiles; at least '+LDM_HALO_MIN_STARS+
          ' are required. Profiles need isolated unsaturated stars, sufficient outer-wing signal and room for a separate background annulus. The reference preview remains available.');
       this.referenceHalos=selected;
+      if(this.sourceY){this.sourceY.free();this.sourceY=null;}
       this.log('Halo apertures are fixed in registered pixels. Six outer annuli start at one reference FWHM radius; flux aperture radii '+
          Math.min(...selected.filter(Boolean).map(p=>p.aperture)).toFixed(2)+' to '+Math.max(...selected.filter(Boolean).map(p=>p.aperture)).toFixed(2)+' px.');
       this.log('Halo acceptance: median profile mismatch <=10%, P90 <=25%, >=20 profiles and >=80% support, no detected dark rings. FWHM limits remain 5% / 10%.');
    }
    trial(key,strength,halo) {
       if(key===this.referenceKey)throw new Error('The fixed reference must not be searched.');
-      let cacheKey=key+':'+strength.toFixed(6)+':'+halo.toFixed(6);
+      let cacheKey=key+':'+ldmTrialKey(strength,halo);
       if(this.trialCache.has(cacheKey))return this.trialCache.get(cacheKey);
-      this.status((this.searchPhase==='sharpen'?'Stellar calibration':'Halo optimization')+' trial '+this.bxtRuns+': '+(key==='l'?'L':'RGB')+' stars '+strength.toFixed(4)+', halos '+halo.toFixed(4)+'...');
-      let w=this.process(key,strength,halo);
+      let w=this.process(key,strength,halo),y=null;
       try {
-         let fits=this.measureWindow(w,key);
+         if(key==='rgb')y=ldmLuminance(w.mainView.image,this.weights);
+         const image=y || w.mainView.image;
+         const fits=ldmMeasure(image,this.stars,this.o);
          let t={strength:this.lastBXTSettings.strength,halo:this.lastBXTSettings.halo,fits:fits,settings:this.lastBXTSettings};
-         t.profiles=this.measureHaloWindow(w,key,fits);
+         t.profiles=ldmHaloProfiles(image,this.stars,fits,this.haloGeometry);
          t.haloMetric=ldmCompareHalos(this.referenceHalos,t.profiles);
          t.residuals=t.haloMetric.residuals;t.cost=ldmCost(t.residuals);
          t.widthMetric=this.referenceKey==='l'?ldmCompare(this.referenceFits,fits,this.stars):ldmCompare(fits,this.referenceFits,this.stars);
@@ -876,18 +938,27 @@ class LDMAnalysis {
          this.log(ldmHaloText(t.haloMetric)+'; FWHM '+(t.widthMetric.pass?'PASS':'REVIEW')+'.');
          this.log('Paired FWHM mismatch: '+(100*t.widthMetric.median).toFixed(2)+'% median / '+(100*t.widthMetric.p90).toFixed(2)+'% P90.');
          let preserve=this.searchPhase!=='halo' || !this.bestOther || ldmWidthPreserved(t,this.bestOther);
-         if(preserve && ldmPreferWidth(t,this.bestOther)){
+         const prefer=this.searchPhase==='halo'?ldmPrefer:ldmPreferWidth;
+         if(preserve && prefer(t,this.bestOther)){
             if(this.bestOther){let old=this.bestOther.window;ldmClose(old);this.owned=this.owned.filter(v=>v!==old);this.bestOther.window=null;}
+            // Only the retained RGB window keeps its luminance. The trial
+            // cache stores measurements without accumulating image buffers.
+            if(y){
+               if(this.resultY)this.resultY.free();
+               this.resultY=y;y=null;
+            }
             t.window=w;this.owned.push(w);this.bestOther=t;w=null;
          }
          else if(this.searchPhase==='halo' && !preserve)this.log('Retained the previous result: this halo trial worsens FWHM, loses support, or detects dark rings.');
          this.trialCache.set(cacheKey,t);
          return t;
-      } finally { ldmClose(w); }
+      } finally { if(y)y.free();ldmClose(w); }
    }
    dispose() {
       for (let w of this.owned) ldmClose(w);this.owned=[];this.outputs=null;this.referenceOutput=null;
       this.trialCache.clear();
+      if(this.sourceY)this.sourceY.free();this.sourceY=null;
+      if(this.resultY)this.resultY.free();this.resultY=null;
       if(this.referenceBefore)this.referenceBefore.free();this.referenceBefore=null;
    }
    publish() {
@@ -923,24 +994,22 @@ function ldmDisplaySTF(im) {
 }
 function ldmReferenceFrames(a,displaySTF) {
    if(!a.referenceBefore || !a.referenceOutput)throw new Error('Calculate the reference first.');
-   let before=new Image,after=null;
+   let before=new Image,after=new Image;
    try {
       before.assign(a.referenceBefore);
-      let im=a.referenceOutput.mainView.image;
-      if(a.referenceKey==='rgb')after=ldmLuminance(im,a.weights);
-      else {after=new Image;after.assign(im);}
+      after.assign(a.referenceKey==='rgb'?a.resultY:a.referenceOutput.mainView.image);
       // One transfer derived from BEFORE, applied to detached buffers only.
       // No brightness normalization: show actual changes caused by BXT.
       if(displaySTF){let stf=ldmDisplaySTF(a.referenceBefore);before.applyDisplayFunction(stf);after.applyDisplayFunction(stf);}
       return [before.render(),after.render()];
-   }finally{before.free();if(after)after.free();}
+   }finally{before.free();after.free();}
 }
 function ldmFrames(a,o) {
-   let rgb=a.outputs.rgb.mainView.image, l=a.outputs.l.mainView.image;
-   let y=ldmLuminance(rgb,a.weights), dl=new Image, dr=new Image;
+   const y=a.resultY,l=a.outputs.l.mainView.image;
+   let dl=new Image,dr=new Image;
    try {
       dl.assign(l,new Rect(0,0,l.width,l.height),0,0);
-      dr.assign(y); // Always blink extracted linear RGB luminance against L.
+      dr.assign(y); // Always compare extracted linear RGB luminance against L.
       if (o.normalizeDisplay) {
          let ratios=[];
          for(let i=0;i<a.stars.length;++i) if(a.finalL[i] && a.finalRGB[i]) ratios.push(a.finalRGB[i].a/a.finalL[i].a);
@@ -954,7 +1023,7 @@ function ldmFrames(a,o) {
       }
       ldmAbort();
       return [dl.render(),dr.render()];
-   } finally { y.free(); dl.free(); dr.free(); }
+   } finally { dl.free(); dr.free(); }
 }
 
 function ldmDocumentationPath(scriptFile=LDM_SCRIPT_FILE,docDirectory=CoreApplication.docDirPath) {
@@ -1083,9 +1152,44 @@ function ldmFitSegment(f,bounds) {
 function ldmEqualitySegment(bounds) {
    return ldmFitSegment({valid:true,slope:1,intercept:0,xmin:bounds.x.min,xmax:bounds.x.max},bounds);
 }
+function ldmPointText(key,p) {
+   const pair=key==='final'?'Final L / RGB Y':(key==='l'?'L':'RGB Y')+' before / after';
+   return pair+'  '+p.x.toFixed(3)+' / '+p.y.toFixed(3)+' px';
+}
+function ldmStarMismatch(a,i) {
+   const l=a.finalL[i],rgb=a.finalRGB[i],ref=a.referenceHalos[i],other=a.bestOther.profiles[i];
+   return {width:l && rgb?2*Math.abs(l.f-rgb.f)/(l.f+rgb.f):null,
+      halo:ref && other && l && rgb?ldmCompareHalos([ref],[other]):null};
+}
+// Measurements retain their original star indices even when fits are missing.
+// The sampling rectangle and centroids are local to the same PSF tile.
+function ldmInspectedStar(a,key,p) {
+   const i=p.index,s=a.stars[i],im=a.referenceBefore,t=ldmPSFTiles(im.width,im.height)[s.tile];
+   const rect=new Rect(t.x0+s.rect[0],t.y0+s.rect[1],t.x0+s.rect[2],t.y0+s.rect[3]);
+   const x=t.x0+s.x,y=t.y0+s.y;
+   let text='Star '+(i+1)+'  ('+x.toFixed(1)+', '+y.toFixed(1)+')  ·  FWHM  '+ldmPointText(key,p);
+   let rings=null;
+   if(a.final){
+      const {width,halo}=ldmStarMismatch(a,i);
+      text+='\nFinal mismatch  ·  FWHM '+(width===null?'unavailable':(100*width).toFixed(2)+'%');
+      if(halo){
+         text+='  ·  Halo '+(100*halo.median).toFixed(1)+'%'+(halo.dark?'  ·  Dark ring':'');
+         rings=[a.best.l.fits[i],a.best.rgb.fits[i]].map(f=>({x:t.x0+f.x+.5,y:t.y0+f.y+.5,r:a.referenceHalos[i].aperture}));
+      }else if(!a.referenceDarkFlags?.[i])text+='  ·  Halo unavailable';
+   }
+   if(a.referenceDarkFlags?.[i])text+=(a.final?'  ·  ':'\n')+'Reference dark ring';
+   return {index:i,key,x,y,rect,rings,text};
+}
 class LDMScatter extends Control {
    constructor(parent){
       super(parent);this.analysis=null;this.points=[];this.series=[];this.bounds=ldmPlotBounds([]);this.setScaledMinSize(760,505);
+      this.hover=null;this.selected=null;this.mouseTracking=true;
+      this.onMouseMove=(x,y)=>this.pick(x,y);
+      this.onLeave=this.onHide=()=>this.highlight(null);
+      this.onMousePress=(x,y,b)=>{
+         const hit=this.pick(x,y,b===MouseButton.Right);
+         if(hit && b===MouseButton.Left && this.onInspect)this.onInspect(hit.key,hit.point);
+      };
       this.onPaint=()=>{
          let g=new Graphics(this);
          try{
@@ -1094,13 +1198,15 @@ class LDMScatter extends Control {
             g.font=this.font;g.pen=new Pen(0xffe6edf3);
             if(!this.analysis || !this.points.length){g.drawText(20*s,40*s,
                'Calculate the reference preview to plot its before/after star FWHMs.');return;}
-            let legend=this.legend(),legendWidth=Math.max(...legend.map(line=>this.font.width(line.text)))+12*s;
-            let bounds=this.bounds;
-            let left=65*s,top=48*s,side=Math.max(40*s,Math.min(this.width-left-legendWidth-36*s,this.height-100*s)),bottom=top+side;
-            let X=v=>left+side*(v-bounds.x.min)/(bounds.x.max-bounds.x.min);
-            let Y=v=>bottom-side*(v-bounds.y.min)/(bounds.y.max-bounds.y.min);
+            const {legend,left,top,side,bottom,X,Y}=this.plotGeometry(),bounds=this.bounds;
             g.drawText(left,18*s,'Star FWHM comparison');
             g.drawText(left,37*s,'Vertical FWHM (px)');
+            const h=this.hover,info=left+Math.max(180*s,this.font.width('Star FWHM comparison')+16*s);
+            g.pen=new Pen(h?h.color:0xffc2cad4);
+            g.drawText(info,18*s,h?'Star '+(h.point.index+1)+'  ·  '+ldmPointText(h.key,h.point):'Click a point to inspect the star in the preview.');
+            g.pen=new Pen(0xffc2cad4);
+            g.drawText(info,37*s,h && h.count>1?'Point '+(h.rank+1)+' of '+h.count+' nearby. Right-click to cycle, click to inspect.':
+               'Right-click to cycle through overlapping points.');
             for(let v of bounds.x.ticks){
                let tick=v.toFixed(bounds.x.digits);
                g.pen=new Pen(0xff344051);g.drawLine(X(v),top,X(v),bottom);
@@ -1129,12 +1235,47 @@ class LDMScatter extends Control {
                   else {g.drawLine(x,y-r,x+r,y);g.drawLine(x+r,y,x,y+r);g.drawLine(x,y+r,x-r,y);g.drawLine(x-r,y,x,y-r);}
                }
             }
+            if(this.selected!==null)for(const series of this.series){
+               const p=series.measurement.points.find(p=>p.index===this.selected);
+               if(p){g.pen=new Pen(0xffffd66b,2*s);g.drawCircle(X(p.x),Y(p.y),8*s);}
+            }
+            if(h){g.pen=new Pen(0xffffffff,1.5*s);g.drawCircle(X(h.point.x),Y(h.point.y),6*s);}
             g.pen=new Pen(0xffe6edf3);let label='Horizontal FWHM (px)';
             g.drawText(left+(side-this.font.width(label))/2,bottom+38*s,label);
             let tx=left+side+22*s,ty=top+20*s;
             for(let line of legend){g.pen=new Pen(line.color || 0xffe6edf3);g.drawText(tx,ty,line.text);ty+=18*s;}
          }finally{g.end();}
       };
+   }
+   plotGeometry(){
+      const s=this.displayPixelRatio,legend=this.legendLines,bounds=this.bounds;
+      const legendWidth=this.legendWidth+12*s;
+      const left=65*s,top=48*s,side=Math.max(40*s,Math.min(this.width-left-legendWidth-36*s,this.height-100*s)),bottom=top+side;
+      return {legend,left,top,side,bottom,
+         X:v=>left+side*(v-bounds.x.min)/(bounds.x.max-bounds.x.min),
+         Y:v=>bottom-side*(v-bounds.y.min)/(bounds.y.max-bounds.y.min)};
+   }
+   highlight(hit){
+      if(hit?.point!==this.hover?.point || hit?.count!==this.hover?.count || hit?.rank!==this.hover?.rank)this.update();
+      this.hover=hit;
+   }
+   pick(x,y,cycle=false){
+      if(!this.points.length)return null;
+      const {X,Y}=this.plotGeometry(),s=this.displayPixelRatio,hits=[];
+      for(const {key,color,measurement} of this.series)for(const point of measurement.points){
+         const d=(X(point.x)-x)**2+(Y(point.y)-y)**2;
+         if(d<=(7*s)**2)hits.push({key,color,point,d});
+      }
+      hits.sort((a,b)=>a.d-b.d);
+      let rank=0;
+      const h=this.hover;
+      if(h && Math.hypot(x-h.x,y-h.y)<=2*s && h.cycled){
+         const current=hits.findIndex(hit=>hit.point===h.point);
+         if(current>=0)rank=current;
+      }
+      if(cycle && hits.length)rank=(rank+1)%hits.length;
+      this.highlight(hits.length?{...hits[rank],rank,count:hits.length,x,y,cycled:cycle || rank!==0}:null);
+      return this.hover;
    }
    legend(){
          let lines=[{text:ldmEqualitySegment(this.bounds)?'Dashed gray: y = x (equal FWHM)':'y = x lies outside the displayed ranges',color:0xffc2cad4}];
@@ -1154,10 +1295,14 @@ class LDMScatter extends Control {
          return lines;
    }
    setAnalysis(a){
+      if(this.analysis!==a)this.selected=null;
+      this.hover=null;
       this.analysis=a;
       this.series=ldmBeforeAfterSeries(a);
       this.points=this.series.flatMap(series=>series.measurement.points);
       this.bounds=ldmPlotBounds(this.points);
+      this.legendLines=this.legend();
+      this.legendWidth=Math.max(...this.legendLines.map(line=>this.font.width(line.text)));
       this.update();
    }
 }
@@ -1172,18 +1317,30 @@ function ldmSettingsReport(a) {
       let role=ready?(key===a.referenceKey?'reference':done?'optimized':'pending'):'';
       let settings=done?a.best[key].settings:ready && key===a.referenceKey?a.referenceSettings:null;
       let label=name+(id?': '+id:'')+(role?' ('+role+')':'');
-      return {key:key,cells:[label,...['strength','halo','nonstellar'].map(k=>settings?settings[k].toFixed(6):'-')]};
+      return {key,id,role,cells:[label,...['strength','halo','nonstellar'].map(k=>settings?settings[k].toFixed(6):'-')]};
    });
    if(!ready)return {rows:rows,lines:['Calculate the reference preview to show the applied BlurXTerminator settings.']};
    let other=a.referenceKey==='l'?'RGB':'Luminance';
    let estimate=other+' Sharpen Stars estimate: '+ldmEstimateText(a.estimate);
    let lines=[(done?'Result: '+(a.passed?'PASS':'REVIEW')+'    |    ':'')+
-      'Automatic PSF: on    |    Correct Only: off    |    BXT runs: '+a.bxtRuns];
+      'Automatic PSF: on    |    Correct Only: off    |    '+(done?'':'Reference ')+'BXT runs: '+a.bxtRuns];
    if(done){
       lines.push(estimate);
-      if(a.sharpening)lines.push('Measured Sharpen Stars: '+a.estimatedStars.toFixed(6)+' (fixed during halo matching); '+
-         a.sharpening.count+' stellar trials + '+a.haloRuns+' additional halo trials. FWHM match preserved.');
+      if(a.sharpening){
+         const s=a.sharpening;
+         lines.push('Calibration halo '+s.startHalo.toFixed(6)+(s.retryHalo===null?'':'  |  Retried at '+s.retryHalo.toFixed(6))+
+            '  |  Retained '+a.sharpeningSettings.halo.toFixed(6));
+         lines.push('Sharpen Stars fixed at '+a.estimatedStars.toFixed(6)+' during halo matching. Stellar trials '+s.count+
+            '  |  Additional halo trials '+a.haloRuns);
+      }
       if(a.haloMetric)lines.push(ldmHaloText(a.haloMetric));
+      const channels=[];
+      for(const [i,m] of a.channelMetrics.entries())if(!m.pass){
+         const reason=!m.enough?m.n+'/'+m.total+' fits ('+ldmRequiredWidths(m.total)+' required)':
+            !m.sampled?'undersampled':'FWHM mismatch';
+         channels.push(['Red','Green','Blue'][i]+' '+reason);
+      }
+      if(channels.length)lines.push('Channel review · '+channels.join('  |  '));
       if(a.referenceDarkCount>0)lines.push('Reference dark-ring flags: '+a.referenceDarkCount+'; inspect the reference preview.');
       lines.push('Stopped: '+a.optimization.reason.replace(/\.+$/,'')+'.');
    }
@@ -1193,6 +1350,326 @@ function ldmSettingsReport(a) {
       lines.push(estimate);
    }
    return {rows:rows,lines:lines};
+}
+
+// Export only the measured snapshot. Preview state and current input pixels
+// can change after the measurements have been taken.
+function ldmMarkdownReport(a) {
+   if(!a?.referenceOutput)throw Error('Calculate the reference preview first.');
+   const done=!!a.outputs,im=a.referenceBefore,o=a.o,other=a.otherKey==='l'?'Luminance':'RGB';
+   const number=(v,d=3)=>Number.isFinite(v)?v.toFixed(d):'—';
+   const percent=(v,d=2)=>Number.isFinite(v)?number(100*v,d)+'%':'—';
+   const result=pass=>pass?'PASS':'REVIEW';
+   const lines=['# LRGB Deconvolution Match','',
+      '**'+(done?result(a.passed):'Reference only')+'** · '+im.width+' × '+im.height+' registered pixels · '+a.bxtRuns+' BlurXTerminator run'+(a.bxtRuns===1?'':'s'),'',
+      'Version '+LDM_VERSION+' · PixInsight build '+CoreApplication.versionBuild+' · Exported '+new Date().toISOString(),''];
+   function table(headers,rows){
+      const row=cells=>'| '+cells.join(' | ')+' |';
+      lines.push(row(headers),row(headers.map(()=>'---')),...rows.map(row),'');
+   }
+   if(!done){
+      const reason=a.haloReferenceCount<LDM_HALO_MIN_STARS?
+         'Only '+a.haloReferenceCount+' reliable halo profiles were available. Matching requires at least '+LDM_HALO_MIN_STARS+'.':
+         'The other image has no applied settings or final measurements.';
+      lines.push(reason,'');
+   }
+   lines.push('## BlurXTerminator settings','');
+   table(['Image','View','Role','Sharpen Stars','Adjust Star Halos','Sharpen Nonstellar'],
+      ldmSettingsReport(a).rows.map(r=>[r.key==='l'?'Luminance':'RGB','`'+r.id+'`',r.role,...r.cells.slice(1)]));
+   lines.push('Automatic PSF on · Correct Only off · Reference '+(o.reference==='auto'?'chosen automatically':'selected manually')+'.','',
+      other+' halo limits '+number(o.haloMin,2)+' to '+number(o.haloMax,2)+'. '+
+      (a.estimate.valid?'Initial Sharpen Stars estimate '+number(a.estimate.value,6)+
+         (a.estimate.limited?' (limited to '+number(a.estimate.appliedValue,6)+')':'')+'.':a.estimate.reason),'');
+   if(done){
+      const s=a.sharpening;
+      lines.push('Calibration started at halo '+number(s.startHalo,6)+
+         (s.retryHalo===null?'':' and retried at '+number(s.retryHalo,6))+
+         '. Halo matching started at '+number(a.sharpeningSettings.halo,6)+' with Sharpen Stars fixed at '+number(a.estimatedStars,6)+'.','',
+         'Stellar trials '+s.count+' · Additional halo trials '+a.haloRuns+'. '+a.optimization.reason.replace(/\.+$/,'')+'.','');
+   }
+   lines.push('## Measured star widths','',
+      'FWHM is in registered pixels. RGB Y is the extracted linear RGB luminance. The fit predicts y from x.','');
+   table(['x / y','Stars','Median x','Median y','Slope','Intercept','R²'],ldmBeforeAfterSeries(a).map(series=>{
+      const m=series.measurement,f=m.fit;
+      return [series.key==='final'?'Final L / RGB Y':(series.key==='l'?'L':'RGB Y')+' before / after',
+         m.n+' / '+m.selected,number(m.before),number(m.after),number(f.slope,4),number(f.intercept,4),number(f.r2,4)];
+   }));
+   if(done){
+      lines.push('## Final FWHM checks','',
+         'Each row compares L with the indicated component. Mismatch is the absolute difference divided by the mean width.','');
+      table(['Component','Stars','Median L (px)','Median component (px)','Median mismatch','P90','Result'],
+         [a.final,...a.channelMetrics].map((m,i)=>{
+            const failed=[];
+            if(!m.enough)failed.push(ldmRequiredWidths(m.total)+' fits required');
+            if(!m.sampled)failed.push('undersampled');
+            if(m.median>LDM_MEDIAN_MISMATCH || m.p90>LDM_TAIL_MISMATCH)failed.push('width mismatch');
+            if(m.regions.some(r=>r.n>=5 && r.error>LDM_TAIL_MISMATCH))failed.push('regional mismatch');
+            return [['RGB Y','Red','Green','Blue'][i],m.n+' / '+m.total,number(m.l),number(m.rgb),
+               percent(m.median),percent(m.p90),result(m.pass)+(failed.length?' · '+failed.join(', '):'')];
+         }));
+      const h=a.haloMetric;
+      lines.push('The median limit is '+percent(LDM_MEDIAN_MISMATCH,0)+'. The 90th percentile (P90) and supported regional medians must stay within '+percent(LDM_TAIL_MISMATCH,0)+'.','',
+         '## Final halo checks','');
+      table(['Profiles','Median mismatch','P90','Wing flux ratio','Reference dark rings','Other dark rings','Result'],
+         [[h.n+' / '+h.total,percent(h.median),percent(h.p90),number(h.wingRatio),a.referenceDarkCount,h.dark,result(h.pass && !a.referenceDarkCount)]]);
+      lines.push('Wing flux ratio compares the optimized image with the reference. Halo limits are '+percent(LDM_HALO_MEDIAN,0)+
+         ' for the median and '+percent(LDM_HALO_TAIL,0)+' for P90, with no detected dark rings.','');
+   }
+   lines.push('## Individual stars','',
+      'Star numbers match the FWHM plot. Positions and widths are in pixels. A dash marks an unavailable measurement.','');
+   const tiles=ldmPSFTiles(im.width,im.height);
+   const headers=done?['L before','L after','RGB Y before','RGB Y after','FWHM mismatch','Halo mismatch']:['Reference before','Reference after'];
+   if(!done && a.referenceDarkCount>0)headers.push('Halo flag');
+   table(['Star','Position (x, y)',...headers],a.stars.map((s,i)=>{
+      const t=tiles[s.tile],row=[i+1,number(t.x0+s.x,1)+', '+number(t.y0+s.y,1)];
+      const flag=a.referenceDarkFlags?.[i]?'Reference dark ring':'';
+      if(!done){
+         row.push(number(a.referenceBeforeFits[i].f),number(a.referenceFits[i].f));
+         if(a.referenceDarkCount>0)row.push(flag || '—');
+         return row;
+      }
+      const {width,halo}=ldmStarMismatch(a,i);
+      return [...row,number(a.initialL[i].f),number(a.finalL[i]?.f),number(a.initialRGB[i].f),number(a.finalRGB[i]?.f),
+         percent(width),flag || percent(halo?.median,1)+(halo?.dark?' (dark ring)':'')];
+   }));
+   return lines.join('\n');
+}
+function ldmSetParameters(options) {
+   Parameters.clear();
+   for(const [key,value] of Object.entries(options))Parameters.set(key,value);
+}
+function ldmLibraryProcess(options) {
+   // Serialize the same settings as the New Instance triangle. Avoid capturing
+   // unrelated launch arguments and restore them even if serialization fails.
+   const previous=(new Script).parameters;
+   try {
+      ldmSetParameters(options);
+      const xml=(new Script).toSource('XPSM 1.0').trim();
+      if(!/^<instance\b[^>]*\bclass="Script"/.test(xml))throw Error('PixInsight could not save the script instance.');
+      return xml.replace(/^(<instance\b[^>]*?)\s+id="[^"]*"/,'$1');
+   } finally {
+      Parameters.clear();
+      for(const [key,value] of previous)Parameters.set(key,value);
+   }
+}
+function ldmLibraryAvailable(build=CoreApplication.versionBuild) {return build>=1727;}
+function ldmLibraryData(a,path,display) {
+   if(!ldmLibraryAvailable())throw Error('Saving a library requires PixInsight 1.9.6 build 1727 or later.');
+   const report=ByteArray.stringToUTF8(ldmMarkdownReport(a));
+   const hash=(new CryptographicHash(CryptographicHash.SHA256)).hash(report).toHex();
+   const process=ldmLibraryProcess({...a.o,l:a.sourceL,rgb:a.sourceRGB,
+      referenceDisplay:display.referenceDisplay,autoDisplay:display.autoDisplay,normalizeDisplay:display.normalizeDisplay});
+   const name=File.extractName(path).replace(/[^A-Za-z0-9_]+/g,'_').slice(0,56);
+   const id=/^[A-Za-z_]/.test(name)?name:'LRGB_'+name;
+   const title=a.outputs?'Match_report':'Reference_report';
+   const state=a.outputs?(a.passed?'PASS':'REVIEW'):'Reference only';
+   // XPSM 1.1 uses absolute byte offsets. Allow for the digits in the offset
+   // itself and keep a zero-filled gap before the embedded Markdown file.
+   const header=offset=>ByteArray.stringToUTF8([
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<xpsm version="1.1" xmlns="http://www.pixinsight.com/xpsm">',
+      '<library id="'+id+'" xpos="160" ypos="160" workspace="Workspace01" treeView="true" bullet="star-blue">',
+      '<description>LRGB Deconvolution Match '+LDM_VERSION+' · '+state+
+         '. Open the original linear images and run Setup globally to start a new calculation.</description>',
+      '<item id="Setup" type="process" xpos="24" ypos="24">'+process+'</item>',
+      '<item id="'+title+'" type="document" xpos="224" ypos="24">',
+      '<document name="'+title+'.md"><file path="'+title+'.md" location="attachment:'+offset+':'+
+         report.length+'" checksum="sha256:'+hash+'"/></document>',
+      '</item></library></xpsm>',''].join('\n'));
+   const offset=Math.ceil((header(0).length+16)/64)*64;
+   const bytes=header(offset);
+   bytes.add(0,offset-bytes.length);
+   bytes.add(report);
+   return bytes;
+}
+function ldmWriteReport(a,path,display=a.o) {
+   const ext=File.extractExtension(path).toLowerCase();
+   if(ext==='.xpsm'){
+      TGFileProtection.writeFile(path,ldmLibraryData(a,path,display),'LRGB match library');
+      return 'library';
+   }
+   if(ext!=='.md')throw Error('Choose a report filename ending in .md'+(ldmLibraryAvailable()?' or .xpsm.':'.'));
+   TGFileProtection.writeTextFile(path,ldmMarkdownReport(a),'LRGB match report');
+   return 'report';
+}
+
+// Both sides use one ImageView and one coordinate system. In split mode the
+// first frame stays in the viewer. Only the clip changes on a drag or blink.
+class LDMSplitView {
+   constructor(view,button,pause) {
+      this.view=view; this.button=button; this.vp=view.scrollbox.viewport;
+      this.unit=this.vp.logicalPixelsToPhysical(1);
+      this.grip=this.vp.logicalPixelsToPhysical(7);
+      this.resizeCursor=new Cursor(StdCursor.HorizontalSize);
+      this.position=.5; this.base=null; this.overlay=null; this.reduced=null;
+      this.drag=null; this.savedCursor=null;
+      this.marker=null;
+      view.onCustomPaint=g=>{this.paint(g);if(this.marker)this.paintMarker(g);};
+      const show=view.onShow;
+      view.onShow=()=>{if(show)show.call(view);if(this.marker)this.focusStar();};
+      // Only intercept an unmodified left drag on the handle. Keep the
+      // viewer's native zoom, pan, readout and keyboard handlers elsewhere.
+      const vp=this.vp, press=vp.onMousePress, move=vp.onMouseMove,
+         release=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+      vp.onMousePress=(x,y,b,buttons,mods)=>{
+         const r=this.bounds();
+         if(b===MouseButton.Left && !mods && !view.scrolling && this.hit(r,x,y)){
+            pause(); this.drag=x-r.x; this.hover(true);
+         }else{
+            this.hover(false); press.call(vp,x,y,b,buttons,mods);
+         }
+      };
+      vp.onMouseMove=(x,y,buttons,mods)=>{
+         if(this.drag!==null){this.slide(x);return;}
+         this.hover(false); move.call(vp,x,y,buttons,mods);
+         if(!buttons && !mods && this.hit(this.bounds(),x,y))this.hover(true);
+      };
+      vp.onMouseRelease=(x,y,b,buttons,mods)=>{
+         if(b===MouseButton.Left && this.drag!==null){
+            this.slide(x); this.drag=null; this.hover(this.hit(this.bounds(),x,y));
+         }else release.call(vp,x,y,b,buttons,mods);
+      };
+      vp.onLeave=()=>{this.hover(false);if(leave)leave.call(vp);};
+      vp.onHide=()=>{pause();this.cancelDrag();this.freeReduction();if(hide)hide.call(vp);};
+   }
+   hover(active) {
+      if(active && !this.savedCursor){this.savedCursor=this.vp.cursor;this.vp.cursor=this.resizeCursor;}
+      if(!active && this.savedCursor){this.vp.cursor=this.savedCursor;this.savedCursor=null;}
+   }
+   cancelDrag(){this.drag=null;this.hover(false);}
+   freeReduction(){if(this.reduced)this.reduced.clear();this.reduced=null;}
+   reset(){
+      this.cancelDrag();this.freeReduction();this.base=this.overlay=null;
+      this.position=.5;this.button.checked=false;this.marker=null;
+   }
+   canFocusStar(){
+      return !!this.marker && this.view.isValid && typeof this.view.zoomToRect==='function';
+   }
+   focusStar(){
+      if(!this.canFocusStar())return;
+      const {x,y,rect}=this.marker,r=Math.max(16,rect.width,rect.height);
+      this.view.zoomToRect(x-r,y-r,x+r,y+r);
+   }
+   paintMarker(g){
+      const {rect,rings}=this.marker,v=this.view,u=this.unit;
+      if(!v.isValid || !v.imageToViewport)return;
+      const p=v.imageToViewport(rect.x0,rect.y0),q=v.imageToViewport(rect.x1,rect.y1);
+      const split=this.bounds();
+      g.pushState();
+      try{
+         g.resetTransformation();g.antialiasing=true;
+         for(const pen of [new Pen(0xd0101820,3*u),new Pen(0xffffd66b,1.5*u)]){
+            g.pen=pen;g.drawRect(p.x,p.y,q.x,q.y);
+         }
+         if(rings)for(const side of (split?[0,1]:[0])){
+            const ring=rings[side===0?this.left:1-this.left],c=v.imageToViewport(ring.x,ring.y);
+            if(split){
+               g.clipRect=new Rect(side===0?0:split.x,0,side===0?split.x:this.vp.width,this.vp.height);
+               g.clipping=true;
+            }
+            g.pen=new Pen(0xff66e5f5,1.5*u,PenStyle.Dash);
+            g.drawCircle(c.x,c.y,ring.r*(q.x-p.x)/rect.width);
+         }
+      }finally{g.popState();}
+   }
+   show(frames,index,fit=false) {
+      const split=this.button.checked, base=frames[split?0:index], overlay=split?frames[1]:null;
+      if(this.overlay!==overlay){this.cancelDrag();this.freeReduction();}
+      this.overlay=overlay;this.left=index;
+      if(fit){this.view.setImage(base);this.view.zoomToFit();}
+      else if(this.base!==base)this.view.regenerate(base);
+      this.base=base;
+      this.vp.update();
+   }
+   bounds() {
+      if(!this.overlay || !this.view.isValid)return null;
+      const p=this.view.viewportToImage(0,0), q=this.view.viewportToImage(this.vp.width,0);
+      if(!(q.x>p.x))return null;
+      const scale=this.vp.width/(q.x-p.x), ox=-p.x*scale, oy=-p.y*scale;
+      const l=Math.max(0,ox),r=Math.min(this.vp.width,ox+scale*this.overlay.width);
+      const t=Math.max(0,oy),b=Math.min(this.vp.height,oy+scale*this.overlay.height);
+      if(r<=l || b<=t)return null;
+      const pad=Math.min(this.grip,(r-l)/4);
+      const x=Math.round(ldmClamp(l+this.position*(r-l),l+pad,r-pad));
+      return {l,r,t,b,x,ox,oy,scale};
+   }
+   hit(r,x,y){return r && y>=r.t && y<=r.b && Math.abs(x-r.x)<=this.grip;}
+   slide(x){
+      const r=this.bounds();
+      if(!r)return;
+      this.position=ldmClamp((x-this.drag-r.l)/(r.r-r.l),0,1);
+      this.vp.update();
+   }
+   paint(g){
+      const r=this.bounds(); if(!r)return;
+      const {x,t,b,scale,ox,oy}=r, image=this.overlay;
+      // Use ImageView's integer reduction for both frames, including images
+      // whose dimensions are not an exact multiple of the reduction factor.
+      const zoom=Math.round(1/scale);
+      if(this.reduced && (scale>=1 || this.reduction!==zoom))this.freeReduction();
+      if(scale<1 && !this.reduced){
+         const im=image.toImage();
+         try{this.reduced=im.render(-zoom,false,true);this.reduction=zoom;}
+         finally{im.free();}
+      }
+      g.pushState();
+      try{
+         g.resetTransformation();
+         g.clipRect=new Rect(this.left===0?x:0,0,this.left===0?this.vp.width:x,this.vp.height);
+         g.clipping=true;
+         g.translateTransformation(ox,oy);
+         if(this.reduced)g.drawBitmap(0,0,this.reduced);
+         else g.drawScaledBitmap(0,0,Math.round(image.width*scale),Math.round(image.height*scale),image);
+      }finally{g.popState();}
+      g.pushState();
+      try{
+         g.resetTransformation();g.antialiasing=true;
+         // Keep the drag handle clear of the star at the center of the preview.
+         const y=Math.round(t+(b-t)*(this.marker ? 0.12 : 0.5)),u=this.unit;
+         for(const pen of [new Pen(0xda101820,3*u),new Pen(0xfffafafa,u)]){
+            g.pen=pen;g.drawLine(x,t,x,b);
+            if(b-t>2*this.grip)for(const d of [-1,1]){
+               g.drawLine(x+d*this.grip,y,x+d*3*u,y-4*u);
+               g.drawLine(x+d*this.grip,y,x+d*3*u,y+4*u);
+            }
+         }
+      }finally{g.popState();}
+   }
+}
+
+// A stage indicator stays meaningful when the optimizer converges early.
+// Equal segment widths convey the order of work, not elapsed time.
+class LDMProgress extends Control {
+   constructor(parent){
+      super(parent);
+      this.stages=['stars','reference','sharpen','halo','checks'];
+      this.labels=['Stars','Reference','Calibration','Halos','Checks'];
+      this.setFixedHeight(this.font.lineSpacing+this.logicalPixelsToPhysical(8));
+      this.toolTip='Blue marks the current stage. Trial limits are upper bounds. Reused settings do not add a BlurXTerminator run. Use Abort in the Process Console to cancel.';
+      this.onPaint=()=>{
+         const g=new Graphics(this),gap=this.logicalPixelsToPhysical(3);
+         try{
+            g.font=this.font;
+            const y=Math.round((this.height+this.font.ascent-this.font.descent)/2);
+            for(let i=0;i<this.count;++i){
+               const x=Math.round(i*(this.width+gap)/this.count),end=Math.round((i+1)*(this.width+gap)/this.count)-gap;
+               const current=i===this.index,done=i<this.index;
+               g.fillRect(x,0,end,this.height,new Brush(current?0xff15659f:done?0xffc2e2da:0xffe6ebf0));
+               g.pen=new Pen(current?0xffffffff:done?0xff134e43:0xff455668);
+               let text=(done?'✓':String(i+1))+'  '+this.labels[i];
+               if(this.font.width(text)>end-x-2*gap)text=this.labels[i];
+               g.drawText(Math.round((x+end-this.font.width(text))/2),y,text);
+            }
+         }finally{g.end();}
+      };
+      this.finish();
+   }
+   showStage(stage){
+      this.index=this.stages.indexOf(stage);
+      this.count=this.referenceOnly?2:this.stages.length;
+      this.show();this.update();
+   }
+   finish(){this.hide();this.index=-1;this.count=0;}
 }
 
 class LDMDialog extends Dialog {
@@ -1248,7 +1725,7 @@ class LDMDialog extends Dialog {
       this.referenceHalo.toolTip='Default Adjust Star Halos is 0.00. Your chosen value is applied once to the reference and remains fixed during matching.';
       this.nonstellar=number(this.sharedGroup,'Sharpen Nonstellar:',o.nonstellar,0,1,2);
       this.nonstellar.toolTip='Your chosen value is fixed for both images. Automatic PSF stays enabled. Sharpen Stars is refined from measured trials, then held fixed while matching halos.';
-      this.otherGroup.toolTip='Sharpen Stars is refined from paired FWHM measurements at the minimum halo setting, within 0 to 0.70. It then stays fixed. Halo trials preserve the retained median and P90 FWHM match. The report shows the initial estimate and applied settings.';
+      this.otherGroup.toolTip='Calibration starts at the reference halo setting within these limits. If too few star widths or halo profiles can be measured, the script tries another allowed halo at the same sharpening. Sharpen Stars stays fixed during the subsequent halo search. The report shows the starting and retained settings.';
       this.haloMin=number(this.otherGroup,'Minimum Adjust Star Halos:',o.haloMin,LDM_MIN_HALO,LDM_MAX_HALO,2);
       this.haloMax=number(this.otherGroup,'Maximum Adjust Star Halos:',o.haloMax,LDM_MIN_HALO,LDM_MAX_HALO,2);
       this.haloMin.toolTip=this.haloMax.toolTip=this.otherGroup.toolTip+'\n\nDefault bounds -0.50 to +0.50 allow the full supported Adjust Star Halos range on the other image. Equal bounds hold its halo setting fixed. The reference uses its own settings.';
@@ -1258,24 +1735,23 @@ class LDMDialog extends Dialog {
       this.referenceViewer=new ImageView(this.referencePage);this.referenceViewer.setScaledMinSize(525,263);
       this.referenceViewer.statusMessage.wordWrapping=true;
       this.referenceViewer.scrollbox.setScaledMinSize(80,60);
-      this.referenceViewer.setStatusMessage('Select both images, then use the bottom magnifier to deconvolve the reference.');
       this.referenceDisplay=new CheckBox(this.referencePage);this.referenceDisplay.text='Display STF';this.referenceDisplay.checked=o.referenceDisplay;
       this.referenceDisplay.toolTip='Apply the same display transfer, derived from the original reference, to both before/after buffers. No brightness normalization and no change to output pixels.';
       let referenceTools=new HorizontalSizer;referenceTools.spacing=8;
       referenceTools.add(this.referenceDisplay);referenceTools.addStretch();
-      this.referencePlayback=this.addPlayback(this.referencePage,referenceTools);
+      this.referencePlayback=this.addPlayback(this.referencePage,referenceTools,this.referenceViewer);
       this.referencePage.sizer=new VerticalSizer;this.referencePage.sizer.margin=6;this.referencePage.sizer.spacing=6;
       this.referencePage.sizer.add(this.referenceViewer,100);this.referencePage.sizer.add(referenceTools);
       this.viewer=new ImageView(this.previewPage);this.viewer.setScaledMinSize(525,263);
       this.viewer.statusMessage.wordWrapping=true;
       this.viewer.scrollbox.setScaledMinSize(80,60);
-      this.viewer.setStatusMessage('Use the gears button to calculate the matched previews.');
+      this.previewHints(false);
       this.autoDisplay=new CheckBox(this.previewPage); this.autoDisplay.text='Display STF'; this.autoDisplay.checked=o.autoDisplay;
       this.normalizeDisplay=new CheckBox(this.previewPage); this.normalizeDisplay.text='Align preview brightness'; this.normalizeDisplay.checked=o.normalizeDisplay;
       this.normalizeDisplay.toolTip='Use a positive affine scale on the L display buffer only, matching median fitted star amplitude and background to RGB Y. Output samples are untouched.';
       let display=new HorizontalSizer; display.spacing=8;
       display.add(this.autoDisplay); display.add(this.normalizeDisplay); display.addStretch();
-      this.matchedPlayback=this.addPlayback(this.previewPage,display);
+      this.matchedPlayback=this.addPlayback(this.previewPage,display,this.viewer);
       this.previewPage.sizer=new VerticalSizer; this.previewPage.sizer.margin=6;this.previewPage.sizer.spacing=6;
       this.previewPage.sizer.add(this.viewer,100);this.previewPage.sizer.add(display);
       // The full plot and legend scroll without setting the minimum size of
@@ -1285,6 +1761,7 @@ class LDMDialog extends Dialog {
       this.scatterScroll.setScaledMinSize(80,60);
       this.scatterContent=new Control(this.scatterScroll.viewport);
       this.scatter=new LDMScatter(this.scatterContent);
+      this.scatter.onInspect=(key,p)=>this.inspectStar(key,p);
       this.matchSummary=new Label(this.scatterContent);this.matchSummary.wordWrapping=true;
       this.matchSummary.minHeight=3*this.font.height;
       this.rSquaredNote=new Label(this.scatterContent);this.rSquaredNote.useRichText=true;this.rSquaredNote.wordWrapping=true;
@@ -1303,6 +1780,14 @@ class LDMDialog extends Dialog {
 
       this.tabs.addPage(this.referencePage,'Reference before/after');
       this.tabs.addPage(this.previewPage,'Matched L / RGB');this.tabs.addPage(this.scatterPage,'FWHM comparison');
+      this.starBar=new Control(this);
+      this.starLabel=new Label(this.starBar);this.starLabel.wordWrapping=true;
+      this.starLabel.toolTip='The yellow box marks the PSF fitting region. A dashed cyan circle marks the measured halo aperture in Matched L / RGB. RGB Y means extracted RGB luminance. Mismatches compare the two final images.';
+      this.centerStar=ldmTool(this.starBar,':/toolbar/view-zoom.png','Center the selected star again.',()=>this.focusStar());
+      this.clearStar=ldmTool(this.starBar,':/icons/close.png','Clear the selection and fit the previews to the window.',()=>this.clearInspection());
+      this.starBar.sizer=new HorizontalSizer;this.starBar.sizer.spacing=6;
+      this.starBar.sizer.add(this.starLabel,100);this.starBar.sizer.add(this.centerStar);this.starBar.sizer.add(this.clearStar);
+      this.starBar.hide();
       this.reportGroup=new Control(this);
       this.reportGroup.sizer=new VerticalSizer;this.reportGroup.sizer.margin=6;this.reportGroup.sizer.spacing=8;
       this.reportBar=new SectionBar(this,'BlurXTerminator report');this.reportBar.setSection(this.reportGroup);
@@ -1321,20 +1806,23 @@ class LDMDialog extends Dialog {
       this.reportNote.toolTip='Halo mismatch compares flux-normalized outer profiles in fixed pixel apertures. Wing flux ratio is other / reference. '+
          'Halo limits: median 10%, P90 25%, no detected dark rings. FWHM limits remain 5% / 10%. A halo match alone cannot establish a full match.';
       this.reportGroup.sizer.add(this.reportTable);this.reportGroup.sizer.add(this.reportNote);
+      this.progress=new LDMProgress(this);
       this.status=new Label(this);this.status.wordWrapping=true;this.status.text='Use the magnifier to deconvolve the reference or the gears to run the match.';
       this.status.minHeight=2*this.font.height;
       this.instance=ldmTool(this,':/process-interface/new-instance.png','Drag to save the current settings as a process icon.');
-      this.instance.onMousePress=()=>{Parameters.clear();let p=this.options();for(let k of Object.keys(p))Parameters.set(k,p[k]);this.newInstance();};
+      this.instance.onMousePress=()=>{ldmSetParameters(this.options());this.newInstance();};
       this.referenceCalculate=ldmTool(this,':/toolbar/view-zoom.png','Deconvolve the reference and inspect its before/after preview. Available once per reference result.',()=>this.calculateReference());
       this.preview=ldmTool(this,':/icons/gears.png','Match the other image to the prepared reference. If none is prepared, calculate both stages. Click again after completion to recalculate from the selected source images.',()=>this.calculate());
       this.reset=ldmTool(this,':/process-interface/reset.png','Reset numerical and display settings, and release preview copies.',()=>this.resetSettings());
+      this.saveReport=ldmTool(this,':/icons/save.png','Save the reference or full match report as Markdown (.md).'+
+         (ldmLibraryAvailable()?' Choose a PixInsight library (.xpsm) to include the script setup with the report.':''),()=>this.exportReport());
       this.create=ldmTool(this,':/toolbar/image-new.png','Create linear deconvolved images in two new windows. Both inputs are preserved.',()=>this.publish());
       this.applyInputs=ldmTool(this,':/process-interface/execute.png','Apply reviewed results to both input images. Replaces their pixels with one Undo step per image.',()=>this.applyToInputs());
       this.close=ldmTool(this,':/process-interface/cancel.png','Close and release temporary preview images.',()=>this.cancel());
       this.help=ldmTool(this,':/process-interface/browse-documentation.png','Open the PIDoc user guide.',ldmShowDocumentation);
       let actions=new HorizontalSizer;actions.spacing=8;
       actions.add(this.instance);actions.add(this.referenceCalculate);actions.add(this.preview);actions.add(this.reset);
-      actions.addStretch();
+      actions.add(this.saveReport);actions.addStretch();
       actions.add(this.create);actions.add(this.applyInputs);actions.add(this.close);actions.add(this.help);
       let deconvolutionRow=new HorizontalSizer;deconvolutionRow.spacing=10;
       deconvolutionRow.add(this.referenceGroup,50);deconvolutionRow.add(this.otherGroup,50);
@@ -1342,7 +1830,8 @@ class LDMDialog extends Dialog {
       this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;
       this.sizer.add(this.intro);this.sizer.add(this.imagesBar);this.sizer.add(this.imagesGroup);
       this.sizer.add(this.deconvolutionBar);this.sizer.add(this.deconvolutionSection);
-      this.sizer.add(this.tabs,100);this.sizer.add(this.reportBar);this.sizer.add(this.reportGroup);this.sizer.add(this.status);this.sizer.add(actions);
+      this.sizer.add(this.tabs,100);this.sizer.add(this.starBar);this.sizer.add(this.reportBar);this.sizer.add(this.reportGroup);
+      this.sizer.add(this.progress);this.sizer.add(this.status);this.sizer.add(actions);
       this.numeric=[this.referenceStars,this.referenceHalo,this.nonstellar,this.haloMin,this.haloMax];
       for(let n of this.numeric)n.onValueUpdated=()=>this.invalidate();
       this.lList.onViewSelected=this.rgbList.onViewSelected=this.reference.onItemSelected=()=>this.invalidate();
@@ -1355,7 +1844,10 @@ class LDMDialog extends Dialog {
          }
       };
       this.tabs.onPageSelected=()=>{this.stopBlink();this.layoutScatter();this.scheduleLayout();};
-      this.wrappedLabels=[this.intro,this.reportNote,this.status,this.matchSummary,this.rSquaredNote,
+      // Selecting a page through currentPageIndex does not emit onPageSelected.
+      for(const page of [this.referencePage,this.previewPage,this.scatterPage])
+         page.onShow=()=>this.updateButtons();
+      this.wrappedLabels=[this.intro,this.reportNote,this.status,this.starLabel,this.matchSummary,this.rSquaredNote,
          this.referenceViewer.statusMessage,this.viewer.statusMessage];
       // Reflow after the native resize event has finished. Resizing a contained
       // dialog inside that event can leave its outer frame at the previous size.
@@ -1421,6 +1913,37 @@ class LDMDialog extends Dialog {
       }finally{this.layingOutText=false;}
    }
    positionScatter(){this.scatterContent.move(-this.scatterScroll.horizontalScrollPosition,-this.scatterScroll.verticalScrollPosition);}
+   inspectStar(key,point){
+      const a=this.analysis;
+      if(this.running || !a || !this.referenceFrames || (key!==a.referenceKey && !this.frames))return;
+      this.stopBlink();
+      const star=ldmInspectedStar(a,key,point),reference=key===a.referenceKey;
+      this.scatter.selected=star.index;this.scatter.highlight(null);this.scatter.update();
+      this.referencePlayback.comparison.marker={...star,rings:null};
+      this.matchedPlayback.comparison.marker=star;
+      this.starLabel.text=star.text;this.starBar.show();
+      this.tabs.currentPageIndex=reference?0:1;
+      if(reference)this.showReferenceFrame(this.referencePlayback.split.checked?0:1);
+      else this.showFrame(key==='rgb'?1:0);
+      this.focusStar();this.updateButtons();
+   }
+   activeStarPreview(){
+      if(this.running || this.scatter.selected===null)return null;
+      const page=this.tabs.currentPageIndex;
+      return page===0?this.referencePlayback.comparison:page===1?this.matchedPlayback.comparison:null;
+   }
+   focusStar(){
+      this.activeStarPreview()?.focusStar();
+   }
+   clearInspection(){
+      if(this.scatter.selected===null)return;
+      this.scatter.selected=null;this.scatter.update();this.starBar.hide();
+      this.layoutText();
+      for(const {comparison} of [this.referencePlayback,this.matchedPlayback]){
+         comparison.marker=null;comparison.view.zoomToFit();comparison.vp.update();
+      }
+      this.updateButtons();
+   }
    layoutScatter(){
       if(!this.scatterContent?.sizer || this.layingOutScatter)return;this.layingOutScatter=true;
       try{
@@ -1440,24 +1963,38 @@ class LDMDialog extends Dialog {
       for(let k of ['autoDisplay','normalizeDisplay','referenceDisplay'])o[k]=this[k].checked;
       o.reference=['auto','l','rgb'][this.reference.currentItem];return o;
    }
-   addPlayback(parent,row) {
-      const play=ldmTool(parent,':/icons/play.png','Blink this preview every 0.75 seconds. Click again to stop.',()=>{
+   addPlayback(parent,row,viewer) {
+      const reference=viewer===this.referenceViewer;
+      const split=ldmTool(parent,CoreApplication.versionBuild>=1727?':/real-time-preview/split-view.png':':/icons/window-split.png',
+         'Split view. '+(reference?'Compare before BXT on the left with after BXT on the right.':'Compare L on the left with extracted RGB luminance on the right.')+
+         ' Drag the divider to move it. Play or Step swaps sides. Turn off to show the left frame.',()=>{
+         if(!split.enabled)return;
+         this.stopBlink();
+         if(reference)this.showReferenceFrame(split.checked?0:this.referenceFrame);
+         else this.showFrame(split.checked?0:this.frame);
+      });
+      split.checkable=true;
+      const comparison=new LDMSplitView(viewer,split,()=>{if(this.blinking)this.stopBlink();});
+      const play=ldmTool(parent,':/icons/play.png','Blink every 0.75 seconds. In Split view, swap sides. Click again to stop.',()=>{
          if(!play.enabled)return;
          if(this.blinking){this.stopBlink();return;}
          this.blinking=true;this.timer.start();this.updateButtons();
       });
-      const step=ldmTool(parent,':/icons/step-forward.png','Pause blinking and switch to the other frame.',()=>{
+      const step=ldmTool(parent,':/icons/step-forward.png','Pause blinking and switch frames or swap sides in Split view.',()=>{
          if(step.enabled){this.stopBlink();this.advancePreview();}
       });
-      row.add(play);row.add(step);
-      return {play,step};
+      row.add(split);row.add(play);row.add(step);
+      return {split,comparison,play,step};
    }
    updateButtons() {
       this.preview.enabled=!this.running && ldmExists(this.lList.currentView) && ldmExists(this.rgbList.currentView);
       this.referenceCalculate.enabled=this.preview.enabled && !this.analysis?.referenceOutput;
+      this.saveReport.enabled=!this.running && !!this.analysis?.referenceOutput;
       let page=this.tabs.currentPageIndex;
-      this.referencePlayback.play.enabled=this.referencePlayback.step.enabled=!this.running && page===0 && !!this.referenceFrames;
-      this.matchedPlayback.play.enabled=this.matchedPlayback.step.enabled=!this.running && page===1 && !!this.frames;
+      this.centerStar.enabled=!!this.activeStarPreview()?.canFocusStar();
+      this.clearStar.enabled=!this.running;
+      for(const [i,p] of [this.referencePlayback,this.matchedPlayback].entries())
+         p.split.enabled=p.play.enabled=p.step.enabled=!this.running && page===i && !!(i===0?this.referenceFrames:this.frames);
       this.create.enabled=!this.running && !!(this.analysis && this.analysis.outputs);
       this.applyInputs.enabled=this.create.enabled && !this.analysis.appliedToInputs;
       this.referencePlayback.play.icon=this.scaledResource(this.blinking && page===0?':/icons/media-stop.png':':/icons/play.png');
@@ -1468,60 +2005,90 @@ class LDMDialog extends Dialog {
       if(this.tabs.currentPageIndex===0 && this.referenceFrames)this.showReferenceFrame(1-this.referenceFrame);
       else if(this.tabs.currentPageIndex===1 && this.frames)this.showFrame(1-this.frame);
    }
-   showReferenceFrame(index) {
+   showReferenceFrame(index,fit=false) {
       if(!this.referenceFrames)return;
-      this.referenceViewer.regenerate(this.referenceFrames[index]);this.referenceFrame=index;
+      this.referencePlayback.comparison.show(this.referenceFrames,index,fit);this.referenceFrame=index;
       let a=this.analysis,name=a.referenceKey==='l'?a.sourceL:a.sourceRGB+' (extracted luminance)';
-      this.referenceViewer.setStatusMessage(name+(index===0?' | BEFORE BXT':' | AFTER initial BXT')+
+      const label=['BEFORE BXT','AFTER initial BXT'];
+      const sides=this.referencePlayback.split.checked?'Left · '+label[index]+' | Right · '+label[1-index]:label[index];
+      this.referenceViewer.setStatusMessage(name+' | '+sides+
          (this.referenceDisplay.checked?' | shared display STF':' | linear display'));
       this.layoutText();
    }
    clearReferenceFrames() {
-      this.stopBlink();this.referenceViewer.clear();
+      this.stopBlink();this.referencePlayback.comparison.reset();this.referenceViewer.clear();
       if(this.referenceFrames)for(let b of this.referenceFrames)b.clear();
       this.referenceFrames=null;this.updateButtons();
    }
    makeReferenceFrames() {
-      this.clearReferenceFrames();this.referenceFrames=ldmReferenceFrames(this.analysis,this.referenceDisplay.checked);
+      this.stopBlink();
+      const old=this.referenceFrames;
+      this.referenceFrames=ldmReferenceFrames(this.analysis,this.referenceDisplay.checked);
+      try{this.showReferenceFrame(old?this.referenceFrame:1,!old);}
+      finally{if(old)for(let b of old)b.clear();}
       this.updateMeasurements();
-      this.referenceViewer.setImage(this.referenceFrames[1]);this.referenceViewer.zoomToFit();this.showReferenceFrame(1);
    }
-   showFrame(index) {
+   showFrame(index,fit=false) {
       if(!this.frames)return;
-      this.viewer.regenerate(this.frames[index]);this.frame=index;
-      let reference=this.analysis && (index===0?'l':'rgb')===this.analysis.referenceKey;
-      this.viewer.setStatusMessage((index===0?'Deconvolved L':'Extracted luminance of deconvolved RGB')+(reference?' [fixed reference]':' [other image]')+
+      this.matchedPlayback.comparison.show(this.frames,index,fit);this.frame=index;
+      const ref=this.analysis.referenceKey==='l'?0:1, label=['L','RGB luminance'];
+      const sides=this.matchedPlayback.split.checked?
+         'Left · '+label[index]+' | Right · '+label[1-index]+' | Reference · '+label[ref]:
+         (index===0?'Deconvolved L':'Extracted luminance of deconvolved RGB')+(index===ref?' [fixed reference]':' [other image]');
+      this.viewer.setStatusMessage(sides+
          (this.autoDisplay.checked?' | shared display STF':' | linear display')+(this.normalizeDisplay.checked?' | preview brightness aligned':''));
       this.layoutText();
    }
    clearFrames() {
-      this.stopBlink();this.viewer.clear();
+      this.stopBlink();this.matchedPlayback.comparison.reset();this.viewer.clear();
       if(this.frames)for(let b of this.frames)b.clear();this.frames=null;this.updateButtons();
    }
    invalidate() {
       if(this.running)return;
+      this.clearInspection();
       this.clearFrames();this.clearReferenceFrames();if(this.analysis)this.analysis.dispose();this.analysis=null;
       this.updateMeasurements();
-      this.viewer.setStatusMessage('Use the gears button to calculate the matched previews.');
-      this.referenceViewer.setStatusMessage('Select both images, then use the bottom magnifier to deconvolve the reference.');
+      this.previewHints(false);
       this.status.text='Ready to calculate.';this.updateButtons();this.scheduleLayout();
+   }
+   previewHints(processing) {
+      if(!this.referenceFrames)this.referenceViewer.setStatusMessage(processing?
+         'Preparing the reference preview...':'Select both images, then use the bottom magnifier to deconvolve the reference.');
+      if(!this.frames)this.viewer.setStatusMessage(processing && !this.progress.referenceOnly?
+         'Preparing the matched previews...':'Use the gears button to calculate the matched previews.');
    }
    busy(value) {
       this.running=value;
+      if(!value){this.progress.finish();this.previewHints(false);}
       for(let c of [...this.numeric,this.lList,this.rgbList,this.reference,this.imagesBar,this.deconvolutionBar,this.reportBar,this.tabs,this.instance,this.reset,this.close,this.help])c.enabled=!value;
       this.updateButtons();
       this.scheduleLayout();
    }
+   updateProgress(text,stage){
+      if(this.progress.index<0)this.previewHints(true);
+      this.progress.showStage(stage);
+      this.status.text=text;this.layoutText();
+      ldmAbort();
+   }
+   prepareReference(){
+      this.analysis=new LDMAnalysis(this.lList.currentView,this.rgbList.currentView,this.options(),
+         (text,stage)=>this.updateProgress(text,stage),true);
+      try{
+         this.updateProgress('Preparing the reference preview · 1 BXT run completed','reference');
+         this.makeReferenceFrames();
+      }catch(e){
+         this.clearReferenceFrames();this.analysis.dispose();this.analysis=null;this.updateMeasurements();throw e;
+      }
+   }
    calculateReference() {
       if(!this.referenceCalculate.enabled || this.analysis?.referenceOutput)return;
-      this.invalidate();this.busy(true);console.show();
+      this.invalidate();this.progress.referenceOnly=true;this.busy(true);console.show();
       let abort=console.abortEnabled;console.abortEnabled=true;
       try{
-         this.analysis=new LDMAnalysis(this.lList.currentView,this.rgbList.currentView,this.options(),s=>{this.status.text=s;ldmAbort();},true);
-         this.makeReferenceFrames();this.tabs.currentPageIndex=0;
+         this.prepareReference();this.tabs.currentPageIndex=0;
          this.showReferenceSettings();
          this.status.text='Inspect the reference preview and FWHM comparison, then use the gears to match the other image.';
-      }catch(e){this.status.text='Error: '+(e.message || String(e));new MessageBox(this.status.text,'Reference preview',StdIcon.Error,StdButton.Ok).execute();}
+      }catch(e){this.progress.finish();this.status.text='Error: '+(e.message || String(e));new MessageBox(this.status.text,'Reference preview',StdIcon.Error,StdButton.Ok).execute();}
       finally{console.abortEnabled=abort;this.busy(false);}
    }
    updateReport(){
@@ -1536,22 +2103,25 @@ class LDMDialog extends Dialog {
    showReferenceSettings(){this.updateReport();}
    calculate() {
       if(this.running)return;
+      this.clearInspection();
       this.stopBlink();if(!this.analysis || this.analysis.outputs)this.invalidate();
-      this.busy(true);console.show();
+      this.progress.referenceOnly=false;this.busy(true);console.show();
       let abort=console.abortEnabled;console.abortEnabled=true;
       try {
-         let o=this.options();
-         if(!this.analysis){
-            this.analysis=new LDMAnalysis(this.lList.currentView,this.rgbList.currentView,o,s=>{this.status.text=s;ldmAbort();},true);
-            this.makeReferenceFrames();
-         }
+         if(!this.analysis)this.prepareReference();
          this.showReferenceSettings();this.analysis.match();
+         this.updateProgress('Preparing matched previews · '+this.analysis.bxtRuns+' BXT runs completed','checks');
          this.updateMeasurements();
          this.updateReport();
          this.makeFrames();this.tabs.currentPageIndex=1;this.status.text=this.analysis.passed?'Measured criteria passed. Inspect the blink preview, then create new images or apply the results to the inputs.':
             'Review required: halo or FWHM criteria were not met. See the report, FWHM comparison and Process Console.';
       } catch(e) {
-         if(this.analysis && !this.analysis.referenceOutput){this.clearFrames();this.clearReferenceFrames();this.analysis=null;this.updateMeasurements();}
+         this.progress.finish();
+         if(this.analysis && (!this.analysis.referenceOutput || (this.analysis.outputs && !this.frames))){
+            this.clearFrames();this.clearReferenceFrames();
+            if(this.analysis.outputs)this.analysis.dispose();
+            this.analysis=null;this.updateMeasurements();
+         }
          this.status.text='Error: '+(e.message || String(e));
          new MessageBox(this.status.text,'LRGB Deconvolution Match',StdIcon.Error,StdButton.Ok).execute();
       } finally {console.abortEnabled=abort;this.busy(false);}
@@ -1569,13 +2139,42 @@ class LDMDialog extends Dialog {
             'REVIEW: halo or FWHM/channel checks not all met. See the report and Process Console.');
    }
    makeFrames() {
-      this.clearFrames();this.frames=ldmFrames(this.analysis,this.options());
-      this.viewer.setImage(this.frames[0]);this.viewer.zoomToFit();this.frame=0;this.showFrame(0);
+      this.stopBlink();
+      const old=this.frames;
+      this.frames=ldmFrames(this.analysis,this.options());
+      try{this.showFrame(old?this.frame:0,!old);}
+      finally{if(old)for(let b of old)b.clear();}
    }
    refreshDisplay() {
       if(this.running || !this.analysis || !this.analysis.outputs)return;this.stopBlink();this.busy(true);
       try {this.makeFrames();}catch(e){this.status.text='Preview error: '+(e.message || String(e));}
       finally{this.busy(false);}
+   }
+   reportFileDialog() {
+      const file=new SaveFileDialog;
+      file.caption=ldmLibraryAvailable()?'Save LRGB report or library':'Save LRGB Deconvolution Match report';
+      const formats=[['Markdown report','.md']];
+      if(ldmLibraryAvailable())formats.push(['PixInsight library with setup and report','.xpsm']);
+      file.filters=formats;
+      file.selectedFileExtension='.md';file.overwritePrompt=true;
+      return file;
+   }
+   exportReport() {
+      if(this.running || !this.analysis?.referenceOutput)return;
+      this.stopBlink();
+      try{
+         const file=this.reportFileDialog();
+         if(!file.execute())return;
+         this.busy(true);
+         let kind;
+         try{kind=ldmWriteReport(this.analysis,file.filePath,{autoDisplay:this.autoDisplay.checked,
+            normalizeDisplay:this.normalizeDisplay.checked,referenceDisplay:this.referenceDisplay.checked});}
+         finally{this.busy(false);}
+         this.status.text='Saved '+(this.analysis.outputs?'match':'reference')+' '+kind+' to '+file.filePath;
+      }catch(e){
+         new MessageBox(e.message || String(e),'Save LRGB report',StdIcon.Error,StdButton.Ok).execute();
+      }
+      this.scheduleLayout();
    }
    publish() {
       if(this.running || !this.analysis || !this.analysis.outputs)return;
