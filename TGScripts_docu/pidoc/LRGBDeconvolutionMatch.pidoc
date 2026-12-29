@@ -1,6 +1,6 @@
 \documentclass{PIScriptDoc}
 \script{LRGBDeconvolutionMatch}
-\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report, optimization progress}
+\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report, optimization progress, PixInsight library, XPSM}
 \brief{Prepare registered linear luminance and RGB images by comparing stellar halos and widths.}
 
 \description{
@@ -14,7 +14,7 @@ Click a point in the FWHM plot to inspect that star. Move the Split view divider
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.19.2 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.20.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering, aperture overlays and library export. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -131,7 +131,7 @@ Automatic PSF is enabled and Correct Only is disabled for both images and every 
 
 6. In FWHM comparison, click a green diamond far from the dashed equality line. Compare the star cores and halos in Matched L / RGB. Review the halo report, paired FWHM statistics, PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.
 
-7. To keep a record of the settings and measurements, click the disk symbol in the bottom row and save the Markdown report.
+7. Click the disk symbol to save a Markdown report. To keep a reusable script setup with that report, choose PixInsight library (.xpsm).
 
 8. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.
 
@@ -202,8 +202,8 @@ After matching, both rows show the final settings. The calibration line shows th
 The script optimizes the match between Luminance and extracted RGB luminance. It checks Red, Green and Blue separately on the final result. If a channel requires review, the report names it and identifies too few fits, undersampling or excessive FWHM mismatch. A channel can have too few reliable fits even when the luminance and halo comparisons pass. Changing processing settings or pressing Reset clears the calculated report.
 }
 
-\section{Saving a Markdown report}{
-Click the disk symbol beside Reset and choose a filename ending in .md. You can save the current measurements even when the BlurXTerminator report is collapsed. Save before changing the processing settings or closing the dialog. The script asks before replacing an existing file.
+\section{Saving the report}{
+Click the disk symbol beside Reset. The default format is a Markdown report (.md). On PixInsight 1.9.6 build 1727 or later you can also save a PixInsight library (.xpsm). Both formats include the same measurements, even when the BlurXTerminator report is collapsed. Save before changing the processing settings or closing the dialog.
 
 After the reference preview, the report shows the reference settings and measured widths before and after deconvolution. The other image is pending. Its initial Sharpen Stars estimate is separate from the applied settings. If too few halos qualify for matching, the reference report includes the available profile count.
 
@@ -211,11 +211,27 @@ After matching, the report includes the PASS or REVIEW result, the settings used
 
 The individual star table uses the same star numbers as the FWHM plot. Use the position in registered pixels to locate a star again. A dash indicates a missing measurement. For example, a star can have a measured FWHM and no usable halo profile. Star numbers apply to the current calculation.
 
-The report is a UTF-8 text file containing view identifiers and numerical results. It contains no image pixels or input file paths. Saving it does not run BlurXTerminator, create image windows or modify either input.
+The Markdown report contains view identifiers and numerical results in UTF-8 text. Neither format includes image pixels or input file paths. Saving does not run BlurXTerminator, create image windows or modify either input.
 
-Choose a destination outside the PixInsight installation. The script writes the report only when you request it. It verifies a temporary .tgscripts-write-*.tmp file in the chosen folder. When replacing a report, it also creates a .tgscripts-recovery-*.tmp copy in the same folder. It removes these temporary files after a successful save. If restoring the previous report fails, the error message gives the location of the recovery copy.
+Choose a destination outside the PixInsight installation. Each save writes a new report or library. If you confirm replacement, the entire previous file is replaced, including any other items in an existing library. Use a new filename to keep both versions.
 
-On Windows, choose a direct local drive path. To verify the drive and protect the PixInsight installation, saving runs the Windows utility System32/mountvol.exe with the read-only /L option. This query leaves drive mappings unchanged. Report export makes no network connections.
+The script writes files only when you request a save. It verifies a temporary .tgscripts-write-*.tmp file in the chosen folder. When replacing a file, it also creates a .tgscripts-recovery-*.tmp copy in the same folder. It removes these temporary files after a successful save. If restoring the previous file fails, the error message gives the location of the recovery copy.
+
+On Windows, choose a direct local drive path. To verify the drive and protect the PixInsight installation, saving runs the Windows utility System32/mountvol.exe with the read-only /L option. This query leaves drive mappings unchanged. Neither export format requires a network connection.
+}
+
+\section{Using a PixInsight library}{
+Choose PixInsight library with setup and report in the Save dialog and save a file ending in .xpsm. The library holds two items. \e{Setup} stores your image identifiers, reference choice, deconvolution controls and display options. \e{Reference_report} or \e{Match_report} contains the measurements and the settings actually applied. The report is embedded in the library, so you can read it without the original images or a separate .md file.
+
+1. Choose Process > Process Icons > Merge Process Icons and select the .xpsm file to add it alongside your existing icons. Open the library on Workspace01.
+
+2. Double-click the report to review the saved calculation. Use Export Document on its context menu to save a separate copy. PixInsight uses a temporary folder to open stored documents.
+
+3. To repeat the calculation, open the original registered linear images. Right-click Setup and choose Execute in the global context. Check both image selections, especially if you have renamed a view or applied the previous result to the inputs. Select any missing images and calculate a fresh preview.
+
+Setup opens the script with the saved controls. The optimized settings and measured stars belong to the saved report. A new match measures the current images and optimizes them again.
+
+The script instance records the local script path. Before sharing a library, check that path and the image identifiers. Running Setup requires the script and BlurXTerminator on the receiving computer.
 }
 
 \section{FWHM comparison}{
@@ -323,7 +339,7 @@ Triangle: drag onto the workspace to save your selected images and settings as a
 
 Reset: restore defaults, clear both image selections and clear the previews and estimate. Reference Sharpen Stars returns to 0.50 and Adjust Star Halos to 0.00; the other image's halo limits return to -0.50 through +0.50.
 
-The disk symbol saves a Markdown report after the reference preview or a full match. It is unavailable while processing.
+The disk symbol saves the report alone (.md) or together with the script setup in a PixInsight library (.xpsm). It is available after the reference preview or a full match and is disabled while processing.
 
 The New Image symbol creates two linear output windows from the completed match and preserves both inputs. It becomes available after matching.
 

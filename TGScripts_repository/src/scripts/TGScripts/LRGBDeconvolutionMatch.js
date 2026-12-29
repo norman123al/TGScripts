@@ -6,7 +6,7 @@
 #feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Select stars in the FWHM plot and compare their widths and halos in blink or split previews.
 #endif
 
-/* LRGB Deconvolution Match 1.19.2 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.20.0 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -21,7 +21,7 @@
  * Each RGB result supplies one linear luminance for widths, halos and previews.
  * The final comparison reuses the PSF fits from the reference and selected trial.
  * Select a plotted measurement to inspect that star in the registered previews.
- * The Save button exports the current settings and measurements as Markdown.
+ * Save a Markdown report or a PixInsight library with the setup and report.
  * Halo optimization compares background-subtracted, flux-normalized annular
  * pixel profiles at fixed radii. Calibration starts at the reference halo
  * within the selected bounds. If too few stars survive, try another halo
@@ -30,7 +30,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.19.2';
+const LDM_VERSION = '1.20.0';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -1425,9 +1425,63 @@ function ldmMarkdownReport(a) {
    }));
    return lines.join('\n');
 }
-function ldmWriteReport(a,path) {
-   if(File.extractExtension(path).toLowerCase()!=='.md')throw Error('Choose a report filename ending in .md.');
+function ldmSetParameters(options) {
+   Parameters.clear();
+   for(const [key,value] of Object.entries(options))Parameters.set(key,value);
+}
+function ldmLibraryProcess(options) {
+   // Serialize the same settings as the New Instance triangle. Avoid capturing
+   // unrelated launch arguments and restore them even if serialization fails.
+   const previous=(new Script).parameters;
+   try {
+      ldmSetParameters(options);
+      const xml=(new Script).toSource('XPSM 1.0').trim();
+      if(!/^<instance\b[^>]*\bclass="Script"/.test(xml))throw Error('PixInsight could not save the script instance.');
+      return xml.replace(/^(<instance\b[^>]*?)\s+id="[^"]*"/,'$1');
+   } finally {
+      Parameters.clear();
+      for(const [key,value] of previous)Parameters.set(key,value);
+   }
+}
+function ldmLibraryAvailable(build=CoreApplication.versionBuild) {return build>=1727;}
+function ldmLibraryData(a,path,display) {
+   if(!ldmLibraryAvailable())throw Error('Saving a library requires PixInsight 1.9.6 build 1727 or later.');
+   const report=ByteArray.stringToUTF8(ldmMarkdownReport(a));
+   const hash=(new CryptographicHash(CryptographicHash.SHA256)).hash(report).toHex();
+   const process=ldmLibraryProcess({...a.o,l:a.sourceL,rgb:a.sourceRGB,
+      referenceDisplay:display.referenceDisplay,autoDisplay:display.autoDisplay,normalizeDisplay:display.normalizeDisplay});
+   const name=File.extractName(path).replace(/[^A-Za-z0-9_]+/g,'_').slice(0,56);
+   const id=/^[A-Za-z_]/.test(name)?name:'LRGB_'+name;
+   const title=a.outputs?'Match_report':'Reference_report';
+   const state=a.outputs?(a.passed?'PASS':'REVIEW'):'Reference only';
+   // XPSM 1.1 uses absolute byte offsets. Allow for the digits in the offset
+   // itself and keep a zero-filled gap before the embedded Markdown file.
+   const header=offset=>ByteArray.stringToUTF8([
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<xpsm version="1.1" xmlns="http://www.pixinsight.com/xpsm">',
+      '<library id="'+id+'" xpos="160" ypos="160" workspace="Workspace01" treeView="true" bullet="star-blue">',
+      '<description>LRGB Deconvolution Match '+LDM_VERSION+' · '+state+
+         '. Open the original linear images and run Setup globally to start a new calculation.</description>',
+      '<item id="Setup" type="process" xpos="24" ypos="24">'+process+'</item>',
+      '<item id="'+title+'" type="document" xpos="224" ypos="24">',
+      '<document name="'+title+'.md"><file path="'+title+'.md" location="attachment:'+offset+':'+
+         report.length+'" checksum="sha256:'+hash+'"/></document>',
+      '</item></library></xpsm>',''].join('\n'));
+   const offset=Math.ceil((header(0).length+16)/64)*64;
+   const bytes=header(offset);
+   bytes.add(0,offset-bytes.length);
+   bytes.add(report);
+   return bytes;
+}
+function ldmWriteReport(a,path,display=a.o) {
+   const ext=File.extractExtension(path).toLowerCase();
+   if(ext==='.xpsm'){
+      TGFileProtection.writeFile(path,ldmLibraryData(a,path,display),'LRGB match library');
+      return 'library';
+   }
+   if(ext!=='.md')throw Error('Choose a report filename ending in .md'+(ldmLibraryAvailable()?' or .xpsm.':'.'));
    TGFileProtection.writeTextFile(path,ldmMarkdownReport(a),'LRGB match report');
+   return 'report';
 }
 
 // Both sides use one ImageView and one coordinate system. In split mode the
@@ -1744,11 +1798,12 @@ class LDMDialog extends Dialog {
       this.status=new Label(this);this.status.wordWrapping=true;this.status.text='Use the magnifier to deconvolve the reference or the gears to run the match.';
       this.status.minHeight=2*this.font.height;
       this.instance=ldmTool(this,':/process-interface/new-instance.png','Drag to save the current settings as a process icon.');
-      this.instance.onMousePress=()=>{Parameters.clear();let p=this.options();for(let k of Object.keys(p))Parameters.set(k,p[k]);this.newInstance();};
+      this.instance.onMousePress=()=>{ldmSetParameters(this.options());this.newInstance();};
       this.referenceCalculate=ldmTool(this,':/toolbar/view-zoom.png','Deconvolve the reference and inspect its before/after preview. Available once per reference result.',()=>this.calculateReference());
       this.preview=ldmTool(this,':/icons/gears.png','Match the other image to the prepared reference. If none is prepared, calculate both stages. Click again after completion to recalculate from the selected source images.',()=>this.calculate());
       this.reset=ldmTool(this,':/process-interface/reset.png','Reset numerical and display settings, and release preview copies.',()=>this.resetSettings());
-      this.saveReport=ldmTool(this,':/icons/save.png','Save the current reference or full match report as Markdown (.md), including settings and individual star measurements.',()=>this.exportReport());
+      this.saveReport=ldmTool(this,':/icons/save.png','Save the reference or full match report as Markdown (.md).'+
+         (ldmLibraryAvailable()?' Choose a PixInsight library (.xpsm) to include the script setup with the report.':''),()=>this.exportReport());
       this.create=ldmTool(this,':/toolbar/image-new.png','Create linear deconvolved images in two new windows. Both inputs are preserved.',()=>this.publish());
       this.applyInputs=ldmTool(this,':/process-interface/execute.png','Apply reviewed results to both input images. Replaces their pixels with one Undo step per image.',()=>this.applyToInputs());
       this.close=ldmTool(this,':/process-interface/cancel.png','Close and release temporary preview images.',()=>this.cancel());
@@ -2082,8 +2137,10 @@ class LDMDialog extends Dialog {
    }
    reportFileDialog() {
       const file=new SaveFileDialog;
-      file.caption='Save LRGB Deconvolution Match report';
-      file.filters=[['Markdown report','.md']];
+      file.caption=ldmLibraryAvailable()?'Save LRGB report or library':'Save LRGB Deconvolution Match report';
+      const formats=[['Markdown report','.md']];
+      if(ldmLibraryAvailable())formats.push(['PixInsight library with setup and report','.xpsm']);
+      file.filters=formats;
       file.selectedFileExtension='.md';file.overwritePrompt=true;
       return file;
    }
@@ -2094,9 +2151,11 @@ class LDMDialog extends Dialog {
          const file=this.reportFileDialog();
          if(!file.execute())return;
          this.busy(true);
-         try{ldmWriteReport(this.analysis,file.filePath);}
+         let kind;
+         try{kind=ldmWriteReport(this.analysis,file.filePath,{autoDisplay:this.autoDisplay.checked,
+            normalizeDisplay:this.normalizeDisplay.checked,referenceDisplay:this.referenceDisplay.checked});}
          finally{this.busy(false);}
-         this.status.text='Saved '+(this.analysis.outputs?'match':'reference')+' report to '+file.filePath;
+         this.status.text='Saved '+(this.analysis.outputs?'match':'reference')+' '+kind+' to '+file.filePath;
       }catch(e){
          new MessageBox(e.message || String(e),'Save LRGB report',StdIcon.Error,StdButton.Ok).execute();
       }
