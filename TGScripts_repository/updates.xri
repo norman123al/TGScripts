@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="c63c2c0bea847278621928e875c778d277df3fae" type="script" releaseDate="20261228215844">
+      <package fileName="TGScripts_repository.tar.gz" sha1="e91c125b04ebfe80817a5a4548b1617da1be93c7" type="script" releaseDate="20261229002019">
          <title>
-            TGScripts - LRGB Stretch Balance 0.7.2
+            TGScripts - Star Spike Protection Mask 1.16.4
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,13 +39,13 @@
          </remove>
          <description>
             <p>
-               LRGB Stretch Balance 0.7.2 adds a draggable Split view for comparing images at the same zoom. Protection by limit shows which saturation limit each pixel exceeded.
+               Star Spike Protection Mask 1.16.4 adds optional Curvelet assist to trace faint diffraction spikes. The detector accounts for sky gradients and stops at gaps before separate stars. The length warning now uses the final measurements of all four arms.
             </p>
             <p>
-               Enable Local contrast on L to bring out detail after stretching. Compare the result with and without local contrast while keeping the same stretch and saturation settings.
+               Drag the Split view divider to compare the source with the protection mask or the spike-removed image at the same zoom. Transparent previews keep the two images separate.
             </p>
             <p>
-               Save setups, processing notes and optional image links in a PixInsight library. Linked inputs require a unique match to an unmodified open image. The script checks image dimensions when saving and loading setups and keeps a sky reference selected on L alone when you add a matching RGB image.
+               Enable Local contrast to inspect faint spike tips in the source and spike-removed previews. It leaves detection, mask values and output pixels unchanged.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -54,4 +54,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-28T22:00:32.116Z" encoding="Base64">WFujGFHPgYK0Rt3WdeH6Br/yqkUS0f4SsE/zoh00Rrkodb457Qil6nXD6c8BdX5HOswjOUGdlbzANVv4ZryQDQ==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-29T00:21:38.725Z" encoding="Base64">HqUOfc4mb/YINSc4NOdBBX7u+PwetaWGDqAIW0Zowi+/0tnJ8Z0FjR57RPtFb5OVPOcIleDZfvYDgewFjUKrCA==</Signature>
