@@ -6,7 +6,7 @@
 #feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Select stars in the FWHM plot and compare their widths and halos in blink or split previews.
 #endif
 
-/* LRGB Deconvolution Match 1.19.1 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.19.2 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -19,6 +19,7 @@
  * to the same trial. FWHM measurements use fixed source positions and one PSF
  * model family per star, with fit rejection and matched-star support checks.
  * Each RGB result supplies one linear luminance for widths, halos and previews.
+ * The final comparison reuses the PSF fits from the reference and selected trial.
  * Select a plotted measurement to inspect that star in the registered previews.
  * The Save button exports the current settings and measurements as Markdown.
  * Halo optimization compares background-subtracted, flux-normalized annular
@@ -29,7 +30,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.19.1';
+const LDM_VERSION = '1.19.2';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -823,12 +824,12 @@ class LDMAnalysis {
          let outL=this.referenceKey==='l'?referenceOutput:otherOutput;
          let outRGB=this.referenceKey==='rgb'?referenceOutput:otherOutput;
          this.outputs={l:outL,rgb:outRGB};
-         this.finalL=ldmMeasure(outL.mainView.image,this.stars,o);
-         this.finalRGB=ldmMeasure(this.resultY,this.stars,o);
-         // Preserve the reference sample exactly; add only the retained other
-         // image, paired with its original linear fits at the same star indices.
+         // Both retained fits use the frozen star order, including null entries
+         // for failed trial fits. The last trial may have been rejected.
+         this.finalL=this.best.l.fits;
+         this.finalRGB=this.best.rgb.fits;
          let om=ldmReferenceMeasurements(this.otherKey==='l'?this.initialL:this.initialRGB,
-            this.otherKey==='l'?this.finalL:this.finalRGB,this.referenceSelectedCount);
+            this.bestOther.fits,this.referenceSelectedCount);
          this.beforeAfterMeasurements[this.otherKey]=om;
          let otherLabel=this.otherKey==='l'?'Luminance':'Extracted RGB luminance';
          this.log(otherLabel+' before / after BXT: '+om.n+'/'+om.selected+' initially selected stars paired; median combined FWHM '+
@@ -836,7 +837,8 @@ class LDMAnalysis {
          this.log(otherLabel+' median PSF X widths: '+om.beforeX.toFixed(3)+' / '+om.afterX.toFixed(3)+
             ' px; PSF Y widths: '+om.beforeY.toFixed(3)+' / '+om.afterY.toFixed(3)+' px.');
          this.log(otherLabel+' linear fit: '+ldmFitText(om.fit)+'.');
-         this.final=ldmCompare(this.finalL,this.finalRGB,this.stars);
+         // Trials always compare L against RGB luminance, in that order.
+         this.final=this.bestOther.widthMetric;
          this.haloMetric=this.bestOther.haloMetric;
          this.channelMetrics=[];
          for(let c=0;c<3;++c){

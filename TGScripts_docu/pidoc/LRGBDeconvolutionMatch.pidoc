@@ -14,7 +14,7 @@ Click a point in the FWHM plot to inspect that star. Move the Split view divider
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.19.1 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.19.2 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -299,7 +299,9 @@ Compare the star cores and outer wings with the divider, then check the measured
 \section{Automatic star measurements}{
 Star detection and PSF fitting are automatic. No fitting parameters need to be entered. As in Linear Master Blend, the script samples isolated, unsaturated stars across the image and measures corresponding stars in both inputs. It chooses a suitable Moffat or Gaussian profile for each pair and rejects unreliable or inconsistent measurements.
 
-Each selected star keeps the same profile family and fitting area before and after deconvolution. The script extracts luminance using the RGB image's working-space coefficients. For each RGB trial, the same linear RGB luminance supplies both the star widths and the halo profiles. The final checks and previews use the luminance of the retained RGB result. Red, green and blue are also checked separately.
+Each selected star keeps the same profile family and fitting area before and after deconvolution. The script extracts luminance using the RGB image's working-space coefficients. For each RGB trial, the same linear RGB luminance supplies both the star widths and the halo profiles.
+
+The final FWHM plot and report use the PSF measurements from the deconvolved reference and the selected trial. If a later trial gives a poorer match, the measurements stay with the selected images. The script measures the red, green and blue channels of the final RGB image separately and compares each with Luminance.
 
 Changing Display STF or Align preview brightness affects only the preview. The measured luminance stays linear, and the RGB result retains its color. Reset or close the dialog to release the images held for review.
 
