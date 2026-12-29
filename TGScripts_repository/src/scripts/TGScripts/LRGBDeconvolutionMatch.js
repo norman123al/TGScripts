@@ -6,7 +6,7 @@
 #feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Select stars in the FWHM plot and compare their widths and halos in blink or split previews.
 #endif
 
-/* LRGB Deconvolution Match 1.19.0 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.19.1 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -18,6 +18,7 @@
  * Every trial starts from a pristine snapshot. BXT is never applied repeatedly
  * to the same trial. FWHM measurements use fixed source positions and one PSF
  * model family per star, with fit rejection and matched-star support checks.
+ * Each RGB result supplies one linear luminance for widths, halos and previews.
  * Select a plotted measurement to inspect that star in the registered previews.
  * The Save button exports the current settings and measurements as Markdown.
  * Halo optimization compares background-subtracted, flux-normalized annular
@@ -28,7 +29,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.19.0';
+const LDM_VERSION = '1.19.1';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -687,6 +688,7 @@ class LDMAnalysis {
       this.owned=[]; this.o=o; this.report=[]; this.outputs=null; this.status=status;
       this.appliedToInputs=false;
       this.bxtRuns=0;this.bestOther=null;this.referenceBefore=null;this.referenceOutput=null;
+      this.sourceY=null;this.resultY=null;
       this.trialCache=new Map;this.searchPhase='sharpen';
       try {
          ldmValidate(l,rgb,o); ldmBXT(0,ldmStartingHalo(o),o.nonstellar); // Fail before allocating on missing BXT.
@@ -699,9 +701,9 @@ class LDMAnalysis {
          if (!(sum>0) || weights.some(x=>!Number.isFinite(x) || x<0)) throw new Error('Invalid RGB luminance coefficients.');
          this.weights=weights.map(x=>x/sum);
          status('Extracting linear RGB luminance...','stars');
-         let y=ldmLuminance(this.rgb.mainView.image,this.weights),source;
-         try{source=ldmMeasureSources(this.l.mainView.image,y,(i,n)=>status('Fitting common stars · Region '+i+' of '+n,'stars'));}
-         finally{y.free();}
+         this.sourceY=ldmLuminance(this.rgb.mainView.image,this.weights);
+         const source=ldmMeasureSources(this.l.mainView.image,this.sourceY,
+            (i,n)=>status('Fitting common stars · Region '+i+' of '+n,'stars'));
          let stars=source.stars,lf=source.l,rf=source.rgb,channels=[];
          for(let c=0;c<3;++c){
             status('Checking initial star widths · '+['Red','Green','Blue'][c]+' channel','stars');
@@ -729,13 +731,14 @@ class LDMAnalysis {
          this.log('Fixed reference: '+(this.referenceKey==='l'?this.sourceL:this.sourceRGB)+
             (o.reference==='auto'?' (smaller measured baseline FWHM on the common pixel grid).':' (selected by user).'));
          this.log('Reference user settings: Sharpen Stars='+o.referenceStars+'; Adjust Star Halos='+o.referenceHalo+'.');
-         if(this.referenceKey==='rgb')this.referenceBefore=ldmLuminance(this.rgb.mainView.image,this.weights);
+         if(this.referenceKey==='rgb'){this.referenceBefore=this.sourceY;this.sourceY=null;}
          else {this.referenceBefore=new Image;this.referenceBefore.assign(this.l.mainView.image);}
          let referenceOutput=this.process(this.referenceKey,o.referenceStars,o.referenceHalo);
          let referenceSettings=this.lastBXTSettings;
          this.owned.push(referenceOutput);
          status('Measuring deconvolved reference stars · 1 BXT run completed','reference');
-         let referenceFits=this.measureWindow(referenceOutput,this.referenceKey);
+         if(this.referenceKey==='rgb')this.resultY=ldmLuminance(referenceOutput.mainView.image,this.weights);
+         let referenceFits=ldmMeasure(this.resultY || referenceOutput.mainView.image,this.stars,o);
          // The reference is already fixed by the user. Define the search cohort
          // now, excluding failed reference PSF fits. Never change this cohort
          // in response to a trial of the other image.
@@ -821,8 +824,7 @@ class LDMAnalysis {
          let outRGB=this.referenceKey==='rgb'?referenceOutput:otherOutput;
          this.outputs={l:outL,rgb:outRGB};
          this.finalL=ldmMeasure(outL.mainView.image,this.stars,o);
-         let outY=ldmLuminance(outRGB.mainView.image,this.weights);
-         try { this.finalRGB=ldmMeasure(outY,this.stars,o); } finally { outY.free(); }
+         this.finalRGB=ldmMeasure(this.resultY,this.stars,o);
          // Preserve the reference sample exactly; add only the retained other
          // image, paired with its original linear fits at the same star indices.
          let om=ldmReferenceMeasurements(this.otherKey==='l'?this.initialL:this.initialRGB,
@@ -890,29 +892,14 @@ class LDMAnalysis {
          ldmAbort(); return w;
       } catch(e) { ldmClose(w); throw e; }
    }
-   measureWindow(w,key) {
-      let y=null;
-      try {
-         let im=w.mainView.image;
-         if(key==='rgb'){y=ldmLuminance(im,this.weights);im=y;}
-         return ldmMeasure(im,this.stars,this.o);
-      }finally{if(y)y.free();}
-   }
-   measureHaloWindow(w,key,fits) {
-      let y=null;
-      try {
-         let im=w.mainView.image;
-         if(key==='rgb'){y=ldmLuminance(im,this.weights);im=y;}
-         return ldmHaloProfiles(im,this.stars,fits,this.haloGeometry);
-      }finally{if(y)y.free();}
-   }
    prepareHalos() {
       if(this.referenceHalos)return;
       this.status('Checking which stars have reliable halo profiles · 1 BXT run completed','sharpen');
       this.haloGeometry=this.stars.map((s,i)=>ldmHaloGeometry(s,this.referenceFits[i]));
-      let ref=this.measureHaloWindow(this.referenceOutput,this.referenceKey,this.referenceFits);
-      let source=this.measureHaloWindow(this.otherKey==='l'?this.l:this.rgb,this.otherKey,
-         this.otherKey==='l'?this.initialL:this.initialRGB);
+      const refImage=this.referenceKey==='rgb'?this.resultY:this.referenceOutput.mainView.image;
+      const otherImage=this.otherKey==='rgb'?this.sourceY:this.l.mainView.image;
+      const ref=ldmHaloProfiles(refImage,this.stars,this.referenceFits,this.haloGeometry);
+      const source=ldmHaloProfiles(otherImage,this.stars,this.otherKey==='l'?this.initialL:this.initialRGB,this.haloGeometry);
       this.referenceDarkCount=ref.filter(p=>p && p.dark).length;
       let selected=ref.map((p,i)=>p && source[i] && !p.dark && p.wing>Math.max(.01,10*p.wingNoise)?p:null);
       let n=selected.filter(Boolean).length;
@@ -921,6 +908,7 @@ class LDMAnalysis {
       if(n<LDM_HALO_MIN_STARS)throw new Error('Only '+n+' reliable halo profiles; at least '+LDM_HALO_MIN_STARS+
          ' are required. Profiles need isolated unsaturated stars, sufficient outer-wing signal and room for a separate background annulus. The reference preview remains available.');
       this.referenceHalos=selected;
+      if(this.sourceY){this.sourceY.free();this.sourceY=null;}
       this.log('Halo apertures are fixed in registered pixels. Six outer annuli start at one reference FWHM radius; flux aperture radii '+
          Math.min(...selected.filter(Boolean).map(p=>p.aperture)).toFixed(2)+' to '+Math.max(...selected.filter(Boolean).map(p=>p.aperture)).toFixed(2)+' px.');
       this.log('Halo acceptance: median profile mismatch <=10%, P90 <=25%, >=20 profiles and >=80% support, no detected dark rings. FWHM limits remain 5% / 10%.');
@@ -929,11 +917,13 @@ class LDMAnalysis {
       if(key===this.referenceKey)throw new Error('The fixed reference must not be searched.');
       let cacheKey=key+':'+ldmTrialKey(strength,halo);
       if(this.trialCache.has(cacheKey))return this.trialCache.get(cacheKey);
-      let w=this.process(key,strength,halo);
+      let w=this.process(key,strength,halo),y=null;
       try {
-         let fits=this.measureWindow(w,key);
+         if(key==='rgb')y=ldmLuminance(w.mainView.image,this.weights);
+         const image=y || w.mainView.image;
+         const fits=ldmMeasure(image,this.stars,this.o);
          let t={strength:this.lastBXTSettings.strength,halo:this.lastBXTSettings.halo,fits:fits,settings:this.lastBXTSettings};
-         t.profiles=this.measureHaloWindow(w,key,fits);
+         t.profiles=ldmHaloProfiles(image,this.stars,fits,this.haloGeometry);
          t.haloMetric=ldmCompareHalos(this.referenceHalos,t.profiles);
          t.residuals=t.haloMetric.residuals;t.cost=ldmCost(t.residuals);
          t.widthMetric=this.referenceKey==='l'?ldmCompare(this.referenceFits,fits,this.stars):ldmCompare(fits,this.referenceFits,this.stars);
@@ -947,16 +937,24 @@ class LDMAnalysis {
          const prefer=this.searchPhase==='halo'?ldmPrefer:ldmPreferWidth;
          if(preserve && prefer(t,this.bestOther)){
             if(this.bestOther){let old=this.bestOther.window;ldmClose(old);this.owned=this.owned.filter(v=>v!==old);this.bestOther.window=null;}
+            // Only the retained RGB window keeps its luminance. The trial
+            // cache stores measurements without accumulating image buffers.
+            if(y){
+               if(this.resultY)this.resultY.free();
+               this.resultY=y;y=null;
+            }
             t.window=w;this.owned.push(w);this.bestOther=t;w=null;
          }
          else if(this.searchPhase==='halo' && !preserve)this.log('Retained the previous result: this halo trial worsens FWHM, loses support, or detects dark rings.');
          this.trialCache.set(cacheKey,t);
          return t;
-      } finally { ldmClose(w); }
+      } finally { if(y)y.free();ldmClose(w); }
    }
    dispose() {
       for (let w of this.owned) ldmClose(w);this.owned=[];this.outputs=null;this.referenceOutput=null;
       this.trialCache.clear();
+      if(this.sourceY)this.sourceY.free();this.sourceY=null;
+      if(this.resultY)this.resultY.free();this.resultY=null;
       if(this.referenceBefore)this.referenceBefore.free();this.referenceBefore=null;
    }
    publish() {
@@ -992,21 +990,19 @@ function ldmDisplaySTF(im) {
 }
 function ldmReferenceFrames(a,displaySTF) {
    if(!a.referenceBefore || !a.referenceOutput)throw new Error('Calculate the reference first.');
-   let before=new Image,after=null;
+   let before=new Image,after=new Image;
    try {
       before.assign(a.referenceBefore);
-      let im=a.referenceOutput.mainView.image;
-      if(a.referenceKey==='rgb')after=ldmLuminance(im,a.weights);
-      else {after=new Image;after.assign(im);}
+      after.assign(a.referenceKey==='rgb'?a.resultY:a.referenceOutput.mainView.image);
       // One transfer derived from BEFORE, applied to detached buffers only.
       // No brightness normalization: show actual changes caused by BXT.
       if(displaySTF){let stf=ldmDisplaySTF(a.referenceBefore);before.applyDisplayFunction(stf);after.applyDisplayFunction(stf);}
       return [before.render(),after.render()];
-   }finally{before.free();if(after)after.free();}
+   }finally{before.free();after.free();}
 }
 function ldmFrames(a,o) {
-   let rgb=a.outputs.rgb.mainView.image, l=a.outputs.l.mainView.image;
-   let y=ldmLuminance(rgb,a.weights), dl=new Image, dr=new Image;
+   const y=a.resultY,l=a.outputs.l.mainView.image;
+   let dl=new Image,dr=new Image;
    try {
       dl.assign(l,new Rect(0,0,l.width,l.height),0,0);
       dr.assign(y); // Always compare extracted linear RGB luminance against L.
@@ -1023,7 +1019,7 @@ function ldmFrames(a,o) {
       }
       ldmAbort();
       return [dl.render(),dr.render()];
-   } finally { y.free(); dl.free(); dr.free(); }
+   } finally { dl.free(); dr.free(); }
 }
 
 function ldmDocumentationPath(scriptFile=LDM_SCRIPT_FILE,docDirectory=CoreApplication.docDirPath) {
