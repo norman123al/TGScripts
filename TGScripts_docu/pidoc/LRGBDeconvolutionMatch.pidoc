@@ -1,6 +1,6 @@
 \documentclass{PIScriptDoc}
 \script{LRGBDeconvolutionMatch}
-\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view}
+\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot}
 \brief{Prepare registered linear luminance and RGB images by comparing stellar halos and widths.}
 
 \description{
@@ -8,13 +8,13 @@ LRGB Deconvolution Match helps prepare linear Luminance and RGB images for LRGB 
 
 The script estimates Sharpen Stars for the other image from the measured reference sharpening, then refines it using actual deconvolution trials on the other image. The refined value stays fixed while Adjust Star Halos is varied. Halo improvements are retained only when they preserve the measured star-width match. Sharpen Nonstellar is a value you choose for both images, and Automatic PSF stays enabled. The reference result stays fixed during matching.
 
-Use Split view to move a divider across a star or blink the two frames to compare them. Both previews leave the inputs unchanged. After reviewing the results, create new linear image windows or apply the results directly to both input images with Undo support. Stretching and LRGB combination are separate steps that you perform afterward.
+Click a point in the FWHM plot to inspect that star. Move the Split view divider across it or blink between the two frames. Both previews leave the inputs unchanged. After reviewing the results, create new linear image windows or apply the results directly to both input images with Undo support. Stretching and LRGB combination are separate steps that you perform afterward.
 }
 
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.16.1 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.17.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -129,7 +129,7 @@ Automatic PSF is enabled and Correct Only is disabled for both images and every 
 
 5. Review the initial Sharpen Stars estimate below the tabs. Click the gears in the bottom row to match the other image to the reference you inspected. The script refines stellar sharpening using measured FWHM, then holds sharpening fixed while matching halos. To run both stages together, click the gears before calculating a reference preview.
 
-6. Inspect Matched L / RGB and FWHM comparison. Review both the halo-profile report and the final paired FWHM statistics, together with the PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.
+6. In FWHM comparison, click a green diamond far from the dashed equality line. Compare the star cores and halos in Matched L / RGB. Review the halo report, paired FWHM statistics, PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.
 
 7. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.
 
@@ -240,6 +240,20 @@ The report expresses D as a percentage. A 90th-percentile value of 10 percent me
 PASS means the halo-profile, dark-ring and star-width criteria are met, including separate FWHM comparisons of the red, green and blue channels against L. Halo profiles are compared between L and extracted RGB luminance. REVIEW means at least one criterion was not met. You can still create the images for inspection. The reference is not weakened to force agreement. The Process Console provides individual RGB-channel and regional results.
 
 Similar FWHMs do not guarantee identical star profiles, halos or appearance after stretching. Inspect bright and faint stars across the field before proceeding to LRGB combination.
+}
+
+\section{Inspecting a star from the plot}{
+Move the pointer over a point in FWHM comparison to see its star number and both widths in pixels. A white ring marks the point under the pointer. If points overlap, keep the pointer still and right-click to cycle through nearby measurements. Left-click to open the highlighted star.
+
+Selecting a reference measurement opens Reference before/after. Use Step or Play to compare the original star with the deconvolved reference. Selecting an optimized measurement opens Matched L / RGB with the optimized image first. Selecting a green diamond opens the same preview with Luminance first. In Split view the first image is on the left. Switch between the two preview tabs to inspect the same location.
+
+The yellow rectangle outlines the region used to fit the star. When both final halo profiles are available, a dashed cyan circle in Matched L / RGB marks the outer edge of the halo measurement aperture. Drag the divider across the star to compare the wings.
+
+The readout below the tabs shows the star number, its position in registered image pixels and the FWHM pair from the selected point. RGB Y means extracted RGB luminance. For a blue circle or orange square the widths are before and after deconvolution. For a green diamond they are final Luminance and final RGB Y.
+
+After matching, the second line compares the two final images for that star. FWHM mismatch measures the relative difference in width. Halo mismatch measures the difference between the normalized outer profiles. An unavailable value means the star lacked a reliable pair of measurements for that comparison. A star can have a valid width measurement even when its halo is too faint to measure.
+
+Use the magnifier beside the readout to center the star again after panning. Near an image edge, the star can appear off-center because the preview stops at the image boundary. Return to FWHM comparison to see yellow rings around the same star in every series that includes it. Click another point to inspect a different star, or click the cross beside the readout to clear the selection and fit the previews to the window. Inspection leaves the measured sample and settings unchanged and does not run BlurXTerminator again.
 }
 
 \section{Matched L / RGB preview}{

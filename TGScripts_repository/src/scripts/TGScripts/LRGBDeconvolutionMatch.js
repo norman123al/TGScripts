@@ -2,10 +2,10 @@
 #include <pjsr/controls/ImageView.js>
 #ifndef LDM_LIBRARY
 #feature-id LRGBDeconvolutionMatch : TG Scripts > LRGB Deconvolution Match
-#feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Compare stellar halos and widths with BlurXTerminator and inspect the results with blink or split previews.
+#feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Select stars in the FWHM plot and compare their widths and halos in blink or split previews.
 #endif
 
-/* LRGB Deconvolution Match 1.16.1 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.17.0 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -17,6 +17,7 @@
  * Every trial starts from a pristine snapshot. BXT is never applied repeatedly
  * to the same trial. FWHM measurements use fixed source positions and one PSF
  * model family per star, with fit rejection and matched-star support checks.
+ * Select a plotted measurement to inspect that star in the registered previews.
  * Halo optimization compares background-subtracted, flux-normalized annular
  * pixel profiles at fixed radii. Calibration starts at the reference halo
  * within the selected bounds. If too few stars survive, try another halo
@@ -24,7 +25,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.16.1';
+const LDM_VERSION = '1.17.0';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -1129,9 +1130,39 @@ function ldmFitSegment(f,bounds) {
 function ldmEqualitySegment(bounds) {
    return ldmFitSegment({valid:true,slope:1,intercept:0,xmin:bounds.x.min,xmax:bounds.x.max},bounds);
 }
+function ldmPointText(key,p) {
+   const pair=key==='final'?'Final L / RGB Y':(key==='l'?'L':'RGB Y')+' before / after';
+   return pair+'  '+p.x.toFixed(3)+' / '+p.y.toFixed(3)+' px';
+}
+// Measurements retain their original star indices even when fits are missing.
+// The sampling rectangle and centroids are local to the same PSF tile.
+function ldmInspectedStar(a,key,p) {
+   const i=p.index,s=a.stars[i],im=a.referenceBefore,t=ldmPSFTiles(im.width,im.height)[s.tile];
+   const rect=new Rect(t.x0+s.rect[0],t.y0+s.rect[1],t.x0+s.rect[2],t.y0+s.rect[3]);
+   const x=t.x0+s.x,y=t.y0+s.y;
+   let text='Star '+(i+1)+'  ('+x.toFixed(1)+', '+y.toFixed(1)+')  ·  FWHM  '+ldmPointText(key,p);
+   let rings=null;
+   if(a.final){
+      const l=a.finalL[i],rgb=a.finalRGB[i],ref=a.referenceHalos[i],other=a.bestOther.profiles[i];
+      text+='\nFinal mismatch  ·  FWHM '+(l && rgb?(200*Math.abs(l.f-rgb.f)/(l.f+rgb.f)).toFixed(2)+'%':'unavailable');
+      if(ref && other && l && rgb){
+         const halo=ldmCompareHalos([ref],[other]);
+         text+='  ·  Halo '+(100*halo.median).toFixed(1)+'%'+(halo.dark?'  ·  Dark ring':'');
+         rings=[a.best.l.fits[i],a.best.rgb.fits[i]].map(f=>({x:t.x0+f.x+.5,y:t.y0+f.y+.5,r:ref.aperture}));
+      }else text+='  ·  Halo unavailable';
+   }
+   return {index:i,key,x,y,rect,rings,text};
+}
 class LDMScatter extends Control {
    constructor(parent){
       super(parent);this.analysis=null;this.points=[];this.series=[];this.bounds=ldmPlotBounds([]);this.setScaledMinSize(760,505);
+      this.hover=null;this.selected=null;
+      this.onMouseMove=(x,y)=>this.pick(x,y);
+      this.onLeave=this.onHide=()=>this.highlight(null);
+      this.onMousePress=(x,y,b)=>{
+         const hit=this.pick(x,y,b===MouseButton.Right);
+         if(hit && b===MouseButton.Left && this.onInspect)this.onInspect(hit.key,hit.point);
+      };
       this.onPaint=()=>{
          let g=new Graphics(this);
          try{
@@ -1140,13 +1171,15 @@ class LDMScatter extends Control {
             g.font=this.font;g.pen=new Pen(0xffe6edf3);
             if(!this.analysis || !this.points.length){g.drawText(20*s,40*s,
                'Calculate the reference preview to plot its before/after star FWHMs.');return;}
-            let legend=this.legend(),legendWidth=Math.max(...legend.map(line=>this.font.width(line.text)))+12*s;
-            let bounds=this.bounds;
-            let left=65*s,top=48*s,side=Math.max(40*s,Math.min(this.width-left-legendWidth-36*s,this.height-100*s)),bottom=top+side;
-            let X=v=>left+side*(v-bounds.x.min)/(bounds.x.max-bounds.x.min);
-            let Y=v=>bottom-side*(v-bounds.y.min)/(bounds.y.max-bounds.y.min);
+            const {legend,left,top,side,bottom,X,Y}=this.plotGeometry(),bounds=this.bounds;
             g.drawText(left,18*s,'Star FWHM comparison');
             g.drawText(left,37*s,'Vertical FWHM (px)');
+            const h=this.hover,info=left+Math.max(180*s,this.font.width('Star FWHM comparison')+16*s);
+            g.pen=new Pen(h?h.color:0xffc2cad4);
+            g.drawText(info,18*s,h?'Star '+(h.point.index+1)+'  ·  '+ldmPointText(h.key,h.point):'Click a point to inspect the star in the preview.');
+            g.pen=new Pen(0xffc2cad4);
+            g.drawText(info,37*s,h && h.count>1?'Point '+(h.rank+1)+' of '+h.count+' nearby. Right-click to cycle, click to inspect.':
+               'Right-click to cycle through overlapping points.');
             for(let v of bounds.x.ticks){
                let tick=v.toFixed(bounds.x.digits);
                g.pen=new Pen(0xff344051);g.drawLine(X(v),top,X(v),bottom);
@@ -1175,12 +1208,47 @@ class LDMScatter extends Control {
                   else {g.drawLine(x,y-r,x+r,y);g.drawLine(x+r,y,x,y+r);g.drawLine(x,y+r,x-r,y);g.drawLine(x-r,y,x,y-r);}
                }
             }
+            if(this.selected!==null)for(const series of this.series){
+               const p=series.measurement.points.find(p=>p.index===this.selected);
+               if(p){g.pen=new Pen(0xffffd66b,2*s);g.drawCircle(X(p.x),Y(p.y),8*s);}
+            }
+            if(h){g.pen=new Pen(0xffffffff,1.5*s);g.drawCircle(X(h.point.x),Y(h.point.y),6*s);}
             g.pen=new Pen(0xffe6edf3);let label='Horizontal FWHM (px)';
             g.drawText(left+(side-this.font.width(label))/2,bottom+38*s,label);
             let tx=left+side+22*s,ty=top+20*s;
             for(let line of legend){g.pen=new Pen(line.color || 0xffe6edf3);g.drawText(tx,ty,line.text);ty+=18*s;}
          }finally{g.end();}
       };
+   }
+   plotGeometry(){
+      const s=this.displayPixelRatio,legend=this.legendLines,bounds=this.bounds;
+      const legendWidth=this.legendWidth+12*s;
+      const left=65*s,top=48*s,side=Math.max(40*s,Math.min(this.width-left-legendWidth-36*s,this.height-100*s)),bottom=top+side;
+      return {legend,left,top,side,bottom,
+         X:v=>left+side*(v-bounds.x.min)/(bounds.x.max-bounds.x.min),
+         Y:v=>bottom-side*(v-bounds.y.min)/(bounds.y.max-bounds.y.min)};
+   }
+   highlight(hit){
+      if(hit?.point!==this.hover?.point || hit?.count!==this.hover?.count || hit?.rank!==this.hover?.rank)this.update();
+      this.hover=hit;
+   }
+   pick(x,y,cycle=false){
+      if(!this.points.length)return null;
+      const {X,Y}=this.plotGeometry(),s=this.displayPixelRatio,hits=[];
+      for(const {key,color,measurement} of this.series)for(const point of measurement.points){
+         const d=(X(point.x)-x)**2+(Y(point.y)-y)**2;
+         if(d<=(7*s)**2)hits.push({key,color,point,d});
+      }
+      hits.sort((a,b)=>a.d-b.d);
+      let rank=0;
+      const h=this.hover;
+      if(h && Math.hypot(x-h.x,y-h.y)<=2*s && h.cycled){
+         const current=hits.findIndex(hit=>hit.point===h.point);
+         if(current>=0)rank=current;
+      }
+      if(cycle && hits.length)rank=(rank+1)%hits.length;
+      this.highlight(hits.length?{...hits[rank],rank,count:hits.length,x,y,cycled:cycle || rank!==0}:null);
+      return this.hover;
    }
    legend(){
          let lines=[{text:ldmEqualitySegment(this.bounds)?'Dashed gray: y = x (equal FWHM)':'y = x lies outside the displayed ranges',color:0xffc2cad4}];
@@ -1200,10 +1268,14 @@ class LDMScatter extends Control {
          return lines;
    }
    setAnalysis(a){
+      if(this.analysis!==a)this.selected=null;
+      this.hover=null;
       this.analysis=a;
       this.series=ldmBeforeAfterSeries(a);
       this.points=this.series.flatMap(series=>series.measurement.points);
       this.bounds=ldmPlotBounds(this.points);
+      this.legendLines=this.legend();
+      this.legendWidth=Math.max(...this.legendLines.map(line=>this.font.width(line.text)));
       this.update();
    }
 }
@@ -1263,7 +1335,10 @@ class LDMSplitView {
       this.resizeCursor=new Cursor(StdCursor.HorizontalSize);
       this.position=.5; this.base=null; this.overlay=null; this.reduced=null;
       this.drag=null; this.savedCursor=null;
-      view.onCustomPaint=g=>this.paint(g);
+      this.marker=null;
+      view.onCustomPaint=g=>{this.paint(g);if(this.marker)this.paintMarker(g);};
+      const show=view.onShow;
+      view.onShow=()=>{if(show)show.call(view);if(this.marker)this.focusStar();};
       // Only intercept an unmodified left drag on the handle. Keep the
       // viewer's native zoom, pan, readout and keyboard handlers elsewhere.
       const vp=this.vp, press=vp.onMousePress, move=vp.onMouseMove,
@@ -1297,7 +1372,34 @@ class LDMSplitView {
    freeReduction(){if(this.reduced)this.reduced.clear();this.reduced=null;}
    reset(){
       this.cancelDrag();this.freeReduction();this.base=this.overlay=null;
-      this.position=.5;this.button.checked=false;
+      this.position=.5;this.button.checked=false;this.marker=null;
+   }
+   focusStar(){
+      if(!this.marker || !this.view.isValid || !this.view.zoomToRect)return;
+      const {x,y,rect}=this.marker,r=Math.max(16,rect.width,rect.height);
+      this.view.zoomToRect(x-r,y-r,x+r,y+r);
+   }
+   paintMarker(g){
+      const {rect,rings}=this.marker,v=this.view,u=this.unit;
+      if(!v.isValid || !v.imageToViewport)return;
+      const p=v.imageToViewport(rect.x0,rect.y0),q=v.imageToViewport(rect.x1,rect.y1);
+      const split=this.bounds();
+      g.pushState();
+      try{
+         g.resetTransformation();g.antialiasing=true;
+         for(const pen of [new Pen(0xd0101820,3*u),new Pen(0xffffd66b,1.5*u)]){
+            g.pen=pen;g.drawRect(p.x,p.y,q.x,q.y);
+         }
+         if(rings)for(const side of (split?[0,1]:[0])){
+            const ring=rings[side===0?this.left:1-this.left],c=v.imageToViewport(ring.x,ring.y);
+            if(split){
+               g.clipRect=new Rect(side===0?0:split.x,0,side===0?split.x:this.vp.width,this.vp.height);
+               g.clipping=true;
+            }
+            g.pen=new Pen(0xff66e5f5,1.5*u,PenStyle.Dash);
+            g.drawCircle(c.x,c.y,ring.r*(q.x-p.x)/rect.width);
+         }
+      }finally{g.popState();}
    }
    show(frames,index,fit=false) {
       const split=this.button.checked, base=frames[split?0:index], overlay=split?frames[1]:null;
@@ -1351,7 +1453,8 @@ class LDMSplitView {
       g.pushState();
       try{
          g.resetTransformation();g.antialiasing=true;
-         const y=Math.round((t+b)/2),u=this.unit;
+         // Keep the drag handle clear of the star at the center of the preview.
+         const y=Math.round(t+(b-t)*(this.marker ? 0.12 : 0.5)),u=this.unit;
          for(const pen of [new Pen(0xda101820,3*u),new Pen(0xfffafafa,u)]){
             g.pen=pen;g.drawLine(x,t,x,b);
             if(b-t>2*this.grip)for(const d of [-1,1]){
@@ -1453,6 +1556,7 @@ class LDMDialog extends Dialog {
       this.scatterScroll.setScaledMinSize(80,60);
       this.scatterContent=new Control(this.scatterScroll.viewport);
       this.scatter=new LDMScatter(this.scatterContent);
+      this.scatter.onInspect=(key,p)=>this.inspectStar(key,p);
       this.matchSummary=new Label(this.scatterContent);this.matchSummary.wordWrapping=true;
       this.matchSummary.minHeight=3*this.font.height;
       this.rSquaredNote=new Label(this.scatterContent);this.rSquaredNote.useRichText=true;this.rSquaredNote.wordWrapping=true;
@@ -1471,6 +1575,14 @@ class LDMDialog extends Dialog {
 
       this.tabs.addPage(this.referencePage,'Reference before/after');
       this.tabs.addPage(this.previewPage,'Matched L / RGB');this.tabs.addPage(this.scatterPage,'FWHM comparison');
+      this.starBar=new Control(this);
+      this.starLabel=new Label(this.starBar);this.starLabel.wordWrapping=true;
+      this.starLabel.toolTip='The yellow box marks the PSF fitting region. A dashed cyan circle marks the measured halo aperture in Matched L / RGB. RGB Y means extracted RGB luminance. Mismatches compare the two final images.';
+      this.centerStar=ldmTool(this.starBar,':/toolbar/view-zoom.png','Center the selected star again.',()=>this.focusStar());
+      this.clearStar=ldmTool(this.starBar,':/icons/close.png','Clear the selection and fit the previews to the window.',()=>this.clearInspection());
+      this.starBar.sizer=new HorizontalSizer;this.starBar.sizer.spacing=6;
+      this.starBar.sizer.add(this.starLabel,100);this.starBar.sizer.add(this.centerStar);this.starBar.sizer.add(this.clearStar);
+      this.starBar.hide();
       this.reportGroup=new Control(this);
       this.reportGroup.sizer=new VerticalSizer;this.reportGroup.sizer.margin=6;this.reportGroup.sizer.spacing=8;
       this.reportBar=new SectionBar(this,'BlurXTerminator report');this.reportBar.setSection(this.reportGroup);
@@ -1510,7 +1622,7 @@ class LDMDialog extends Dialog {
       this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;
       this.sizer.add(this.intro);this.sizer.add(this.imagesBar);this.sizer.add(this.imagesGroup);
       this.sizer.add(this.deconvolutionBar);this.sizer.add(this.deconvolutionSection);
-      this.sizer.add(this.tabs,100);this.sizer.add(this.reportBar);this.sizer.add(this.reportGroup);this.sizer.add(this.status);this.sizer.add(actions);
+      this.sizer.add(this.tabs,100);this.sizer.add(this.starBar);this.sizer.add(this.reportBar);this.sizer.add(this.reportGroup);this.sizer.add(this.status);this.sizer.add(actions);
       this.numeric=[this.referenceStars,this.referenceHalo,this.nonstellar,this.haloMin,this.haloMax];
       for(let n of this.numeric)n.onValueUpdated=()=>this.invalidate();
       this.lList.onViewSelected=this.rgbList.onViewSelected=this.reference.onItemSelected=()=>this.invalidate();
@@ -1526,7 +1638,7 @@ class LDMDialog extends Dialog {
       // Selecting a page through currentPageIndex does not emit onPageSelected.
       for(const page of [this.referencePage,this.previewPage,this.scatterPage])
          page.onShow=()=>this.updateButtons();
-      this.wrappedLabels=[this.intro,this.reportNote,this.status,this.matchSummary,this.rSquaredNote,
+      this.wrappedLabels=[this.intro,this.reportNote,this.status,this.starLabel,this.matchSummary,this.rSquaredNote,
          this.referenceViewer.statusMessage,this.viewer.statusMessage];
       // Reflow after the native resize event has finished. Resizing a contained
       // dialog inside that event can leave its outer frame at the previous size.
@@ -1592,6 +1704,34 @@ class LDMDialog extends Dialog {
       }finally{this.layingOutText=false;}
    }
    positionScatter(){this.scatterContent.move(-this.scatterScroll.horizontalScrollPosition,-this.scatterScroll.verticalScrollPosition);}
+   inspectStar(key,point){
+      const a=this.analysis;
+      if(this.running || !a || !this.referenceFrames || (key!==a.referenceKey && !this.frames))return;
+      this.stopBlink();
+      const star=ldmInspectedStar(a,key,point),reference=key===a.referenceKey;
+      this.scatter.selected=star.index;this.scatter.highlight(null);this.scatter.update();
+      this.referencePlayback.comparison.marker={...star,rings:null};
+      this.matchedPlayback.comparison.marker=star;
+      this.starLabel.text=star.text;this.starBar.show();
+      this.tabs.currentPageIndex=reference?0:1;
+      if(reference)this.showReferenceFrame(this.referencePlayback.split.checked?0:1);
+      else this.showFrame(key==='rgb'?1:0);
+      this.focusStar();this.updateButtons();
+   }
+   focusStar(){
+      if(this.running || this.scatter.selected===null)return;
+      const page=this.tabs.currentPageIndex;
+      if(page===0)this.referencePlayback.comparison.focusStar();
+      if(page===1)this.matchedPlayback.comparison.focusStar();
+   }
+   clearInspection(){
+      if(this.scatter.selected===null)return;
+      this.scatter.selected=null;this.scatter.update();this.starBar.hide();
+      this.layoutText();
+      for(const {comparison} of [this.referencePlayback,this.matchedPlayback]){
+         comparison.marker=null;comparison.view.zoomToFit();comparison.vp.update();
+      }
+   }
    layoutScatter(){
       if(!this.scatterContent?.sizer || this.layingOutScatter)return;this.layingOutScatter=true;
       try{
@@ -1638,6 +1778,8 @@ class LDMDialog extends Dialog {
       this.preview.enabled=!this.running && ldmExists(this.lList.currentView) && ldmExists(this.rgbList.currentView);
       this.referenceCalculate.enabled=this.preview.enabled && !this.analysis?.referenceOutput;
       let page=this.tabs.currentPageIndex;
+      this.centerStar.enabled=!this.running && page!==2;
+      this.clearStar.enabled=!this.running;
       for(const [i,p] of [this.referencePlayback,this.matchedPlayback].entries())
          p.split.enabled=p.play.enabled=p.step.enabled=!this.running && page===i && !!(i===0?this.referenceFrames:this.frames);
       this.create.enabled=!this.running && !!(this.analysis && this.analysis.outputs);
@@ -1690,6 +1832,7 @@ class LDMDialog extends Dialog {
    }
    invalidate() {
       if(this.running)return;
+      this.clearInspection();
       this.clearFrames();this.clearReferenceFrames();if(this.analysis)this.analysis.dispose();this.analysis=null;
       this.updateMeasurements();
       this.viewer.setStatusMessage('Use the gears button to calculate the matched previews.');
@@ -1726,6 +1869,7 @@ class LDMDialog extends Dialog {
    showReferenceSettings(){this.updateReport();}
    calculate() {
       if(this.running)return;
+      this.clearInspection();
       this.stopBlink();if(!this.analysis || this.analysis.outputs)this.invalidate();
       this.busy(true);console.show();
       let abort=console.abortEnabled;console.abortEnabled=true;
