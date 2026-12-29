@@ -6,7 +6,7 @@
 #feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Select stars in the FWHM plot and compare their widths and halos in blink or split previews.
 #endif
 
-/* LRGB Deconvolution Match 1.20.0 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.20.1 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -30,7 +30,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.20.0';
+const LDM_VERSION = '1.20.1';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -902,8 +902,10 @@ class LDMAnalysis {
       const otherImage=this.otherKey==='rgb'?this.sourceY:this.l.mainView.image;
       const ref=ldmHaloProfiles(refImage,this.stars,this.referenceFits,this.haloGeometry);
       const source=ldmHaloProfiles(otherImage,this.stars,this.otherKey==='l'?this.initialL:this.initialRGB,this.haloGeometry);
-      this.referenceDarkCount=ref.filter(p=>p && p.dark).length;
-      let selected=ref.map((p,i)=>p && source[i] && !p.dark && p.wing>Math.max(.01,10*p.wingNoise)?p:null);
+      // Keep diagnostic flags in star order even for profiles excluded from matching.
+      this.referenceDarkFlags=ref.map(p=>!!p?.dark);
+      this.referenceDarkCount=this.referenceDarkFlags.filter(Boolean).length;
+      let selected=ref.map((p,i)=>p && source[i] && !this.referenceDarkFlags[i] && p.wing>Math.max(.01,10*p.wingNoise)?p:null);
       let n=selected.filter(Boolean).length;
       this.haloReferenceCount=n;
       this.log('Halo reference selection: '+n+'/'+this.stars.length+' stars; '+this.referenceDarkCount+' reference dark-ring flags.');
@@ -1173,14 +1175,15 @@ function ldmInspectedStar(a,key,p) {
       if(halo){
          text+='  ·  Halo '+(100*halo.median).toFixed(1)+'%'+(halo.dark?'  ·  Dark ring':'');
          rings=[a.best.l.fits[i],a.best.rgb.fits[i]].map(f=>({x:t.x0+f.x+.5,y:t.y0+f.y+.5,r:a.referenceHalos[i].aperture}));
-      }else text+='  ·  Halo unavailable';
+      }else if(!a.referenceDarkFlags?.[i])text+='  ·  Halo unavailable';
    }
+   if(a.referenceDarkFlags?.[i])text+=(a.final?'  ·  ':'\n')+'Reference dark ring';
    return {index:i,key,x,y,rect,rings,text};
 }
 class LDMScatter extends Control {
    constructor(parent){
       super(parent);this.analysis=null;this.points=[];this.series=[];this.bounds=ldmPlotBounds([]);this.setScaledMinSize(760,505);
-      this.hover=null;this.selected=null;
+      this.hover=null;this.selected=null;this.mouseTracking=true;
       this.onMouseMove=(x,y)=>this.pick(x,y);
       this.onLeave=this.onHide=()=>this.highlight(null);
       this.onMousePress=(x,y,b)=>{
@@ -1416,12 +1419,18 @@ function ldmMarkdownReport(a) {
       'Star numbers match the FWHM plot. Positions and widths are in pixels. A dash marks an unavailable measurement.','');
    const tiles=ldmPSFTiles(im.width,im.height);
    const headers=done?['L before','L after','RGB Y before','RGB Y after','FWHM mismatch','Halo mismatch']:['Reference before','Reference after'];
+   if(!done && a.referenceDarkCount>0)headers.push('Halo flag');
    table(['Star','Position (x, y)',...headers],a.stars.map((s,i)=>{
       const t=tiles[s.tile],row=[i+1,number(t.x0+s.x,1)+', '+number(t.y0+s.y,1)];
-      if(!done)return [...row,number(a.referenceBeforeFits[i].f),number(a.referenceFits[i].f)];
+      const flag=a.referenceDarkFlags?.[i]?'Reference dark ring':'';
+      if(!done){
+         row.push(number(a.referenceBeforeFits[i].f),number(a.referenceFits[i].f));
+         if(a.referenceDarkCount>0)row.push(flag || '—');
+         return row;
+      }
       const {width,halo}=ldmStarMismatch(a,i);
       return [...row,number(a.initialL[i].f),number(a.finalL[i]?.f),number(a.initialRGB[i].f),number(a.finalRGB[i]?.f),
-         percent(width),percent(halo?.median,1)+(halo?.dark?' (dark ring)':'')];
+         percent(width),flag || percent(halo?.median,1)+(halo?.dark?' (dark ring)':'')];
    }));
    return lines.join('\n');
 }
@@ -1533,8 +1542,11 @@ class LDMSplitView {
       this.cancelDrag();this.freeReduction();this.base=this.overlay=null;
       this.position=.5;this.button.checked=false;this.marker=null;
    }
+   canFocusStar(){
+      return !!this.marker && this.view.isValid && typeof this.view.zoomToRect==='function';
+   }
    focusStar(){
-      if(!this.marker || !this.view.isValid || !this.view.zoomToRect)return;
+      if(!this.canFocusStar())return;
       const {x,y,rect}=this.marker,r=Math.max(16,rect.width,rect.height);
       this.view.zoomToRect(x-r,y-r,x+r,y+r);
    }
@@ -1915,11 +1927,13 @@ class LDMDialog extends Dialog {
       else this.showFrame(key==='rgb'?1:0);
       this.focusStar();this.updateButtons();
    }
-   focusStar(){
-      if(this.running || this.scatter.selected===null)return;
+   activeStarPreview(){
+      if(this.running || this.scatter.selected===null)return null;
       const page=this.tabs.currentPageIndex;
-      if(page===0)this.referencePlayback.comparison.focusStar();
-      if(page===1)this.matchedPlayback.comparison.focusStar();
+      return page===0?this.referencePlayback.comparison:page===1?this.matchedPlayback.comparison:null;
+   }
+   focusStar(){
+      this.activeStarPreview()?.focusStar();
    }
    clearInspection(){
       if(this.scatter.selected===null)return;
@@ -1928,6 +1942,7 @@ class LDMDialog extends Dialog {
       for(const {comparison} of [this.referencePlayback,this.matchedPlayback]){
          comparison.marker=null;comparison.view.zoomToFit();comparison.vp.update();
       }
+      this.updateButtons();
    }
    layoutScatter(){
       if(!this.scatterContent?.sizer || this.layingOutScatter)return;this.layingOutScatter=true;
@@ -1976,7 +1991,7 @@ class LDMDialog extends Dialog {
       this.referenceCalculate.enabled=this.preview.enabled && !this.analysis?.referenceOutput;
       this.saveReport.enabled=!this.running && !!this.analysis?.referenceOutput;
       let page=this.tabs.currentPageIndex;
-      this.centerStar.enabled=!this.running && page!==2;
+      this.centerStar.enabled=!!this.activeStarPreview()?.canFocusStar();
       this.clearStar.enabled=!this.running;
       for(const [i,p] of [this.referencePlayback,this.matchedPlayback].entries())
          p.split.enabled=p.play.enabled=p.step.enabled=!this.running && page===i && !!(i===0?this.referenceFrames:this.frames);
