@@ -4,14 +4,14 @@
 
 \brief {Create luminance-guided protection masks for bright stars and diffraction spikes.}
 
-\keywords {stars, diffraction spikes, luminance, mask, growth, preview}
+\keywords {stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view, local contrast}
 
 \description {
 Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Use PixInsight 1.9.5 with the V8 scripting engine and a linear or stretched RGB or grayscale image. The detector is intended for roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.16.4 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
 }
 
 \usage {
@@ -19,7 +19,7 @@ Use PixInsight 1.9.5 with the V8 scripting engine and a linear or stretched RGB 
 
 2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.
 
-3. Click the magnifier to open Preview. Under Blink source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Step forward or Play to inspect a spike.
+3. Click the magnifier to open Preview. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.
 
 4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.
 
@@ -36,7 +36,7 @@ Launch the installed script from Script > TG Scripts > StarSpikeProtectionMask. 
 
 
 \section {Interface and symbol buttons} {
-Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. The Preview tab lets you choose which image to blink against the source. Values in pixels refer to the full-resolution source at every preview zoom.
+Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. In Preview, compare the source with the mask or spike-removed image by dragging a divider or blinking between frames. Values in pixels refer to the full-resolution source at every preview zoom.
 
 Triangle: New instance: drag to the workspace to store the current settings.
 
@@ -94,6 +94,16 @@ Raise the contrast to tighten protection or lower it to include fainter spikes. 
 For a star centered outside the image, the detector starts measuring each arm where it first becomes visible. At the faint end of a long spike, it checks the local ridge against sky strips on both sides before extending the mask.
 }
 
+\parameter {Curvelet assist} {
+Under Spike detection, enable Curvelet assist when the mask misses a faint extension of a visible spike. The option starts off. Compare the same star at 1:1 with the option off and on, updating the preview each time. Set growth and blur to zero to see the measured edges clearly.
+
+The script applies a directional noise filter to small, temporary copies of the image around uncertain sections of an established arm. The filter can help confirm a faint ridge along the measured straight line. The original luminance determines the protection strength, width and endpoint.
+
+The detector samples the sky on both sides of the spike to account for a brightness gradient across it. A sustained gap of sky ends the search, even if another star lies on the same line farther out. When a bright star affects the sky estimate on one side, the clearer side helps the detector follow a continuous spike. Maximum spike length still limits the search. If the star itself is missing, adjust Star selection or Minimum luminance contrast first.
+
+This extra check takes time on images with many spikes. The triangle stores the choice with the other settings. PixInsight builds without curvelet support disable the checkbox and use standard detection.
+}
+
 \parameter {Measure spike angle automatically} {
 Group: Spike detection. Default: On. Range: On or Off.
 
@@ -109,7 +119,7 @@ Manual direction of one spike axis, measured clockwise from the image's horizont
 \parameter {Maximum spike length (px)} {
 Group: Spike detection. Default: 600. Range: 30–3000 whole pixels.
 
-The maximum distance searched from a star's center along each arm. Increase it if the console reports that spikes reach this limit. It is a search limit, not a growth control: increasing it has no effect when the measured spikes already end sooner.
+The maximum distance searched from a star's center along each arm. The console warns if any arm ends at the limit or one pixel short of it after the detector finishes tracing all four arms. Increase the limit if the source preview shows that a spike continues farther. Increasing it leaves shorter, fully traced spikes unchanged.
 }
 
 \parameter {Core radius (\%)} {
@@ -137,13 +147,23 @@ Show a save dialog after interactive mask creation. If disabled, save the genera
 }
 
 \section {Preview and source comparison} {
-The magnifier calculates the full-resolution mask, including growth and blur. Choose Protection mask under Blink source with to inspect its coverage. Choose Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan. Use the mouse wheel to zoom and drag to pan.
+The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.
+
+Click the Split view button above the preview to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
+
+For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.
 
 At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.
 
-Step forward pauses and switches once. Play alternates the frames and Stop holds the displayed frame. Interval (s) sets how long each frame is shown, from 0.10 to 10.00 seconds, with a default of 0.75. You can change the interval or comparison during playback. Leaving the tab stops playback.
+Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or leaving the tab pauses playback.
 
-Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness. The new-instance triangle saves the comparison, interval and STF preference.
+Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness.
+
+Enable \s{Local contrast} beside Display STF to inspect faint spike extensions. For linear images, keep Display STF on. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.
+
+Local contrast starts off. It applies a local Laplacian filter to the source and spike-removed previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.
+
+The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns Local contrast off and returns to a single frame with the divider centered for the next split.
 
 Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.
 }
@@ -153,7 +173,7 @@ In the bottom row, click the picture with a plus sign to create a separate spike
 
 To edit the open source view, click the picture with a pencil. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal uses the script's protection mask and preserves alpha channels. Any previously enabled image mask is restored after the operation.
 
-The green checkmark and view-target instances create protection masks. The blink selector affects only the preview. Each bottom-row button performs the same action whichever comparison is displayed.
+The green checkmark and view-target instances create protection masks. Split view, blinking, Display STF and Local contrast affect only the preview. Each bottom-row button performs the same action whichever comparison is displayed.
 }
 
 
@@ -193,7 +213,7 @@ The mask is too wide around the core: Reduce Core radius. If faint wings remain 
 
 Cores and spikes need more protection: Increase Grow protected area, starting at 2 pixels. Refresh the preview at 1:1.
 
-If a spike tip looks cut short, compare the mask with the STF-enabled source preview at 1:1. When the console reports a length-limit warning, increase Maximum spike length and refresh the preview. Otherwise try lowering Minimum luminance contrast. Faint tips can appear gray in the mask because they receive partial protection.
+If a spike tip looks cut short, compare the mask with the STF-enabled source preview at 1:1. When the console reports a length-limit warning, increase Maximum spike length and refresh the preview. For a faint extension within the limit, try Curvelet assist. Lower Minimum luminance contrast if the detector misses the entire arm. Faint tips can appear gray in the mask because they receive partial protection.
 
 A control seems to do nothing: Area and arm count choose stars; they do not resize retained stars. Maximum length affects only spikes that reach the search limit. Manual angle is active only with automatic measurement off. Refresh the preview after any change.
 

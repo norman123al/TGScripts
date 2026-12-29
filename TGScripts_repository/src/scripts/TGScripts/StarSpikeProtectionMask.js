@@ -1,8 +1,8 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.13.1
- * Native PixInsight / PJSR script; tested with PixInsight 1.9.5.
- * TG Scripts menu package. Runtime target: PixInsight 1.9.5 with V8.
+/* Star Spike Protection Mask 1.16.4
+ * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
+ * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
  * Works on actual image samples, not the ScreenTransferFunction display.
  * Outputs a Float32 protection mask or a median-filled image. Applying removal
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.13.1";
+var SPM_VERSION = "1.16.4";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -131,8 +131,9 @@ function SPMRemoveSpikes(source,mask,inPlace) {
    }
 }
 
-/** Cache the mask and the two source-derived display frames. The removal
- * uses the finished mask and measures channel medians before applying STF. */
+/** Cache the mask and one pair of source-derived frames for the current
+ * display settings. Blink, pan and divider movement reuse these bitmaps.
+ * The removal uses the finished mask and the original channel medians. */
 class SPMPreviewFrames {
    constructor(view,mask) {
       const source=view.image;
@@ -146,11 +147,13 @@ class SPMPreviewFrames {
       this.medians=null;
       this.cache={};
    }
-   bitmap(kind,useSTF) {
+   bitmap(kind,useSTF,localContrast=false) {
       if(kind==="mask")return this.maskBitmap;
-      if(this.cache.stf!==useSTF)this.cache={stf:useSTF};
+      if(this.cache.stf!==useSTF || this.cache.contrast!==localContrast)
+         this.cache={stf:useSTF,contrast:localContrast};
       if(this.cache[kind])return this.cache[kind];
-      if(kind==="source" && !useSTF)return this.cache.source=SPMPreviewBitmap(this.source);
+      if(kind==="source" && !useSTF && !localContrast)
+         return this.cache.source=SPMPreviewBitmap(this.source);
       const display=new Image;
       try {
          const src=this.source,rect=new Rect(0,0,src.width,src.height);
@@ -163,6 +166,16 @@ class SPMPreviewFrames {
          if(useSTF) {
             if(!this.stretch)this.stretch=src.computeAutoStretch();
             display.applyDisplayFunction(this.stretch);
+         }
+         // Work in display space, after any stretch and before 8-bit rendering.
+         // Favor extended bright detail, suppress pixel noise and protect cores.
+         // Only this temporary copy is filtered, never the source or mask.
+         if(localContrast) {
+            display.lastSelectedChannel=display.numberOfNominalChannels-1;
+            display.localLaplacianFilter({amount:1,minScale:8,maxScale:128,
+               edgeThreshold:.32,brightStructures:.7,midtonesProtection:.25,
+               highlightProtection:true,noiseThreshold:1.5});
+            display.resetSelections();
          }
          return this.cache[kind]=display.render();
       } finally {display.free();}
@@ -184,6 +197,7 @@ function SPMOptions() {
    this.adaptThresholds = true;
    this.minArms = 2;
    this.spikeContrast = 0.025;
+   this.curveletAssist = false;
    this.autoAngle = true;
    this.angleDegrees = 0;
    this.maxLength = 600;
@@ -192,8 +206,11 @@ function SPMOptions() {
    this.blurSigma = 0;
    this.saveAsXisf = true;
    this.sourceSTF = true;
+   this.localContrast = false;
    this.blinkInterval = .75;
    this.compareRemoval = false;
+   this.splitView = false;
+   this.splitPosition = .5;
    this.sourceId = "";
 }
 
@@ -203,18 +220,20 @@ function SPMOptions() {
  */
 var SPM_PARAMETER_TYPES = {
    minArea:"number",coreThreshold:"number",adaptThresholds:"boolean",
-   minArms:"number",spikeContrast:"number",autoAngle:"boolean",angleDegrees:"number",
+   minArms:"number",spikeContrast:"number",curveletAssist:"boolean",autoAngle:"boolean",angleDegrees:"number",
    maxLength:"number",
-   coreRadiusPercent:"number",growRadius:"number",blurSigma:"number",saveAsXisf:"boolean",sourceSTF:"boolean",blinkInterval:"number",compareRemoval:"boolean",sourceId:"string"
+   coreRadiusPercent:"number",growRadius:"number",blurSigma:"number",saveAsXisf:"boolean",
+   sourceSTF:"boolean",localContrast:"boolean",blinkInterval:"number",compareRemoval:"boolean",
+   splitView:"boolean",splitPosition:"number",sourceId:"string"
 };
 SPMOptions.prototype.exportParameters=function() {
    SPMValidate(this);
    Parameters.clear();
-   Parameters.set("spmSchemaVersion",8);
+   Parameters.set("spmSchemaVersion",11);
    for(var key in SPM_PARAMETER_TYPES)Parameters.set(key,this[key]);
 };
 SPMOptions.prototype.importParameters=function() {
-   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>8)
+   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>11)
       throw new Error("This instance requires a newer version of Star Spike Protection Mask.");
    for(var key in SPM_PARAMETER_TYPES)if(Parameters.has(key)) {
       var type=SPM_PARAMETER_TYPES[key];
@@ -256,6 +275,14 @@ function SPMCheckAbort() {
    CoreApplication.processEvents();
    if ( console.abortRequested ) throw new Error("Mask creation cancelled.");
 }
+function SPMHasCurvelets() {
+   return typeof Image.curveletBandNoise==="function";
+}
+function SPMHasLocalContrast() {
+   const probe=new Image;
+   try {return typeof probe.localLaplacianFilter==="function";}
+   finally {probe.free();}
+}
 /** Interpolated quantile of a small sample list. Sorts v in place; empty => 0. */
 function SPMQuantile(v, q) {
    if (!v.length) return 0;
@@ -281,7 +308,7 @@ function SPMValidate(o) {
    range('spikeContrast',0.0001,.3); range('angleDegrees',0,90);
    range('maxLength',30,3000); range('growRadius',0,12);
    range('blurSigma',0,25); range('coreRadiusPercent',10,200);
-   range('blinkInterval',.1,10);
+   range('blinkInterval',.1,10); range('splitPosition',0,1);
    ['minArea','minArms','maxLength','growRadius'].forEach(function(k){
       if(Math.floor(o[k])!=o[k])throw new Error("Expected an integer setting: "+k);
    });
@@ -312,6 +339,9 @@ function SPMEngine(view, options) {
       }
    } finally {if(luminance)luminance.free();im.popSelections();}
    SPMCheckAbort();this.candidates=[];this.stars=[];this.angle=0;
+   this.useCurvelets=options.curveletAssist && SPMHasCurvelets();
+   if(options.curveletAssist && !this.useCurvelets)
+      console.warningln("Curvelet assist requires PixInsight 1.9.6 build 1727. Using standard spike detection.");
    this.calibrateCutoffs();
 }
 /** Estimate the sky and bright-star scale without applying a stretch to the
@@ -623,7 +653,6 @@ SPMEngine.prototype.measureStar=function(star) {
          if(end?r-end>=18:r-firstStrip>=seedRange)break;
       }
       if(end>0 && !this.hasSpikeRidge(star,armAngle,firstStrip,end)){end=0;strongest=0;}
-      if(end>=o.maxLength-1&&end>0)star.truncated=true;
       star.evidence.push(strongest);star.lengths.push(end);
       if(end>0)++star.arms;
    }
@@ -652,6 +681,9 @@ SPMEngine.prototype.measureStar=function(star) {
          star.maskRadius=r+1;break;
       }
    this.measureProfiles(star);
+   // Tip tracing can shorten an arm at a gap or extend it into faint light.
+   // Apply the one-pixel warning tolerance to all four final lengths.
+   star.truncated=star.lengths.some(length=>length>0 && length>=o.maxLength-1);
    return true;
 };
 /** Limit the measured light to a straight arm. A transverse slice alone
@@ -769,6 +801,20 @@ SPMEngine.prototype.refineTipAxis=function(star,cs,sn,axis,length) {
 };
 
 const SPM_TIP_SKY_OFFSETS=[-15,-10,-6,6,10,15];
+const SPM_TIP_BLOCK=8; // number of longitudinal samples in a tip section group
+
+/** Opposite strips have the same mean on a linear sky. When a star
+ * distorts those means, estimate the gradient from the darker flank.
+ * The strip order is significant here, before any median sorts it. */
+function SPMTipSky(sky,floor) {
+   const pairs=[0,1,2].map(i=>(sky[i]+sky[5-i])/2);
+   const contaminated=Math.max(...pairs)-Math.min(...pairs)>2*floor;
+   const span=SPM_TIP_SKY_OFFSETS[5]-SPM_TIP_SKY_OFFSETS[3];
+   const left=(sky[2]-sky[0])/span,right=(sky[5]-sky[3])/span;
+   const side=sky[0]+sky[1]+sky[2]<sky[3]+sky[4]+sky[5]?0:3;
+   const slope=contaminated?(side===0?left:right):(left+right)/2;
+   return {contaminated,side,slope};
+}
 
 /** Compare the ridge with six parallel sky strips. Each group averages eight
  * longitudinal samples. Their median rejects compact sources, and the scatter
@@ -779,10 +825,10 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    if(!isFinite(this.sample(star.x+r*cs-t*sn,star.y+r*sn+t*cs)))return null;
    const cuts=[],deviations=[];
    const start=Math.min(r-span/2,this.o.maxLength-23);
-   for(let first=start;first<start+span;first+=8) {
+   for(let first=start;first<start+span;first+=SPM_TIP_BLOCK) {
       const sums=new Float64Array(15);
       let count=0;
-      for(let j=first;j<first+8;++j) {
+      for(let j=first;j<first+SPM_TIP_BLOCK;++j) {
          if(j<0 || j>this.o.maxLength)continue;
          const center=axis.offset+j*axis.slope;
          const bx=star.x+j*cs-center*sn,by=star.y+j*sn+center*cs;
@@ -794,7 +840,14 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
          ++count;
       }
       if(count<6)continue;
-      const sky=Array.from(sums.slice(9),v=>v/count);
+      let sky=Array.from(sums.slice(9),v=>v/count);
+      // If a field star covers one flank, keep the three samples on the
+      // other side only when they agree after projection onto the axis.
+      const {contaminated,side,slope}=SPMTipSky(sky,this.armFloor);
+      if(contaminated) {
+         const clean=sky.slice(side,side+3).map((v,i)=>v-slope*SPM_TIP_SKY_OFFSETS[side+i]);
+         if(Math.max(...clean)-Math.min(...clean)<this.armFloor)sky=clean;
+      }
       const background=SPMQuantile(sky,.5);
       for(const v of sky)deviations.push(Math.abs(v-background));
       cuts.push(Array.from(sums.slice(0,9),v=>v/count-background));
@@ -815,25 +868,119 @@ SPMEngine.prototype.tipSection=function(star,cs,sn,axis,r,span) {
    return {weights:weights,confirmed:signal>=floor && prominence>=.65*floor};
 };
 
-/** A long averaging window can still see the inner arm after its center has
- * crossed onto sky. Bound the extension by the last locally supported ridge
- * sample. The median of the same sky strips rejects a star on one flank.
- * A seven-pixel neighborhood ending at the sample must also show contrast. */
-SPMEngine.prototype.tipEndpoint=function(star,cs,sn,axis,length,limit) {
-   if(limit<=length)return limit;
-   let end=length;
-   const recent=[],floor=.25*this.armFloor;
-   for(let r=Math.max(0,length-6);r<=limit;++r) {
-      const t=axis.offset+r*axis.slope,x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
-      const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
-      const sky=SPM_TIP_SKY_OFFSETS.map(d=>this.sample(x-d*sn,y+d*cs)).filter(isFinite);
-      const contrast=sky.length===6?ridge-SPMQuantile(sky,.5):0;
-      recent.push(isFinite(contrast)?contrast:0);
-      if(recent.length>7)recent.shift();
-      if(r>length && contrast>=.5*floor && recent.length===7 &&
-         SPMQuantile(recent.slice(),.5)>=floor)end=r;
+/** Remove the transverse sky slope before testing continuity. Only the
+ * original two-sided contrast can establish an endpoint. */
+SPMEngine.prototype.tipSample=function(star,cs,sn,axis,r) {
+   const t=axis.offset+r*axis.slope,x=star.x+r*cs-t*sn,y=star.y+r*sn+t*cs;
+   const ridge=(this.sample(x-sn,y+cs)+2*this.sample(x,y)+this.sample(x+sn,y-cs))/4;
+   const sky=SPM_TIP_SKY_OFFSETS.map(d=>this.sample(x-d*sn,y+d*cs));
+   if(!isFinite(ridge) || !sky.every(isFinite))return null;
+   const {contaminated,slope}=SPMTipSky(sky,this.armFloor);
+   const level=sky.map((v,i)=>v-slope*SPM_TIP_SKY_OFFSETS[i]).sort((a,b)=>a-b);
+   return {contrast:ridge-SPMQuantile(sky,.5),support:ridge-(level[0]+level[1])/2,contaminated};
+};
+
+/** Require local support in the unfiltered image before consulting a wider
+ * window. A bright inner arm can still dominate that window after the ridge
+ * has ended. A compact peak on the line can also dominate a short average. */
+SPMEngine.prototype.hasTipSignal=function(star,cs,sn,axis,r) {
+   const values=[];
+   for(let j=r-4;j<=Math.min(r+11,this.o.maxLength);++j) {
+      const sample=this.tipSample(star,cs,sn,axis,j);
+      if(sample)values.push(sample.contrast);
    }
-   return end;
+   if(values.length<8)return false;
+   const median=SPMQuantile(values,.5);
+   // The quantile sorts in place. Ignore a single hot pixel when testing
+   // whether a compact peak dominates the surrounding faint ridge.
+   const peak=values[values.length-2];
+   return median>=.3*this.armFloor && peak<=Math.max(6*this.armFloor,4*median);
+};
+
+/** Filter one small region around a marginal tip. Keep the original pixel
+ * grid and leave a margin around the strip to avoid filtering its boundary.
+ * Nearby sections share this tile. The native image is never a user view. */
+SPMEngine.prototype.curveletTile=function(star,cs,sn,axis,r) {
+   const reach=48,ahead=r+reach/2,t=axis.offset+ahead*axis.slope;
+   const w=Math.min(192,this.width),h=Math.min(192,this.height);
+   const x0=Math.max(0,Math.min(this.width-w,Math.round(star.x+ahead*cs-t*sn-w/2)));
+   const y0=Math.max(0,Math.min(this.height-h,Math.round(star.y+ahead*sn+t*cs-h/2)));
+   const samples=new Float32Array(w*h),rect=new Rect(0,0,w,h);
+   for(let y=0;y<h;++y) {
+      const first=(y0+y)*this.width+x0;
+      samples.set(this.a.subarray(first,first+w),y*w);
+   }
+   SPMCheckAbort();
+   const image=new Image(w,h);
+   try {
+      image.setSamples(samples,rect,0);
+      // Suppress noise at the three finest scales, preserving the residual.
+      image.curveletFilter([[2.35],[2.35],[2.35],[0,1,1]],0,16);
+      image.getSamples(samples,rect,0);
+   } finally {image.free();}
+   SPMCheckAbort();
+   // Reuse the normal strip sampler with tile-local coordinates and the
+   // source's calibrated contrast floor. No second detector pass is needed.
+   const tile=Object.create(SPMEngine.prototype);
+   tile.width=w;tile.height=h;tile.a=samples;
+   tile.armFloor=this.armFloor;tile.o=this.o;
+   tile.origin={x:star.x-x0,y:star.y-y0};
+   tile.last=r+reach;
+   return tile;
+};
+
+/** Walk the original ridge once, before promoting marginal sections. Wide
+ * windows can contain both the inner arm and a detached star. Stop at a
+ * full interval of sky so neither can lend support across that gap. */
+SPMEngine.prototype.boundTipSections=function(star,cs,sn,axis,length,sections) {
+   const recent=[],support=[],floor=.25*this.armFloor;
+   const block=SPM_TIP_BLOCK;
+   let r=Math.max(0,length-6),end=length,lastBright=length;
+   for(let i=0;i<sections.length;++i) {
+      const section=sections[i];
+      if(section.r<=length){section.end=section.r;continue;}
+      for(;r<=section.r;++r) {
+         const sample=this.tipSample(star,cs,sn,axis,r);
+         const contrast=sample?sample.contrast:0;
+         recent.push(contrast);
+         if(recent.length>7)recent.shift();
+         if(r<=length)continue;
+         // Even the darker sky estimate must show light through the gap.
+         // Cap each vote so a hot pixel or a star's wing cannot carry a block.
+         support.push(sample?Math.max(0,Math.min(floor,sample.support)):0);
+         if(support.length>block)support.shift();
+         if(support.length===block && support.reduce((a,b)=>a+b,0)<block*.5*floor) {
+            sections.length=i;
+            return;
+         }
+         // Noise can lift the optimistic estimate. Before accepting a sudden
+         // bright peak, check the preceding block outside the peak's own
+         // wings for a ridge measured against both sides of the sky.
+         if(contrast>=4*this.armFloor) {
+            if(r-lastBright>2*block && this.tipGap(star,cs,sn,axis,r-2*block)) {
+               while(sections.length && sections[sections.length-1].r>r-block)sections.pop();
+               return;
+            }
+            lastBright=r;
+         }
+         if(contrast>=.5*floor && recent.length===7 && SPMQuantile(recent.slice(),.5)>=floor)end=r;
+      }
+      section.end=end;
+   }
+};
+
+/** A signed average distinguishes noise from sustained faint light. Use
+ * the cleaner sky estimate only where a star distorts the opposite pairs.
+ * Require a full block so missing samples at a frame edge are not sky. */
+SPMEngine.prototype.tipGap=function(star,cs,sn,axis,first) {
+   let sum=0;
+   for(let j=first;j<first+SPM_TIP_BLOCK;++j) {
+      const sample=this.tipSample(star,cs,sn,axis,j);
+      if(!sample)return false;
+      const signal=sample.contaminated?sample.support:sample.contrast;
+      sum+=Math.max(-this.armFloor,Math.min(this.armFloor,signal));
+   }
+   return sum<SPM_TIP_BLOCK*.125*this.armFloor;
 };
 
 /** Augment the outer part of an independently acquired arm. Interpolate the
@@ -850,16 +997,45 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
    // slopes. On shorter arms keep the brighter inner fit and the shorter window.
    const longArm=length>=144,span=longArm?72:40;
    const axis=longArm?this.refineTipAxis(star,cs,sn,innerAxis,length):innerAxis;
-   let misses=0,last=-1;
+   // The initial seven-sample acquisition can carry a bright end onto
+   // noise and then pick up a second star. Check sharp drops in the outer
+   // window before trusting that length as the start of the faint search.
+   let brightRun=0;
+   for(let r=Math.max(start,length-span);r<=Math.min(length+1,this.o.maxLength-SPM_TIP_BLOCK+1);++r) {
+      const sample=this.tipSample(star,cs,sn,axis,r);
+      if(brightRun>=SPM_TIP_BLOCK && sample && sample.contrast<this.armFloor &&
+         this.tipGap(star,cs,sn,axis,r)) {
+         star.lengths[arm]=r-1;
+         return {data:data,width:width};
+      }
+      brightRun=sample && sample.contrast>=4*this.armFloor?brightRun+1:0;
+   }
+   let misses=0;
    for(let r=start;r<=this.o.maxLength;r=Math.min(this.o.maxLength,r+step)) {
       const cut=this.tipSection(star,cs,sn,axis,r,span);
       sections.push({r:r,cut:cut});
-      if(cut && cut.confirmed){last=sections.length-1;misses=0;}else ++misses;
+      if(cut && cut.confirmed)misses=0;else ++misses;
       if((r>=length && misses*step >= (longArm?span:2*step)) || r===this.o.maxLength)break;
       if((sections.length&15)===0)SPMCheckAbort();
    }
+   while(sections.length && !sections[sections.length-1].cut)sections.pop();
+   this.boundTipSections(star,cs,sn,axis,length,sections);
+   // Only revisit marginal sections in the original search. A filtered hit
+   // must never restart the search and connect a detached star across a gap.
+   if(this.useCurvelets && Math.min(this.width,this.height)>=32) {
+      let tile=null;
+      for(let i=0;i<sections.length;++i) {
+         const {r,cut}=sections[i];
+         if(r<length || !cut || cut.confirmed || !this.hasTipSignal(star,cs,sn,axis,r))continue;
+         if(!tile || r>tile.last)tile=this.curveletTile(star,cs,sn,axis,r);
+         const support=tile.tipSection(tile.origin,cs,sn,axis,r,32);
+         if(support && support.confirmed)cut.confirmed=true;
+      }
+   }
+   let last=sections.length-1;
+   while(last>=1 && !sections[last].cut?.confirmed)--last;
    if(last<1)return {data:data,width:width};
-   const tip=this.tipEndpoint(star,cs,sn,axis,length,sections[last].r);
+   const tip=sections[last].end;
    const newLength=Math.max(length,tip);
    const newWidth=Math.max(width,Math.ceil(Math.max(Math.abs(axis.offset+axis.slope*start),
                                                      Math.abs(axis.offset+axis.slope*tip)))+4);
@@ -892,7 +1068,6 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
       }
    }
    star.lengths[arm]=newLength;
-   if(tip===this.o.maxLength)star.truncated=true;
    return {data:out,width:newWidth};
 };
 
@@ -1133,6 +1308,7 @@ SPMEngine.prototype.render=function() {
          new FITSKeyword("COMMENT","","Source: "+this.sourceId+"; selected stars: "+this.stars.length),
          new FITSKeyword("COMMENT","","Core area >= "+o.minArea+" px; core level "+this.coreLevel.toFixed(6)),
          new FITSKeyword("COMMENT","","Spike contrast "+this.armFloor.toFixed(6)+"; adaptive "+o.adaptThresholds),
+         new FITSKeyword("COMMENT","","Curvelet assist: "+(this.useCurvelets?"on":"off")),
          new FITSKeyword("COMMENT","","Luminance core radius: "+o.coreRadiusPercent+"% of measured halo radius"),
          new FITSKeyword("COMMENT","","Protected-area growth radius: "+o.growRadius+" px (disk)"),
          new FITSKeyword("COMMENT","","Whole-mask Gaussian blur: "+(o.blurSigma>0?"sigma "+o.blurSigma+" px":"off"))];
@@ -1140,12 +1316,123 @@ SPMEngine.prototype.render=function() {
    return win;
 };
 
+/** Keep the source in ImageView and paint the comparison on the same pixel
+ * grid. The divider tracks a fraction of the visible image, excluding margins
+ * and scrollbars. Only a left drag on its handle overrides normal navigation.
+ */
+function SPMInstallSplit(page,o) {
+   const view=page.viewer, vp=view.scrollbox.viewport;
+   const unit=vp.logicalPixelsToPhysical(1), hit=vp.logicalPixelsToPhysical(7);
+   const resize=new Cursor(StdCursor.HorizontalSize);
+   let drag=null, cursor=null, reduced=null;
+   function layout() {
+      if (!page.split.checked || !page.overlay || !view.isValid) return null;
+      const bitmap=page.overlay;
+      const origin=view.imageToViewport(0,0), end=view.imageToViewport(bitmap.width,bitmap.height);
+      const left=Math.max(0,origin.x), right=Math.min(vp.width,end.x);
+      const top=Math.max(0,origin.y), bottom=Math.min(vp.height,end.y);
+      if (right<=left || bottom<=top) return null;
+      const margin=Math.min(hit,(right-left)/4);
+      const x=Math.round(Math.max(left+margin,Math.min(right-margin,left+o.splitPosition*(right-left))));
+      return {bitmap,origin,left,right,top,bottom,x,scale:(end.x-origin.x)/bitmap.width};
+   }
+   function hover(on) {
+      if (on && !cursor) { cursor=vp.cursor; vp.cursor=resize; }
+      if (!on && cursor) { vp.cursor=cursor; cursor=null; }
+   }
+   function clear() {
+      drag=null;
+      hover(false);
+      if (reduced) { reduced.image.clear(); reduced=null; }
+   }
+   // Report the visible pixel for ImageView's adaptive cursor contrast.
+   view.onCursorBackground=(x,y)=>{
+      const s=layout();
+      if (!s || x<0 || y<0 || x>=s.bitmap.width || y>=s.bitmap.height) return null;
+      const right=view.imageToViewport(x,y).x>=s.x;
+      return right===(page.frame==="source") ? s.bitmap.pixel(Math.floor(x),Math.floor(y)) : null;
+   };
+   view.onCustomPaint=g=>{
+      const s=layout();
+      if (!s) return;
+      const {bitmap,origin,x,top,bottom,scale}=s;
+      g.pushState();
+      try {
+         g.resetTransformation();
+         g.clipRect=page.frame==="source" ? new Rect(x,0,vp.width,vp.height) : new Rect(0,0,x,vp.height);
+         // ImageView already painted the source across the whole viewport.
+         // Restore its canvas on the comparison side so translucent pixels
+         // composite against the same background as a single-frame preview.
+         g.fillRect(0,0,vp.width,vp.height,new Brush(view.viewportCanvasColor));
+         g.translateTransformation(origin.x,origin.y);
+         if (scale>=1)
+            g.drawScaledBitmap(0,0,Math.round(bitmap.width*scale),Math.round(bitmap.height*scale),bitmap);
+         else {
+            // Match ImageView's integer reduction. Cache just this rendition
+            // so dragging and swapping sides never resample the source.
+            const zoom=-Math.round(1/scale);
+            if (!reduced || reduced.source!==bitmap || reduced.zoom!==zoom) {
+               if (reduced) { reduced.image.clear(); reduced=null; }
+               const im=bitmap.toImage();
+               try { reduced={source:bitmap,zoom,image:im.render(zoom,false,true)}; }
+               finally { im.free(); }
+            }
+            g.drawBitmap(0,0,reduced.image);
+         }
+      } finally { g.popState(); }
+      g.pushState();
+      try {
+         g.resetTransformation();
+         const y=Math.round((top+bottom)/2);
+         g.antialiasing=true;
+         for (const pen of [new Pen(0xd0111820,3*unit),new Pen(0xfffafafa,unit)]) {
+            g.pen=pen;
+            g.drawLine(x,top,x,bottom);
+            if (bottom-top>2*hit) for (const dx of [-1,1]) for (const dy of [-1,1])
+               g.drawLine(x+dx*hit,y,x+dx*3*unit,y+dy*4*unit);
+         }
+      } finally { g.popState(); }
+   };
+   const down=vp.onMousePress, move=vp.onMouseMove, up=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+   const over=(s,x,y)=>s && y>=s.top && y<=s.bottom && Math.abs(x-s.x)<=hit;
+   function slide(s,x) {
+      o.splitPosition=Math.max(0,Math.min(1,(x-drag-s.left)/(s.right-s.left)));
+      vp.update();
+   }
+   vp.onMousePress=function(x,y,button,buttons,mods) {
+      const s=layout();
+      if (button===MouseButton.Left && !mods && !view.scrolling && over(s,x,y)) {
+         page.stop();
+         drag=x-s.x; hover(true);
+      } else { hover(false); down.call(this,x,y,button,buttons,mods); }
+   };
+   vp.onMouseMove=function(x,y,buttons,mods) {
+      const s=layout();
+      if (drag!==null && s) { slide(s,x); return; }
+      hover(false);
+      move.call(this,x,y,buttons,mods);
+      if (!buttons && !mods && over(s,x,y)) hover(true);
+   };
+   vp.onMouseRelease=function(x,y,button,buttons,mods) {
+      if (drag!==null && button===MouseButton.Left) {
+         const s=layout();
+         if (s) slide(s,x);
+         drag=null; hover(over(layout(),x,y));
+      } else up.call(this,x,y,button,buttons,mods);
+   };
+   vp.onLeave=function() { hover(false); if (leave) leave.call(this); };
+   vp.onHide=function() { clear(); if (hide) hide.call(this); };
+   return clear;
+}
+
 /** One viewport and timer compare the source with either mask or removal. */
 class SPMComparisonPage extends Control {
  constructor(owner,o) {
    super(owner.tabs);
    this.comparison=o.compareRemoval?"removed":"mask";
-   this.frame=this.comparison;
+   // In Split view, frame names the left side. The source stays in ImageView
+   // when the sides swap, so blinking only changes the overlay's clip region.
+   this.frame=o.splitView?"source":this.comparison;
    this.viewer=new ImageView(this);
    this.viewer.setScaledMinSize(660,370);
    this.stf=new CheckBox(this.viewer);
@@ -1153,12 +1440,28 @@ class SPMComparisonPage extends Control {
    this.stf.toolTip="Use the source view's screen stretch, or AutoSTF for a neutral source STF.";
    this.stf.checked=o.sourceSTF;
    this.viewer.appendTopControl(this.stf);
+   this.hasLocalContrast=SPMHasLocalContrast();
+   this.contrast=new CheckBox(this.viewer);
+   this.contrast.text="Local contrast";
+   this.contrast.checked=this.hasLocalContrast && o.localContrast;
+   this.contrast.toolTip=this.hasLocalContrast?
+      "Enhance faint detail in the source and spike-removed previews. For linear images, keep Display STF on. Detection, masks and outputs stay unchanged.":
+      "Local contrast requires PixInsight 1.9.6 build 1727 or later.";
+   this.viewer.appendTopControl(this.contrast);
+   this.split=new ToolButton(this.viewer);
+   this.split.setScaledFixedSize(24,24);
+   this.split.icon=this.scaledResource(CoreApplication.versionBuild>=1727?
+      ":/real-time-preview/split-view.png":":/icons/window-split.png");
+   this.split.checkable=true;this.split.checked=o.splitView;
+   this.split.toolTip="Split view. Drag the divider to compare the source with the mask or spike-removed image. Play or Step swaps sides. Turn off to show the left image alone.";
+   this.viewer.appendTopControl(this.split);
+   this.clearSplit=SPMInstallSplit(this,o);
    this.interval=new NumericEdit(this);
    this.interval.label.text="Interval (s)";
    this.interval.setRange(.1,10);this.interval.setPrecision(2);this.interval.setValue(o.blinkInterval);
    this.interval.edit.setScaledFixedWidth(64);
    this.interval.toolTip="Time per frame, from 0.10 to 10.00 seconds.";
-   const label=new Label(this);label.text="Blink source with";
+   const label=new Label(this);label.text="Compare source with";
    this.compare=new ComboBox(this);
    this.compare.addItem("Protection mask");this.compare.addItem("Spike-removed image");
    this.compare.currentItem=o.compareRemoval?1:0;
@@ -1166,21 +1469,33 @@ class SPMComparisonPage extends Control {
    this.play=new ToolButton(this);this.play.setScaledFixedSize(24,24);
    this.step=new ToolButton(this);this.step.setScaledFixedSize(24,24);
    this.step.icon=this.scaledResource(":/icons/step-forward.png");
-   this.step.toolTip="Pause and show the other frame.";
+   this.step.toolTip="Pause and show the other frame. In Split view, swap sides.";
+   const maskStatus="Black protects · White allows edits";
    this.timer=new Timer(o.blinkInterval,true,this);
    this.stop=()=>{
-      this.timer.stop();this.play.icon=playIcon;this.play.toolTip="Start blinking.";
+      this.timer.stop();this.play.icon=playIcon;this.play.toolTip="Start blinking. In Split view, swap sides at each interval.";
    };
    this.showFrame=kind=>{
       if(!owner.frames)return false;
       try {
-         const bitmap=owner.frames.bitmap(kind,o.sourceSTF);
-         if(this.viewer.isValid)this.viewer.regenerate(bitmap);
-         else {this.viewer.setImage(bitmap);this.viewer.zoomToFit();}
-         this.frame=kind;this.displayedSTF=o.sourceSTF;
-         const title=kind==="source"?"Source image":"Spike removal preview";
-         this.viewer.setStatusMessage(kind==="mask"?"Mask — black protects; white allows processing":
-            title+(o.sourceSTF?" — STF on":" — STF off"));
+         const split=this.split.checked,contrast=this.contrast.checked;
+         const base=owner.frames.bitmap(split?"source":kind,o.sourceSTF,contrast);
+         const overlay=split?owner.frames.bitmap(this.comparison,o.sourceSTF,contrast):null;
+         if(overlay!==this.overlay)this.clearSplit();
+         this.overlay=overlay;
+         this.frame=kind;this.displayedSTF=o.sourceSTF;this.displayedContrast=contrast;
+         if(!this.viewer.isValid){this.viewer.setImage(base);this.viewer.zoomToFit();}
+         else if(base!==this.baseBitmap)this.viewer.regenerate(base);
+         else this.viewer.forceRedraw();
+         this.baseBitmap=base;
+         // Keep both side labels visible at the minimum dialog width.
+         if(split) {
+            const comparison=this.comparison==="mask"?"Mask":"Spike removal";
+            const left=kind==="source"?"Source":comparison;
+            const right=kind==="source"?comparison:"Source";
+            this.viewer.setStatusMessage("Left · "+left+"  |  Right · "+right);
+         } else this.viewer.setStatusMessage(kind==="mask"?maskStatus:
+            (kind==="source"?"Source image":"Spike-removed image")+(o.sourceSTF?" — STF on":" — STF off"));
          return true;
       } catch(err) {
          this.stop();this.viewer.setStatusMessage("Cannot display the preview: "+String(err));return false;
@@ -1199,17 +1514,33 @@ class SPMComparisonPage extends Control {
       this.timer.stop();this.timer.interval=v;if(playing)this.timer.start();
    };
    this.stf.onCheck=v=>{o.sourceSTF=v;this.refresh();};
+   this.contrast.onCheck=v=>{
+      o.localContrast=v;
+      if(!this.split.checked && this.frame==="mask" && owner.frames) {
+         // The mask must keep its exact values. Defer filtering to the next
+         // source frame and explain why the current frame did not change.
+         this.viewer.setStatusMessage(v?"Step to see the enhanced source":maskStatus);
+      } else this.refresh();
+   };
+   this.split.onClick=()=>{
+      this.stop();
+      o.splitView=this.split.checked;
+      this.showFrame(o.splitView?"source":this.frame);
+   };
    this.compare.onItemSelected=index=>{
       o.compareRemoval=index===1;this.comparison=o.compareRemoval?"removed":"mask";
-      if(!owner.frames){this.frame=this.comparison;return;}
-      if(this.showFrame(this.comparison) && this.timer.isRunning)this.timer.start();
+      const kind=this.split.checked && this.frame==="source"?"source":this.comparison;
+      if(!owner.frames){this.frame=kind;return;}
+      if(this.showFrame(kind) && this.timer.isRunning)this.timer.start();
    };
    this.refresh=()=>{
-      if(owner.frames && (!this.viewer.isValid || (this.frame!=="mask" && this.displayedSTF!==o.sourceSTF)))
-         this.showFrame(this.frame);
+      if(!owner.frames)return;
+      const showsImage=this.split.checked || this.frame!=="mask";
+      const changed=this.displayedSTF!==o.sourceSTF || this.displayedContrast!==this.contrast.checked;
+      if(!this.viewer.isValid || (showsImage && changed))this.showFrame(this.frame);
    };
    this.onShow=()=>this.refresh();
-   this.onHide=()=>this.stop();
+   this.onHide=()=>{this.stop();this.clearSplit();};
    const row=new HorizontalSizer;row.spacing=8;
    row.add(label);row.add(this.compare);row.addSpacing(8);
    row.add(this.interval);row.add(this.play);row.add(this.step);row.addStretch();
@@ -1218,10 +1549,12 @@ class SPMComparisonPage extends Control {
    this.clear();
  }
  setReady(ready) {
-   this.play.enabled=ready;this.step.enabled=ready;this.stf.enabled=ready;
+   this.play.enabled=ready;this.step.enabled=ready;this.stf.enabled=ready;this.split.enabled=ready;
+   this.contrast.enabled=ready && this.hasLocalContrast;
  }
  clear() {
-   this.stop();this.frame=this.comparison;this.viewer.clear();this.setReady(false);
+   this.stop();this.clearSplit();this.overlay=this.baseBitmap=null;
+   this.frame=this.split.checked?"source":this.comparison;this.viewer.clear();this.setReady(false);
    this.viewer.setStatusMessage("Click Update preview to build the mask.");
  }
 }
@@ -1275,6 +1608,14 @@ class SPMDialog extends Dialog {
       "Zero includes all qualifying bright stars. Two includes many clipped or asymmetric stars; three or four is stricter. Stars without detected arms receive only core protection.",this.selectionGroup);
    this.contrast=numeric("Minimum luminance contrast",'spikeContrast',.0001,.3,4,
       "Contrast needed to start a spike. On an established arm, light averaged along its straight ridge can reveal a faint tip. Adaptive thresholds use the bright-star signal and background noise.",this.spikesGroup);
+   this.curvelet=new CheckBox(this.spikesGroup);
+   this.curvelet.text="Curvelet assist";
+   this.curvelet.enabled=SPMHasCurvelets();
+   this.curvelet.checked=this.curvelet.enabled && o.curveletAssist;
+   this.curvelet.toolTip=this.curvelet.enabled?
+      "Check faint extensions of measured spikes with a directional filter. Mask widths and endpoints come from the original luminance. Adds processing time.":
+      "Curvelet assist requires PixInsight 1.9.6 build 1727 or later.";
+   this.curvelet.onCheck=function(v){o.curveletAssist=v;self.invalidate();};
    this.auto=new CheckBox(this.spikesGroup);this.auto.text="Measure spike angle automatically";this.auto.checked=o.autoAngle;
    this.auto.onCheck=function(v){o.autoAngle=v;self.angle.enabled=!v;self.invalidate();};
    this.angle=numeric("Spike-axis angle (degrees)",'angleDegrees',0,90,2,
@@ -1308,12 +1649,14 @@ class SPMDialog extends Dialog {
       for(var key in SPM_PARAMETER_TYPES)if(key!="sourceId")o[key]=defaults[key];
       for(var key in self.numericControls)self.numericControls[key].setValue(o[key]);
       self.adaptive.checked=o.adaptThresholds;
+      self.curvelet.checked=o.curveletAssist;
       self.auto.checked=o.autoAngle;self.angle.enabled=!o.autoAngle;
       self.save.checked=o.saveAsXisf;
       self.sourceView=null;self.invalidate();
       const page=self.previewPage;
       page.interval.setValue(o.blinkInterval);page.timer.interval=o.blinkInterval;
-      page.stf.checked=o.sourceSTF;page.compare.currentItem=0;page.compare.onItemSelected(0);
+      page.stf.checked=o.sourceSTF;page.contrast.checked=o.localContrast;page.split.checked=o.splitView;
+      page.compare.currentItem=0;page.compare.onItemSelected(0);
       self.tabs.currentPageIndex=0;
       self.status.text="Default parameters restored. Update preview or create a mask.";
    };
@@ -1389,7 +1732,8 @@ class SPMDialog extends Dialog {
          if(self.tabs.currentPageIndex===0)self.tabs.currentPageIndex=1;
          self.ensureLayoutUpdated();
          self.previewPage.refresh();
-         self.status.text=e.stars.length+" stars. Choose a blink comparison, create the mask, or run spike removal.";
+         self.status.text=(e.stars.length===1?"1 star":e.stars.length+" stars")+
+            " selected. Compare the preview with the source, create the mask, or run spike removal.";
       }catch(err){self.clearPreview();throw err;}
       finally{if(temporary)temporary.forceClose();}
    };
@@ -1427,7 +1771,7 @@ class SPMDialog extends Dialog {
       group.sizer.margin=6;group.sizer.spacing=4;
    });
    [this.adaptive,this.area,this.core,this.arms].forEach(function(c){self.selectionGroup.sizer.add(c);});
-   [this.contrast,this.auto,this.angle,this.length].forEach(function(c){self.spikesGroup.sizer.add(c);});
+   [this.contrast,this.curvelet,this.auto,this.angle,this.length].forEach(function(c){self.spikesGroup.sizer.add(c);});
    [this.coreRadius,this.grow,this.blurSigma,this.save].forEach(function(c){self.maskGroup.sizer.add(c);});
    this.parameters.sizer=new VerticalSizer;
    this.parameters.sizer.margin=6;this.parameters.sizer.spacing=6;
