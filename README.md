@@ -67,7 +67,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
 | [Linear Master Blend](#linear-master-blend) | Blend linear masters | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | 2026&#8209;10&#8209;19 |
 | [LocalSupportMask](#localsupportmask) | Support deconvolution | 2.2.0 | Generates a local support mask for deconvolution deringing. | 2026&#8209;10&#8209;30 |
-| [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.16.0 | Compare stellar widths and halos after BlurXTerminator with split and blink previews. Create new images or apply results with Undo. | 2026&#8209;12&#8209;29 |
+| [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.16.1 | Compare stellar widths and halos after BlurXTerminator with split and blink previews. Create new images or apply results with Undo. | 2026&#8209;12&#8209;29 |
 | [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.7.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;28 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
 | [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.16.3 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | 2026&#8209;12&#8209;28 |
@@ -228,9 +228,9 @@ Generates **stellar support masks for deconvolution deringing** from linear gray
 
 ### LRGB Deconvolution Match
 
-**Version:** 1.16.0 · **Last update:** 2026-12-29
+**Version:** 1.16.1 · **Last update:** 2026-12-29
 
-Matches **stellar sharpness and halos in registered linear L and RGB images**, including data from different telescope setups, using BlurXTerminator. Drag the split divider or blink between the original and deconvolved reference, then compare the final Luminance and extracted RGB luminance. Review the FWHM plot and halo report before accepting the match. Create new result images or apply the reviewed results to both inputs with Undo.
+Matches **stellar sharpness and halos in registered linear L and RGB images**, including data from different telescope setups, using BlurXTerminator. Calibration starts at the reference halo within the selected limits and retries at another halo if too few stars can be measured. Drag the split divider or blink between the original and deconvolved reference, then compare the final Luminance and extracted RGB luminance. Review the FWHM plot and halo report before accepting the match. Create new result images or apply the reviewed results to both inputs with Undo.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/LRGBDeconvolutionMatch.js) · [Guide](TGScripts_repository/doc/scripts/LRGBDeconvolutionMatch/LRGBDeconvolutionMatch.html)
 
@@ -239,7 +239,7 @@ Matches **stellar sharpness and halos in registered linear L and RGB images**, i
 
 **Reference before/after on M74**
 
-![LRGB Deconvolution Match 1.16.0 showing M74 before and after reference deconvolution with a draggable divider](TGScripts_repository/doc/scripts/LRGBDeconvolutionMatch/images/LRGBDeconvolutionMatch_main_screen.jpg)
+![LRGB Deconvolution Match showing M74 before and after reference deconvolution with a draggable divider](TGScripts_repository/doc/scripts/LRGBDeconvolutionMatch/images/LRGBDeconvolutionMatch_main_screen.jpg)
 
 </details>
 

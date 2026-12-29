@@ -14,7 +14,7 @@ Use Split view to move a divider across a star or blink the two frames to compar
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.16.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.16.1 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -68,13 +68,17 @@ The estimate assumes approximately proportional fractional sharpening and simila
 
 If the estimate exceeds BlurXTerminator's supported maximum of 0.70, the initial trial uses 0.70. The report retains the original estimate and identifies the limit. Measured refinement stays within 0 to 0.70. Reaching a parameter limit does not imply a successful match.
 
-Stellar refinement starts at your minimum Adjust Star Halos setting. This establishes the star-width match with the smallest halos allowed by your selected interval. The script measures how the other image responds to sharpening and uses a safeguarded secant/Newton approximation to approach zero median signed FWHM difference. It retains the usable trial with the lowest median absolute paired FWHM mismatch, then the lower 90th-percentile mismatch. A stronger setting is not automatically better: oversharpened trials can be rejected. The initial star selection stays fixed, and a replacement cannot discard stars measured successfully in the retained trial. Candidates with detected dark rings are not retained. If the starting trial is rejected, the script tries weaker sharpening within the execution budget. A small signed FWHM difference alone cannot establish successful convergence for a rejected result.
+Calibration starts with the reference image's Adjust Star Halos value. If that value lies outside the other image's limits, calibration starts at the nearer limit. The reference itself keeps your settings.
+
+If the first trial yields too few paired star widths or halo profiles, the script tries the same Sharpen Stars value once at a different halo setting within your limits. This can recover measurable stars without sacrificing sharpening. With the default limits and a reference halo of 0.00, the retry uses +0.20. If neither trial is usable, the script tries weaker sharpening within the remaining trial budget.
+
+The script refines Sharpen Stars from the measured differences in star widths. It favors the lowest median absolute paired FWHM mismatch, then the lower 90th-percentile mismatch. A replacement must preserve the stars and profiles measured successfully in the retained trial. Trials with detected dark rings are rejected. Once the retained result meets the luminance FWHM and halo criteria, the script can proceed directly to the final channel checks.
 
 The refined Sharpen Stars value then stays fixed during halo matching. The reference output is never changed to force a match. The report distinguishes the initial estimate from the measured sharpening actually used.
 
 Calibration requires a positive reference Sharpen Stars value and a measurable reduction in reference FWHM. It cannot produce a positive sharpening estimate if the other image is already narrower than the reference result. An invalid calibration is reported; no substitute sharpening value is chosen.
 
-Minimum Adjust Star Halos and Maximum Adjust Star Halos: defaults -0.50 and +0.50. Narrow the interval to limit halo changes, or set both limits to the same value to hold halos fixed while refining stellar sharpening. Halo optimization begins with the retained stellar-calibration result at the minimum halo setting.
+Minimum Adjust Star Halos and Maximum Adjust Star Halos default to -0.50 and +0.50. Narrow the interval to limit halo changes. Set both limits to the same value to hold halos fixed throughout calibration and skip the alternative halo trial. Halo optimization starts from the retained calibration result.
 
 The halo search follows measured outer-profile differences using Newton approximation. A halo candidate can replace the retained result only if neither the median nor the 90th-percentile FWHM mismatch increases, measurement support is preserved, and no dark rings are detected. Halo improvement alone cannot replace a better star-width match. Successful termination requires that the retained result satisfies the profile and extracted-luminance FWHM criteria. A rejected candidate cannot end the search merely by passing those absolute limits; later candidates can still be evaluated. The search can also stop at its convergence, parameter or execution limits while retaining a result marked REVIEW. Every trial starts from the original image. Previously calculated settings are reused, and the selected result needs no final BlurXTerminator repeat.
 
@@ -129,7 +133,7 @@ Automatic PSF is enabled and Correct Only is disabled for both images and every 
 
 7. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.
 
-Stellar refinement uses at most six other-image trials. Halo matching considers at most ten settings, reusing the retained stellar trial, so matching requires at most sixteen BlurXTerminator runs including the reference. It normally stops earlier when measurements converge. The actual execution count, separate stellar and additional halo counts, and stopping reason appear below the tabs. Use the Process Console Abort control to cancel a calculation.
+Stellar refinement uses at most six other-image trials, including any retry at a different halo setting. Halo matching considers at most ten settings, reusing the retained stellar trial, so matching requires at most sixteen BlurXTerminator runs including the reference. It normally stops earlier when measurements converge. The actual execution count, separate stellar and additional halo counts, and stopping reason appear below the tabs. Use the Process Console Abort control to cancel a calculation.
 
 Changing either input or a processing setting clears the current results. With both inputs selected, the magnifier then becomes available again. Changing a display option or switching tabs keeps the prepared reference. After a completed match, click the gears to calculate a fresh pair. Recalculate if an input image has been edited outside the script.
 }
@@ -179,7 +183,9 @@ The report below the tabs shows one table row for Luminance and one for RGB. The
 
 After the reference-only calculation, its applied settings are shown while the other image's settings remain blank, indicated by dashes. Beneath the table, read the Automatic PSF and Correct Only modes, number of BlurXTerminator runs, reference before/after FWHM, paired-star count, and the other image's initial Sharpen Stars estimate. A note identifies estimates above the supported maximum.
 
-After matching, both rows show the settings actually used for the retained results. The accompanying text shows PASS or REVIEW, Automatic PSF mode, execution counts, the initial sharpening estimate, measured refinement, halo-profile statistics and the reason the search stopped. If better halo agreement was rejected to preserve FWHM, the report explains that choice. Changing processing settings or pressing Reset clears the calculated report.
+After matching, both rows show the final settings. The calibration line shows the starting halo, any retry and the value retained for the start of halo matching. The final Adjust Star Halos value in the table can differ from the calibration value. The report also shows PASS or REVIEW, Automatic PSF mode, execution counts, initial and retained sharpening, halo-profile statistics and the reason the search stopped.
+
+The script optimizes the match between Luminance and extracted RGB luminance. It checks Red, Green and Blue separately on the final result. If a channel requires review, the report names it and identifies too few fits, undersampling or excessive FWHM mismatch. A channel can have too few reliable fits even when the luminance and halo comparisons pass. Changing processing settings or pressing Reset clears the calculated report.
 }
 
 \section{FWHM comparison}{
@@ -291,7 +297,7 @@ Sharpen Stars estimate exceeds 0.70: stellar calibration starts at the supported
 
 BlurXTerminator rejects the selected settings: matching stops before running the other image and reports the process error. The reference preview remains available. Check the installed process version, license and supported settings.
 
-Too few halo profiles: the outer wings require more space and signal than FWHM fitting. Crowding, a small isolated area, saturation, faint wings or structured background can leave fewer than 20 usable profiles. Matching stops before processing the other image, and the reference preview remains available.
+If fewer than 20 reliable halo profiles are available before calibration, matching stops and the reference preview remains available. The outer wings need more space and signal than FWHM fitting. Crowding, saturation, faint wings or structured background can leave too few usable profiles. Changing the other image's halo limits cannot recover profiles missing from the reference.
 
 Stellar calibration cannot bracket the target: the measured response may be too weak or may require a value outside 0 to 0.70. The best supported trial without detected dark rings is retained, and final acceptance checks still apply. If no such trial exists, matching stops with an explanation.
 
