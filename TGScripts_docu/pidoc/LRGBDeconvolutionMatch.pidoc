@@ -1,6 +1,6 @@
 \documentclass{PIScriptDoc}
 \script{LRGBDeconvolutionMatch}
-\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink}
+\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view}
 \brief{Prepare registered linear luminance and RGB images by comparing stellar halos and widths.}
 
 \description{
@@ -8,13 +8,13 @@ LRGB Deconvolution Match helps prepare linear Luminance and RGB images for LRGB 
 
 The script estimates Sharpen Stars for the other image from the measured reference sharpening, then refines it using actual deconvolution trials on the other image. The refined value stays fixed while Adjust Star Halos is varied. Halo improvements are retained only when they preserve the measured star-width match. Sharpen Nonstellar is a value you choose for both images, and Automatic PSF stays enabled. The reference result stays fixed during matching.
 
-After reviewing the results, choose either to create new linear image windows or to apply the results directly to both input images with Undo support. Calculating and blinking previews leave the inputs unchanged. Stretching and LRGB combination are separate steps that you perform afterward.
+Use Split view to move a divider across a star or blink the two frames to compare them. Both previews leave the inputs unchanged. After reviewing the results, create new linear image windows or apply the results directly to both input images with Undo support. Stretching and LRGB combination are separate steps that you perform afterward.
 }
 
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.15.1 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.16.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -121,7 +121,7 @@ Automatic PSF is enabled and Correct Only is disabled for both images and every 
 
 3. Click the magnifier in the bottom action row to deconvolve the reference. The script opens Reference before/after and disables the magnifier while that reference result is available.
 
-4. Use play or step to blink BEFORE BXT and AFTER initial BXT. Inspect stars, halos and nonstellar detail at 1:1 or a higher zoom. Review FWHM comparison to see how the measured reference star widths changed. If necessary, revise the reference settings and repeat this stage.
+4. Choose Split view or blink between the original and deconvolved reference. Inspect stars, halos and nonstellar detail at 1:1 or a higher zoom. Review FWHM comparison to see how the measured reference star widths changed. If necessary, revise the reference settings and repeat this stage.
 
 5. Review the initial Sharpen Stars estimate below the tabs. Click the gears in the bottom row to match the other image to the reference you inspected. The script refines stellar sharpening using measured FWHM, then holds sharpening fixed while matching halos. To run both stages together, click the gears before calculating a reference preview.
 
@@ -148,14 +148,30 @@ After applying, the green checkmark is disabled for those results. The previews 
 If an original input has been closed or its processing history or geometry has changed, applying is refused. Select the intended inputs and calculate a fresh preview.
 }
 
+\section{Comparing images in Split view}{
+Click the divided rectangle next to Play beneath either preview. Both sides show the same part of the sky at the same scale. The label above the image identifies the left and right frames.
+
+On Reference before/after, the original reference starts on the left and the deconvolved reference on the right. On Matched L / RGB, deconvolved Luminance starts on the left and the extracted luminance of the deconvolved RGB image on the right.
+
+Zoom in on a bright, isolated star. Drag the vertical divider across its center and outer halo to inspect changes in width, faint wings or dark rings. Drag away from the divider in pan mode to move the whole field. Zoom and pan affect both sides together.
+
+Step swaps the two sides once. Play swaps them every 0.75 seconds. Click the black Stop square or drag the divider to pause playback. Click Split view again to see the left frame alone. Play and Step then switch between full frames.
+
+Each preview keeps its own divider position. Switching tabs stops playback. Changing Display STF or Align preview brightness keeps the divider and magnification in place. These controls affect only the display. They do not run BlurXTerminator again or change measurements or output pixels.
+}
+
 \section{Reference before/after preview}{
 This tab compares the reference before deconvolution with its initial BlurXTerminator result. An RGB reference is displayed as its extracted luminance in both frames.
 
-Use Play and Step below the image in Reference before/after to compare the original reference with its deconvolved result. Play alternates frames every 0.75 seconds and changes to a black Stop square during playback. Step pauses blinking and switches one frame. The label above the image identifies BEFORE BXT or AFTER initial BXT. Zoom and pan are preserved while switching frames. The zoom controls above the image provide zoom in, zoom out, 1:1 and fit.
+Use Split view, Play or Step below the image. The label above the image identifies BEFORE BXT and AFTER initial BXT. The zoom controls above the image provide zoom in, zoom out, 1:1 and fit.
 
 Display STF uses the same display stretch for both frames, based on the original reference. Brightness is not equalized between the before and after images. Disable Display STF to view the linear data directly.
 
 This preview remains available after matching and continues to show the same reference result. Switching tabs stops playback. Preview display settings never change the linear output pixels.
+
+\image[width:100\%] LRGBDeconvolutionMatch_main_screen.jpg
+
+The divider crosses the M74 field. Move it across the same stars at higher magnification to check how the reference settings affect their cores and halos.
 }
 
 \section{BlurXTerminator report}{
@@ -221,11 +237,13 @@ Similar FWHMs do not guarantee identical star profiles, halos or appearance afte
 }
 
 \section{Matched L / RGB preview}{
-This tab blinks the final deconvolved L against the extracted luminance of the final deconvolved RGB image. The frame label identifies the image and whether it is the reference. The RGB output itself remains a color image.
+This tab compares the final deconvolved L with the extracted luminance of the final deconvolved RGB image. The label above the image identifies the fixed reference. The RGB output itself remains a color image.
 
-Use Play and Step below the image in Matched L / RGB to blink or switch between the two results. Zoom and pan work as in the reference preview. Display STF uses a shared display stretch. Align preview brightness compensates for brightness differences to make star widths easier to compare. Turn it off when you want to inspect the unadjusted relative brightness.
+Use Split view, Play or Step below the image to compare the two results. Zoom and pan work as in the reference preview. Display STF uses a shared display stretch. Align preview brightness compensates for brightness differences to make star widths easier to compare. Turn it off when you want to inspect the unadjusted relative brightness.
 
 All display adjustments affect only the preview. They do not stretch or normalize the output images.
+
+Compare the star cores and outer wings with the divider, then check the measured differences in FWHM comparison and the BlurXTerminator report.
 }
 
 \section{Automatic star measurements}{
@@ -245,7 +263,7 @@ The magnifier in the bottom row deconvolves the reference and opens its before/a
 
 The gears match the other image to the prepared reference, or calculate both stages if needed. After completion, click the gears again to calculate a fresh pair.
 
-Reference before/after and Matched L / RGB each have their own Play/Stop and Step buttons beneath the image. They become available when that preview has frames. Switching tabs stops playback.
+Reference before/after and Matched L / RGB each have their own Split view, Play/Stop and Step buttons beneath the image. They become available when that preview has frames. Switching tabs stops playback.
 
 Triangle: drag onto the workspace to save your selected images and settings as a process instance. Run the instance globally with those images open.
 

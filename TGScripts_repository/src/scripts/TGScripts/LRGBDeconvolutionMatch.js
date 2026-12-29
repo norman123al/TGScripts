@@ -2,10 +2,10 @@
 #include <pjsr/controls/ImageView.js>
 #ifndef LDM_LIBRARY
 #feature-id LRGBDeconvolutionMatch : TG Scripts > LRGB Deconvolution Match
-#feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Compare stellar halos and widths with BlurXTerminator and blink the results.
+#feature-info Prepare registered linear Luminance and RGB images for LRGB composition, including data from different telescope setups and original pixel scales. Compare stellar halos and widths with BlurXTerminator and inspect the results with blink or split previews.
 #endif
 
-/* LRGB Deconvolution Match 1.15.1 -- PixInsight 1.9.5+, V8.
+/* LRGB Deconvolution Match 1.16.0 -- PixInsight 1.9.5+, V8.
  * Helps prepare linear Luminance and RGB images for LRGB composition when
  * acquired with different telescope setups, potentially at different original
  * pixel scales. Inputs must already be registered to a common pixel grid.
@@ -23,7 +23,7 @@
  * Reviewed results can be created as new windows or applied to both input
  * images with Undo support. Applying results does not save files to disk.
  */
-const LDM_VERSION = '1.15.1';
+const LDM_VERSION = '1.16.0';
 const LDM_SCRIPT_FILE = #__FILE__;
 const LDM_DEFAULT_STARS = 0.5;
 // Supported by the installed BlurXTerminator parameter interface.
@@ -796,9 +796,9 @@ class LDMAnalysis {
             let m=this.final.regions[c];
             this.log('Field cell '+(1+Math.floor(c/3))+','+(1+c%3)+': '+m.n+' stars; '+(m.n>=5?(100*m.error).toFixed(2)+'% median absolute mismatch':'insufficient regional support (<5).'));
          }
-         this.log(this.passed?'PASS: measured halo-profile and stellar-width criteria satisfied. Inspect the blink preview before accepting.':
+         this.log(this.passed?'PASS: measured halo-profile and stellar-width criteria satisfied. Inspect the preview before accepting.':
             'REVIEW: the retained result does not satisfy all halo-profile, dark-ring and FWHM/channel criteria with Sharpen Stars fixed. Inspect the result; it is not certified as matched.');
-         this.log('Only BXT changes output pixels. Measurements and the blink display do not stretch or normalize outputs.');
+         this.log('Only BXT changes output pixels. Measurements and previews do not stretch or normalize outputs.');
          this.log('Matching is approximate and model-dependent. Later stretches can change apparent star profiles.');
          // Source snapshots are no longer needed; release several full-frame buffers.
          ldmClose(this.l); ldmClose(this.rgb);
@@ -940,7 +940,7 @@ function ldmFrames(a,o) {
    let y=ldmLuminance(rgb,a.weights), dl=new Image, dr=new Image;
    try {
       dl.assign(l,new Rect(0,0,l.width,l.height),0,0);
-      dr.assign(y); // Always blink extracted linear RGB luminance against L.
+      dr.assign(y); // Always compare extracted linear RGB luminance against L.
       if (o.normalizeDisplay) {
          let ratios=[];
          for(let i=0;i<a.stars.length;++i) if(a.finalL[i] && a.finalRGB[i]) ratios.push(a.finalRGB[i].a/a.finalL[i].a);
@@ -1195,6 +1195,116 @@ function ldmSettingsReport(a) {
    return {rows:rows,lines:lines};
 }
 
+// Both sides use one ImageView and one coordinate system. In split mode the
+// first frame stays in the viewer. Only the clip changes on a drag or blink.
+class LDMSplitView {
+   constructor(view,button,pause) {
+      this.view=view; this.button=button; this.vp=view.scrollbox.viewport;
+      this.unit=this.vp.logicalPixelsToPhysical(1);
+      this.grip=this.vp.logicalPixelsToPhysical(7);
+      this.resizeCursor=new Cursor(StdCursor.HorizontalSize);
+      this.position=.5; this.base=null; this.overlay=null; this.reduced=null;
+      this.drag=null; this.savedCursor=null;
+      view.onCustomPaint=g=>this.paint(g);
+      // Only intercept an unmodified left drag on the handle. Keep the
+      // viewer's native zoom, pan, readout and keyboard handlers elsewhere.
+      const vp=this.vp, press=vp.onMousePress, move=vp.onMouseMove,
+         release=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+      vp.onMousePress=(x,y,b,buttons,mods)=>{
+         const r=this.bounds();
+         if(b===MouseButton.Left && !mods && !view.scrolling && this.hit(r,x,y)){
+            pause(); this.drag=x-r.x; this.hover(true);
+         }else{
+            this.hover(false); press.call(vp,x,y,b,buttons,mods);
+         }
+      };
+      vp.onMouseMove=(x,y,buttons,mods)=>{
+         if(this.drag!==null){this.slide(x);return;}
+         this.hover(false); move.call(vp,x,y,buttons,mods);
+         if(!buttons && !mods && this.hit(this.bounds(),x,y))this.hover(true);
+      };
+      vp.onMouseRelease=(x,y,b,buttons,mods)=>{
+         if(b===MouseButton.Left && this.drag!==null){
+            this.slide(x); this.drag=null; this.hover(this.hit(this.bounds(),x,y));
+         }else release.call(vp,x,y,b,buttons,mods);
+      };
+      vp.onLeave=()=>{this.hover(false);if(leave)leave.call(vp);};
+      vp.onHide=()=>{pause();this.cancelDrag();this.freeReduction();if(hide)hide.call(vp);};
+   }
+   hover(active) {
+      if(active && !this.savedCursor){this.savedCursor=this.vp.cursor;this.vp.cursor=this.resizeCursor;}
+      if(!active && this.savedCursor){this.vp.cursor=this.savedCursor;this.savedCursor=null;}
+   }
+   cancelDrag(){this.drag=null;this.hover(false);}
+   freeReduction(){if(this.reduced)this.reduced.clear();this.reduced=null;}
+   reset(){
+      this.cancelDrag();this.freeReduction();this.base=this.overlay=null;
+      this.position=.5;this.button.checked=false;
+   }
+   show(frames,index,fit=false) {
+      const split=this.button.checked, base=frames[split?0:index], overlay=split?frames[1]:null;
+      if(this.overlay!==overlay){this.cancelDrag();this.freeReduction();}
+      this.overlay=overlay;this.left=index;
+      if(fit){this.view.setImage(base);this.view.zoomToFit();}
+      else if(this.base!==base)this.view.regenerate(base);
+      this.base=base;
+      this.vp.update();
+   }
+   bounds() {
+      if(!this.overlay || !this.view.isValid)return null;
+      const p=this.view.viewportToImage(0,0), q=this.view.viewportToImage(this.vp.width,0);
+      if(!(q.x>p.x))return null;
+      const scale=this.vp.width/(q.x-p.x), ox=-p.x*scale, oy=-p.y*scale;
+      const l=Math.max(0,ox),r=Math.min(this.vp.width,ox+scale*this.overlay.width);
+      const t=Math.max(0,oy),b=Math.min(this.vp.height,oy+scale*this.overlay.height);
+      if(r<=l || b<=t)return null;
+      const pad=Math.min(this.grip,(r-l)/4);
+      const x=Math.round(ldmClamp(l+this.position*(r-l),l+pad,r-pad));
+      return {l,r,t,b,x,ox,oy,scale};
+   }
+   hit(r,x,y){return r && y>=r.t && y<=r.b && Math.abs(x-r.x)<=this.grip;}
+   slide(x){
+      const r=this.bounds();
+      if(!r)return;
+      this.position=ldmClamp((x-this.drag-r.l)/(r.r-r.l),0,1);
+      this.vp.update();
+   }
+   paint(g){
+      const r=this.bounds(); if(!r)return;
+      const {x,t,b,scale,ox,oy}=r, image=this.overlay;
+      // Use ImageView's integer reduction for both frames, including images
+      // whose dimensions are not an exact multiple of the reduction factor.
+      const zoom=Math.round(1/scale);
+      if(this.reduced && (scale>=1 || this.reduction!==zoom))this.freeReduction();
+      if(scale<1 && !this.reduced){
+         const im=image.toImage();
+         try{this.reduced=im.render(-zoom,false,true);this.reduction=zoom;}
+         finally{im.free();}
+      }
+      g.pushState();
+      try{
+         g.resetTransformation();
+         g.clipRect=new Rect(this.left===0?x:0,0,this.left===0?this.vp.width:x,this.vp.height);
+         g.clipping=true;
+         g.translateTransformation(ox,oy);
+         if(this.reduced)g.drawBitmap(0,0,this.reduced);
+         else g.drawScaledBitmap(0,0,Math.round(image.width*scale),Math.round(image.height*scale),image);
+      }finally{g.popState();}
+      g.pushState();
+      try{
+         g.resetTransformation();g.antialiasing=true;
+         const y=Math.round((t+b)/2),u=this.unit;
+         for(const pen of [new Pen(0xda101820,3*u),new Pen(0xfffafafa,u)]){
+            g.pen=pen;g.drawLine(x,t,x,b);
+            if(b-t>2*this.grip)for(const d of [-1,1]){
+               g.drawLine(x+d*this.grip,y,x+d*3*u,y-4*u);
+               g.drawLine(x+d*this.grip,y,x+d*3*u,y+4*u);
+            }
+         }
+      }finally{g.popState();}
+   }
+}
+
 class LDMDialog extends Dialog {
    constructor(o) {
       super(); this.windowTitle='LRGB Deconvolution Match '+LDM_VERSION;
@@ -1263,7 +1373,7 @@ class LDMDialog extends Dialog {
       this.referenceDisplay.toolTip='Apply the same display transfer, derived from the original reference, to both before/after buffers. No brightness normalization and no change to output pixels.';
       let referenceTools=new HorizontalSizer;referenceTools.spacing=8;
       referenceTools.add(this.referenceDisplay);referenceTools.addStretch();
-      this.referencePlayback=this.addPlayback(this.referencePage,referenceTools);
+      this.referencePlayback=this.addPlayback(this.referencePage,referenceTools,this.referenceViewer);
       this.referencePage.sizer=new VerticalSizer;this.referencePage.sizer.margin=6;this.referencePage.sizer.spacing=6;
       this.referencePage.sizer.add(this.referenceViewer,100);this.referencePage.sizer.add(referenceTools);
       this.viewer=new ImageView(this.previewPage);this.viewer.setScaledMinSize(525,263);
@@ -1275,7 +1385,7 @@ class LDMDialog extends Dialog {
       this.normalizeDisplay.toolTip='Use a positive affine scale on the L display buffer only, matching median fitted star amplitude and background to RGB Y. Output samples are untouched.';
       let display=new HorizontalSizer; display.spacing=8;
       display.add(this.autoDisplay); display.add(this.normalizeDisplay); display.addStretch();
-      this.matchedPlayback=this.addPlayback(this.previewPage,display);
+      this.matchedPlayback=this.addPlayback(this.previewPage,display,this.viewer);
       this.previewPage.sizer=new VerticalSizer; this.previewPage.sizer.margin=6;this.previewPage.sizer.spacing=6;
       this.previewPage.sizer.add(this.viewer,100);this.previewPage.sizer.add(display);
       // The full plot and legend scroll without setting the minimum size of
@@ -1355,6 +1465,9 @@ class LDMDialog extends Dialog {
          }
       };
       this.tabs.onPageSelected=()=>{this.stopBlink();this.layoutScatter();this.scheduleLayout();};
+      // Selecting a page through currentPageIndex does not emit onPageSelected.
+      for(const page of [this.referencePage,this.previewPage,this.scatterPage])
+         page.onShow=()=>this.updateButtons();
       this.wrappedLabels=[this.intro,this.reportNote,this.status,this.matchSummary,this.rSquaredNote,
          this.referenceViewer.statusMessage,this.viewer.statusMessage];
       // Reflow after the native resize event has finished. Resizing a contained
@@ -1440,24 +1553,35 @@ class LDMDialog extends Dialog {
       for(let k of ['autoDisplay','normalizeDisplay','referenceDisplay'])o[k]=this[k].checked;
       o.reference=['auto','l','rgb'][this.reference.currentItem];return o;
    }
-   addPlayback(parent,row) {
-      const play=ldmTool(parent,':/icons/play.png','Blink this preview every 0.75 seconds. Click again to stop.',()=>{
+   addPlayback(parent,row,viewer) {
+      const reference=viewer===this.referenceViewer;
+      const split=ldmTool(parent,CoreApplication.versionBuild>=1727?':/real-time-preview/split-view.png':':/icons/window-split.png',
+         'Split view. '+(reference?'Compare before BXT on the left with after BXT on the right.':'Compare L on the left with extracted RGB luminance on the right.')+
+         ' Drag the divider to move it. Play or Step swaps sides. Turn off to show the left frame.',()=>{
+         if(!split.enabled)return;
+         this.stopBlink();
+         if(reference)this.showReferenceFrame(split.checked?0:this.referenceFrame);
+         else this.showFrame(split.checked?0:this.frame);
+      });
+      split.checkable=true;
+      const comparison=new LDMSplitView(viewer,split,()=>{if(this.blinking)this.stopBlink();});
+      const play=ldmTool(parent,':/icons/play.png','Blink every 0.75 seconds. In Split view, swap sides. Click again to stop.',()=>{
          if(!play.enabled)return;
          if(this.blinking){this.stopBlink();return;}
          this.blinking=true;this.timer.start();this.updateButtons();
       });
-      const step=ldmTool(parent,':/icons/step-forward.png','Pause blinking and switch to the other frame.',()=>{
+      const step=ldmTool(parent,':/icons/step-forward.png','Pause blinking and switch frames or swap sides in Split view.',()=>{
          if(step.enabled){this.stopBlink();this.advancePreview();}
       });
-      row.add(play);row.add(step);
-      return {play,step};
+      row.add(split);row.add(play);row.add(step);
+      return {split,comparison,play,step};
    }
    updateButtons() {
       this.preview.enabled=!this.running && ldmExists(this.lList.currentView) && ldmExists(this.rgbList.currentView);
       this.referenceCalculate.enabled=this.preview.enabled && !this.analysis?.referenceOutput;
       let page=this.tabs.currentPageIndex;
-      this.referencePlayback.play.enabled=this.referencePlayback.step.enabled=!this.running && page===0 && !!this.referenceFrames;
-      this.matchedPlayback.play.enabled=this.matchedPlayback.step.enabled=!this.running && page===1 && !!this.frames;
+      for(const [i,p] of [this.referencePlayback,this.matchedPlayback].entries())
+         p.split.enabled=p.play.enabled=p.step.enabled=!this.running && page===i && !!(i===0?this.referenceFrames:this.frames);
       this.create.enabled=!this.running && !!(this.analysis && this.analysis.outputs);
       this.applyInputs.enabled=this.create.enabled && !this.analysis.appliedToInputs;
       this.referencePlayback.play.icon=this.scaledResource(this.blinking && page===0?':/icons/media-stop.png':':/icons/play.png');
@@ -1468,34 +1592,42 @@ class LDMDialog extends Dialog {
       if(this.tabs.currentPageIndex===0 && this.referenceFrames)this.showReferenceFrame(1-this.referenceFrame);
       else if(this.tabs.currentPageIndex===1 && this.frames)this.showFrame(1-this.frame);
    }
-   showReferenceFrame(index) {
+   showReferenceFrame(index,fit=false) {
       if(!this.referenceFrames)return;
-      this.referenceViewer.regenerate(this.referenceFrames[index]);this.referenceFrame=index;
+      this.referencePlayback.comparison.show(this.referenceFrames,index,fit);this.referenceFrame=index;
       let a=this.analysis,name=a.referenceKey==='l'?a.sourceL:a.sourceRGB+' (extracted luminance)';
-      this.referenceViewer.setStatusMessage(name+(index===0?' | BEFORE BXT':' | AFTER initial BXT')+
+      const label=['BEFORE BXT','AFTER initial BXT'];
+      const sides=this.referencePlayback.split.checked?'Left · '+label[index]+' | Right · '+label[1-index]:label[index];
+      this.referenceViewer.setStatusMessage(name+' | '+sides+
          (this.referenceDisplay.checked?' | shared display STF':' | linear display'));
       this.layoutText();
    }
    clearReferenceFrames() {
-      this.stopBlink();this.referenceViewer.clear();
+      this.stopBlink();this.referencePlayback.comparison.reset();this.referenceViewer.clear();
       if(this.referenceFrames)for(let b of this.referenceFrames)b.clear();
       this.referenceFrames=null;this.updateButtons();
    }
    makeReferenceFrames() {
-      this.clearReferenceFrames();this.referenceFrames=ldmReferenceFrames(this.analysis,this.referenceDisplay.checked);
+      this.stopBlink();
+      const old=this.referenceFrames;
+      this.referenceFrames=ldmReferenceFrames(this.analysis,this.referenceDisplay.checked);
+      try{this.showReferenceFrame(old?this.referenceFrame:1,!old);}
+      finally{if(old)for(let b of old)b.clear();}
       this.updateMeasurements();
-      this.referenceViewer.setImage(this.referenceFrames[1]);this.referenceViewer.zoomToFit();this.showReferenceFrame(1);
    }
-   showFrame(index) {
+   showFrame(index,fit=false) {
       if(!this.frames)return;
-      this.viewer.regenerate(this.frames[index]);this.frame=index;
-      let reference=this.analysis && (index===0?'l':'rgb')===this.analysis.referenceKey;
-      this.viewer.setStatusMessage((index===0?'Deconvolved L':'Extracted luminance of deconvolved RGB')+(reference?' [fixed reference]':' [other image]')+
+      this.matchedPlayback.comparison.show(this.frames,index,fit);this.frame=index;
+      const ref=this.analysis.referenceKey==='l'?0:1, label=['L','RGB luminance'];
+      const sides=this.matchedPlayback.split.checked?
+         'Left · '+label[index]+' | Right · '+label[1-index]+' | Reference · '+label[ref]:
+         (index===0?'Deconvolved L':'Extracted luminance of deconvolved RGB')+(index===ref?' [fixed reference]':' [other image]');
+      this.viewer.setStatusMessage(sides+
          (this.autoDisplay.checked?' | shared display STF':' | linear display')+(this.normalizeDisplay.checked?' | preview brightness aligned':''));
       this.layoutText();
    }
    clearFrames() {
-      this.stopBlink();this.viewer.clear();
+      this.stopBlink();this.matchedPlayback.comparison.reset();this.viewer.clear();
       if(this.frames)for(let b of this.frames)b.clear();this.frames=null;this.updateButtons();
    }
    invalidate() {
@@ -1569,8 +1701,11 @@ class LDMDialog extends Dialog {
             'REVIEW: halo or FWHM/channel checks not all met. See the report and Process Console.');
    }
    makeFrames() {
-      this.clearFrames();this.frames=ldmFrames(this.analysis,this.options());
-      this.viewer.setImage(this.frames[0]);this.viewer.zoomToFit();this.frame=0;this.showFrame(0);
+      this.stopBlink();
+      const old=this.frames;
+      this.frames=ldmFrames(this.analysis,this.options());
+      try{this.showFrame(old?this.frame:0,!old);}
+      finally{if(old)for(let b of old)b.clear();}
    }
    refreshDisplay() {
       if(this.running || !this.analysis || !this.analysis.outputs)return;this.stopBlink();this.busy(true);
