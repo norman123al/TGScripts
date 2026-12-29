@@ -1,6 +1,6 @@
 \documentclass{PIScriptDoc}
 \script{LRGBDeconvolutionMatch}
-\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report}
+\keywords{deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report, optimization progress}
 \brief{Prepare registered linear luminance and RGB images by comparing stellar halos and widths.}
 
 \description{
@@ -14,7 +14,7 @@ Click a point in the FWHM plot to inspect that star. Move the Split view divider
 \section{Opening the script}{
 With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script > TG Scripts > LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.
 
-Version 1.18.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.
+Version 1.19.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.
 
 If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.
 
@@ -135,9 +135,21 @@ Automatic PSF is enabled and Correct Only is disabled for both images and every 
 
 8. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.
 
-Stellar refinement uses at most six other-image trials, including any retry at a different halo setting. Halo matching considers at most ten settings, reusing the retained stellar trial, so matching requires at most sixteen BlurXTerminator runs including the reference. It normally stops earlier when measurements converge. The actual execution count, separate stellar and additional halo counts, and stopping reason appear below the tabs. Use the Process Console Abort control to cancel a calculation.
-
 Changing either input or a processing setting clears the current results. With both inputs selected, the magnifier then becomes available again. Changing a display option or switching tabs keeps the prepared reference. After a completed match, click the gears to calculate a fresh pair. Recalculate if an input image has been edited outside the script.
+}
+
+\section{Following the optimization progress}{
+During processing, a strip above the bottom buttons highlights the current stage in blue. Checkmarks identify completed stages. The strip stays visible when the BlurXTerminator report is collapsed. Each stage can take a different amount of time, and the optimizer can finish early.
+
+The magnifier shows two stages. Stars tracks the search for common stars by image region and the initial color channel checks. Reference applies BlurXTerminator once and measures the sharpened stars.
+
+The gears show five stages. With a prepared reference, Stars and Reference are already checked. Calibration checks the available halo profiles and refines Sharpen Stars. Halos compares the retained result with the reference and adjusts the halo setting if needed. Checks compares the final luminance images, checks each RGB channel and prepares the previews.
+
+The line below the strip shows the current task. During a BlurXTerminator run it identifies the image, the Sharpen Stars and Adjust Star Halos values, the trial within the current stage and the overall run number. For example, the first stellar trial is BXT run 2 because the reference accounts for run 1.
+
+Calibration can use up to six trials, including a retry at another halo setting. Halos starts with the retained calibration result and can run up to nine additional trials. Reusing an earlier result does not advance either counter. A full match therefore uses at most sixteen BlurXTerminator runs. The limits are upper bounds. The Halos stage can finish without a new run.
+
+Use Abort in the Process Console to cancel a calculation. The strip disappears when processing stops. After a completed match, the BlurXTerminator report lists the actual run counts and the reason the search stopped.
 }
 
 \section{Using the results}{

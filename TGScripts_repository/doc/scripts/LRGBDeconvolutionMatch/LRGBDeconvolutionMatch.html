@@ -3,7 +3,7 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | LRGBDeconvolutionMatch</title>
-   <meta name="keywords" content="deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report" />
+   <meta name="keywords" content="deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report, optimization progress" />
    <meta name="author" content="" />
    <meta name="description" content="Prepare registered linear luminance and RGB images by comparing stellar halos and widths." />
    <meta name="robots" content="INDEX,FOLLOW" />
@@ -28,7 +28,7 @@
 <p>Prepare registered linear luminance and RGB images by comparing stellar halos and widths. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report</p>
+<p><strong>Keywords:</strong> deconvolution, BlurXTerminator, LRGB, FWHM, halos, reference, blink, split view, scatter plot, Markdown report, optimization progress</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -44,18 +44,19 @@
 <li class="pidoc_tocItem"><a href="#__Halo_profile_comparison__">7&emsp;Halo profile comparison</a></li>
 <li class="pidoc_tocItem"><a href="#__Shared_deconvolution__">8&emsp;Shared deconvolution</a></li>
 <li class="pidoc_tocItem"><a href="#__Recommended_workflow__">9&emsp;Recommended workflow</a></li>
-<li class="pidoc_tocItem"><a href="#__Using_the_results__">10&emsp;Using the results</a></li>
-<li class="pidoc_tocItem"><a href="#__Comparing_images_in_Split_view__">11&emsp;Comparing images in Split view</a></li>
-<li class="pidoc_tocItem"><a href="#__Reference_beforeafter_preview__">12&emsp;Reference before/after preview</a></li>
-<li class="pidoc_tocItem"><a href="#__BlurXTerminator_report__">13&emsp;BlurXTerminator report</a></li>
-<li class="pidoc_tocItem"><a href="#__Saving_a_Markdown_report__">14&emsp;Saving a Markdown report</a></li>
-<li class="pidoc_tocItem"><a href="#__FWHM_comparison__">15&emsp;FWHM comparison</a></li>
-<li class="pidoc_tocItem"><a href="#__Inspecting_a_star_from_the_plot__">16&emsp;Inspecting a star from the plot</a></li>
-<li class="pidoc_tocItem"><a href="#__Matched_L__RGB_preview__">17&emsp;Matched L / RGB preview</a></li>
-<li class="pidoc_tocItem"><a href="#__Automatic_star_measurements__">18&emsp;Automatic star measurements</a></li>
-<li class="pidoc_tocItem"><a href="#__Symbol_buttons__">19&emsp;Symbol buttons</a></li>
-<li class="pidoc_tocItem"><a href="#__Troubleshooting__">20&emsp;Troubleshooting</a></li>
-<li class="pidoc_tocItem"><a href="#__License__">21&emsp;License</a></li>
+<li class="pidoc_tocItem"><a href="#__Following_the_optimization_progress__">10&emsp;Following the optimization progress</a></li>
+<li class="pidoc_tocItem"><a href="#__Using_the_results__">11&emsp;Using the results</a></li>
+<li class="pidoc_tocItem"><a href="#__Comparing_images_in_Split_view__">12&emsp;Comparing images in Split view</a></li>
+<li class="pidoc_tocItem"><a href="#__Reference_beforeafter_preview__">13&emsp;Reference before/after preview</a></li>
+<li class="pidoc_tocItem"><a href="#__BlurXTerminator_report__">14&emsp;BlurXTerminator report</a></li>
+<li class="pidoc_tocItem"><a href="#__Saving_a_Markdown_report__">15&emsp;Saving a Markdown report</a></li>
+<li class="pidoc_tocItem"><a href="#__FWHM_comparison__">16&emsp;FWHM comparison</a></li>
+<li class="pidoc_tocItem"><a href="#__Inspecting_a_star_from_the_plot__">17&emsp;Inspecting a star from the plot</a></li>
+<li class="pidoc_tocItem"><a href="#__Matched_L__RGB_preview__">18&emsp;Matched L / RGB preview</a></li>
+<li class="pidoc_tocItem"><a href="#__Automatic_star_measurements__">19&emsp;Automatic star measurements</a></li>
+<li class="pidoc_tocItem"><a href="#__Symbol_buttons__">20&emsp;Symbol buttons</a></li>
+<li class="pidoc_tocItem"><a href="#__Troubleshooting__">21&emsp;Troubleshooting</a></li>
+<li class="pidoc_tocItem"><a href="#__License__">22&emsp;License</a></li>
 </ul>
 </div>
 
@@ -76,7 +77,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Opening_the_script', this );">[hide]</p>
    <div id="Opening_the_script">
 <p>With the script installed in the TGScripts folder through the standard PixInsight script installation, choose Script &gt; TG Scripts &gt; LRGB Deconvolution Match. Click the document symbol at the bottom right to open this manual.</p>
-<p>Version 1.18.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.</p>
+<p>Version 1.19.0 requires PixInsight 1.9.5 or later and an installed, licensed BlurXTerminator with its AI model. Use PixInsight 1.9.6 build 1727 or later for automatic centering and aperture overlays. Open a grayscale luminance image and a three-channel RGB image before starting.</p>
 <p>If BlurXTerminator is unavailable, the script shows an explanatory message and closes without changing any images.</p>
 <p>The Images, Deconvolution settings and BlurXTerminator report sections can be collapsed independently by clicking their headers or arrow buttons. All three start expanded. Deconvolution settings contains the Reference deconvolution, Other image: halo optimization and Shared deconvolution groups. Collapsing a section preserves its settings and calculated results; expand it again to view or edit its contents. The preview tabs and bottom action buttons remain available. Section toggles are unavailable while processing.</p>
 <p>Drag the triangle at the bottom-right corner to resize the dialog. The image previews start with a compact preferred size and can shrink further; the minimum dialog size is determined by the visible controls. Collapse sections to allow a smaller window. Section toggles preserve your chosen window size when the controls fit, and expanding a section enlarges the window only when necessary to avoid overlap. In a small window, use the scroll bars in FWHM comparison to reach the complete plot, legend and explanatory text.</p>
@@ -175,13 +176,25 @@
 <p>6. In FWHM comparison, click a green diamond far from the dashed equality line. Compare the star cores and halos in Matched L / RGB. Review the halo report, paired FWHM statistics, PASS or REVIEW result and final settings. The Process Console provides measurements and a record of the settings tried.</p>
 <p>7. To keep a record of the settings and measurements, click the disk symbol in the bottom row and save the Markdown report.</p>
 <p>8. Click the New Image symbol to create two linear output windows, or click the green checkmark to apply the reviewed results directly to both inputs. Apply a display STF as needed and save the images when ready.</p>
-<p>Stellar refinement uses at most six other-image trials, including any retry at a different halo setting. Halo matching considers at most ten settings, reusing the retained stellar trial, so matching requires at most sixteen BlurXTerminator runs including the reference. It normally stops earlier when measurements converge. The actual execution count, separate stellar and additional halo counts, and stopping reason appear below the tabs. Use the Process Console Abort control to cancel a calculation.</p>
 <p>Changing either input or a processing setting clears the current results. With both inputs selected, the magnifier then becomes available again. Changing a display option or switching tabs keeps the prepared reference. After a completed match, click the gears to calculate a fresh pair. Recalculate if an input image has been edited outside the script.</p>
    </div>
 </div>
 
+<div class="pidoc_section" id="__Following_the_optimization_progress__">
+   <h3 class="pidoc_sectionTitle">10&emsp;Following the optimization progress</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Following_the_optimization_progress', this );">[hide]</p>
+   <div id="Following_the_optimization_progress">
+<p>During processing, a strip above the bottom buttons highlights the current stage in blue. Checkmarks identify completed stages. The strip stays visible when the BlurXTerminator report is collapsed. Each stage can take a different amount of time, and the optimizer can finish early.</p>
+<p>The magnifier shows two stages. Stars tracks the search for common stars by image region and the initial color channel checks. Reference applies BlurXTerminator once and measures the sharpened stars.</p>
+<p>The gears show five stages. With a prepared reference, Stars and Reference are already checked. Calibration checks the available halo profiles and refines Sharpen Stars. Halos compares the retained result with the reference and adjusts the halo setting if needed. Checks compares the final luminance images, checks each RGB channel and prepares the previews.</p>
+<p>The line below the strip shows the current task. During a BlurXTerminator run it identifies the image, the Sharpen Stars and Adjust Star Halos values, the trial within the current stage and the overall run number. For example, the first stellar trial is BXT run 2 because the reference accounts for run 1.</p>
+<p>Calibration can use up to six trials, including a retry at another halo setting. Halos starts with the retained calibration result and can run up to nine additional trials. Reusing an earlier result does not advance either counter. A full match therefore uses at most sixteen BlurXTerminator runs. The limits are upper bounds. The Halos stage can finish without a new run.</p>
+<p>Use Abort in the Process Console to cancel a calculation. The strip disappears when processing stops. After a completed match, the BlurXTerminator report lists the actual run counts and the reason the search stopped.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Using_the_results__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Using the results</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Using the results</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Using_the_results', this );">[hide]</p>
    <div id="Using_the_results">
 <p>Both result buttons become available after the full match, including a result marked REVIEW. Inspect the previews and the report before using either button. Neither button runs BlurXTerminator again, stretches the data, performs LRGB combination or saves files to disk.</p>
@@ -194,7 +207,7 @@
 </div>
 
 <div class="pidoc_section" id="__Comparing_images_in_Split_view__">
-   <h3 class="pidoc_sectionTitle">11&emsp;Comparing images in Split view</h3>
+   <h3 class="pidoc_sectionTitle">12&emsp;Comparing images in Split view</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Comparing_images_in_Split_view', this );">[hide]</p>
    <div id="Comparing_images_in_Split_view">
 <p>Click the divided rectangle next to Play beneath either preview. Both sides show the same part of the sky at the same scale. The label above the image identifies the left and right frames.</p>
@@ -206,7 +219,7 @@
 </div>
 
 <div class="pidoc_section" id="__Reference_beforeafter_preview__">
-   <h3 class="pidoc_sectionTitle">12&emsp;Reference before/after preview</h3>
+   <h3 class="pidoc_sectionTitle">13&emsp;Reference before/after preview</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Reference_beforeafter_preview', this );">[hide]</p>
    <div id="Reference_beforeafter_preview">
 <p>This tab compares the reference before deconvolution with its initial BlurXTerminator result. An RGB reference is displayed as its extracted luminance in both frames.</p>
@@ -219,7 +232,7 @@
 </div>
 
 <div class="pidoc_section" id="__BlurXTerminator_report__">
-   <h3 class="pidoc_sectionTitle">13&emsp;BlurXTerminator report</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;BlurXTerminator report</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'BlurXTerminator_report', this );">[hide]</p>
    <div id="BlurXTerminator_report">
 <p>The report below the tabs shows one table row for Luminance and one for RGB. The first column identifies the image and its role as reference, optimized image or pending image. Separate columns show the applied Sharpen Stars, Adjust Star Halos and Sharpen Nonstellar values. Hover over a table cell to read its full contents if an image identifier is too long to fit.</p>
@@ -230,7 +243,7 @@
 </div>
 
 <div class="pidoc_section" id="__Saving_a_Markdown_report__">
-   <h3 class="pidoc_sectionTitle">14&emsp;Saving a Markdown report</h3>
+   <h3 class="pidoc_sectionTitle">15&emsp;Saving a Markdown report</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Saving_a_Markdown_report', this );">[hide]</p>
    <div id="Saving_a_Markdown_report">
 <p>Click the disk symbol beside Reset and choose a filename ending in .md. You can save the current measurements even when the BlurXTerminator report is collapsed. Save before changing the processing settings or closing the dialog. The script asks before replacing an existing file.</p>
@@ -244,7 +257,7 @@
 </div>
 
 <div class="pidoc_section" id="__FWHM_comparison__">
-   <h3 class="pidoc_sectionTitle">15&emsp;FWHM comparison</h3>
+   <h3 class="pidoc_sectionTitle">16&emsp;FWHM comparison</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'FWHM_comparison', this );">[hide]</p>
    <div id="FWHM_comparison">
 <p>This tab first shows the reference measurements after calculating its preview. After matching finishes, one plot contains three sets of paired star measurements, each with a distinct color and symbol:</p>
@@ -273,7 +286,7 @@
 </div>
 
 <div class="pidoc_section" id="__Inspecting_a_star_from_the_plot__">
-   <h3 class="pidoc_sectionTitle">16&emsp;Inspecting a star from the plot</h3>
+   <h3 class="pidoc_sectionTitle">17&emsp;Inspecting a star from the plot</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Inspecting_a_star_from_the_plot', this );">[hide]</p>
    <div id="Inspecting_a_star_from_the_plot">
 <p>Move the pointer over a point in FWHM comparison to see its star number and both widths in pixels. A white ring marks the point under the pointer. If points overlap, keep the pointer still and right-click to cycle through nearby measurements. Left-click to open the highlighted star.</p>
@@ -286,7 +299,7 @@
 </div>
 
 <div class="pidoc_section" id="__Matched_L__RGB_preview__">
-   <h3 class="pidoc_sectionTitle">17&emsp;Matched L / RGB preview</h3>
+   <h3 class="pidoc_sectionTitle">18&emsp;Matched L / RGB preview</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Matched_L__RGB_preview', this );">[hide]</p>
    <div id="Matched_L__RGB_preview">
 <p>This tab compares the final deconvolved L with the extracted luminance of the final deconvolved RGB image. The label above the image identifies the fixed reference. The RGB output itself remains a color image.</p>
@@ -297,7 +310,7 @@
 </div>
 
 <div class="pidoc_section" id="__Automatic_star_measurements__">
-   <h3 class="pidoc_sectionTitle">18&emsp;Automatic star measurements</h3>
+   <h3 class="pidoc_sectionTitle">19&emsp;Automatic star measurements</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Automatic_star_measurements', this );">[hide]</p>
    <div id="Automatic_star_measurements">
 <p>Star detection and PSF fitting are automatic. No fitting parameters need to be entered. As in Linear Master Blend, the script samples isolated, unsaturated stars across the image and measures corresponding stars in both inputs. It chooses a suitable Moffat or Gaussian profile for each pair and rejects unreliable or inconsistent measurements.</p>
@@ -309,7 +322,7 @@
 </div>
 
 <div class="pidoc_section" id="__Symbol_buttons__">
-   <h3 class="pidoc_sectionTitle">19&emsp;Symbol buttons</h3>
+   <h3 class="pidoc_sectionTitle">20&emsp;Symbol buttons</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Symbol_buttons', this );">[hide]</p>
    <div id="Symbol_buttons">
 <p>The magnifier in the bottom row deconvolves the reference and opens its before/after preview. It is available when both inputs are selected, processing is idle, and the current settings have no prepared reference.</p>
@@ -326,7 +339,7 @@
 </div>
 
 <div class="pidoc_section" id="__Troubleshooting__">
-   <h3 class="pidoc_sectionTitle">20&emsp;Troubleshooting</h3>
+   <h3 class="pidoc_sectionTitle">21&emsp;Troubleshooting</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Troubleshooting', this );">[hide]</p>
    <div id="Troubleshooting">
 <p>BlurXTerminator is unavailable: install or enable the RC Astro module for your current PixInsight version. Open BlurXTerminator to check its license and AI model, then run the script again. Restart PixInsight if requested during installation. After a PixInsight upgrade, check that BlurXTerminator is available in the running application even if its module files are still present on disk.</p>
@@ -344,7 +357,7 @@
 </div>
 
 <div class="pidoc_section" id="__License__">
-   <h3 class="pidoc_sectionTitle">21&emsp;License</h3>
+   <h3 class="pidoc_sectionTitle">22&emsp;License</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'License', this );">[hide]</p>
    <div id="License">
 <p>The script and its user documentation are distributed under the accompanying MIT license.</p>
@@ -355,7 +368,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-29 08:33:38 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-29 08:49:59 UTC</p>
 </div>
 <br/>
 <br/>
