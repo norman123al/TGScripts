@@ -11,7 +11,7 @@ Star Spike Protection Mask creates a full-size grayscale mask that protects brig
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.16.3 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.16.4 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
 }
 
 \usage {
@@ -119,7 +119,7 @@ Manual direction of one spike axis, measured clockwise from the image's horizont
 \parameter {Maximum spike length (px)} {
 Group: Spike detection. Default: 600. Range: 30–3000 whole pixels.
 
-The maximum distance searched from a star's center along each arm. Increase it if the console reports that spikes reach this limit. It is a search limit, not a growth control: increasing it has no effect when the measured spikes already end sooner.
+The maximum distance searched from a star's center along each arm. The console warns if any arm ends at the limit or one pixel short of it after the detector finishes tracing all four arms. Increase the limit if the source preview shows that a spike continues farther. Increasing it leaves shorter, fully traced spikes unchanged.
 }
 
 \parameter {Core radius (\%)} {

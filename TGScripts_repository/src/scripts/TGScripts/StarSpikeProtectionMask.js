@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.16.3
+/* Star Spike Protection Mask 1.16.4
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.16.3";
+var SPM_VERSION = "1.16.4";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -653,7 +653,6 @@ SPMEngine.prototype.measureStar=function(star) {
          if(end?r-end>=18:r-firstStrip>=seedRange)break;
       }
       if(end>0 && !this.hasSpikeRidge(star,armAngle,firstStrip,end)){end=0;strongest=0;}
-      if(end>=o.maxLength-1&&end>0)star.truncated=true;
       star.evidence.push(strongest);star.lengths.push(end);
       if(end>0)++star.arms;
    }
@@ -682,6 +681,9 @@ SPMEngine.prototype.measureStar=function(star) {
          star.maskRadius=r+1;break;
       }
    this.measureProfiles(star);
+   // Tip tracing can shorten an arm at a gap or extend it into faint light.
+   // Apply the one-pixel warning tolerance to all four final lengths.
+   star.truncated=star.lengths.some(length=>length>0 && length>=o.maxLength-1);
    return true;
 };
 /** Limit the measured light to a straight arm. A transverse slice alone
@@ -1066,7 +1068,6 @@ SPMEngine.prototype.traceTip=function(star,arm,data,width,cs,sn) {
       }
    }
    star.lengths[arm]=newLength;
-   if(tip===this.o.maxLength)star.truncated=true;
    return {data:out,width:newWidth};
 };
 
