@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.16.7
+/* Star Spike Protection Mask 1.16.8
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.16.7";
+var SPM_VERSION = "1.16.8";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -1538,7 +1538,6 @@ class SPMComparisonPage extends Control {
       const changed=this.displayedSTF!==o.sourceSTF || this.displayedContrast!==this.contrast.checked;
       if(!this.viewer.isValid || (showsImage && changed))this.showFrame(this.frame);
    };
-   this.onShow=()=>this.refresh();
    this.onHide=()=>{this.stop();this.clearSplit();};
    const row=new HorizontalSizer;row.spacing=8;
    row.add(label,0,Alignment.Center);row.add(this.compare,0,Alignment.Center);
@@ -1555,7 +1554,7 @@ class SPMComparisonPage extends Control {
  clear() {
    this.stop();this.clearSplit();this.overlay=this.baseBitmap=null;
    this.frame=this.split.checked?"source":this.comparison;this.viewer.clear();this.setReady(false);
-   this.viewer.setStatusMessage("Click Update preview to build the mask.");
+   this.viewer.setStatusMessage("No preview available.");
  }
 }
 
@@ -1632,7 +1631,7 @@ class SPMDialog extends Dialog {
    this.save=new CheckBox(this.maskGroup);this.save.text="Offer to save the mask as XISF";this.save.checked=o.saveAsXisf;
    this.save.onCheck=function(v){o.saveAsXisf=v;};
    this.status=new Label(this);this.status.wordWrapping=true;
-   this.status.text="Update preview to inspect core size and count selected stars.";
+   this.status.text="Open Preview to inspect core size and count selected stars.";
    if(o.sourceId.length&&!initialView)this.status.text="Saved source '"+o.sourceId+"' is not open. Select a source image.";
    this.sourceView=null;this.frames=null;
    this.previewPage=new SPMComparisonPage(this,o);
@@ -1640,11 +1639,10 @@ class SPMDialog extends Dialog {
       this.previewPage.clear();
       if(this.frames){this.frames.free();this.frames=null;}
    };
-   this.invalidate=function(){this.clearPreview();this.status.text="Settings changed. Update preview or create a mask.";};
+   this.invalidate=function(){this.clearPreview();this.status.text="Settings changed. Open Preview or create a mask.";};
    /** Restore processing and save defaults from the same source as a fresh
     * launch. Preserve the selected image and the options object captured by
-    * control callbacks. Discard cached analysis and previews, then require an
-    * explicit refresh so reset never starts an image calculation by itself.
+    * control callbacks. Return to Settings without starting a calculation.
     */
    this.resetDefaults=function() {
       var defaults=new SPMOptions;
@@ -1660,7 +1658,7 @@ class SPMDialog extends Dialog {
       page.stf.checked=o.sourceSTF;page.contrast.checked=o.localContrast;page.split.checked=o.splitView;
       page.compare.currentItem=0;page.compare.onItemSelected(0);
       self.tabs.currentPageIndex=0;
-      self.status.text="Default parameters restored. Update preview or create a mask.";
+      self.status.text="Default parameters restored. Open Preview or create a mask.";
    };
    this.views.onViewSelected=function(){self.invalidate();};
    this.runAnalysis=function() {
@@ -1678,7 +1676,7 @@ class SPMDialog extends Dialog {
    this.newInstanceButton.setScaledFixedSize(24,24);this.newInstanceButton.toolTip="New instance: drag the triangle to the workspace to save all current settings.";
    this.previewButton=new ToolButton(this);
    this.previewButton.icon=this.scaledResource(":/toolbar/view-zoom.png");
-   this.previewButton.setScaledFixedSize(24,24);this.previewButton.toolTip="Update the preview with the current mask, including growth and blur.";
+   this.previewButton.setScaledFixedSize(24,24);this.previewButton.toolTip="Recalculate the preview from the current source and mask settings.";
    this.resetButton=new ToolButton(this);
    this.resetButton.icon=this.scaledResource(":/process-interface/reset.png");
    this.resetButton.setScaledFixedSize(24,24);
@@ -1714,7 +1712,9 @@ class SPMDialog extends Dialog {
       catch(err){self.status.text=String(err);console.warningln(String(err));}
    };
    // Keep UI controls disabled while measuring, while allowing console Abort.
+   let processing=false;
    this.busy=function(b){
+      processing=b;
       if(b)self.previewPage.stop();
       for(const control of [self.parameters,self.previewPage,self.newImageButton,self.applyToSourceButton,
          self.newInstanceButton,self.previewButton,self.resetButton,self.helpButton,self.create,self.closeButton])
@@ -1722,7 +1722,7 @@ class SPMDialog extends Dialog {
    };
    /** Compute the same full-resolution mask as Create, then display an 8-bit
     * snapshot. No preview window survives this call, including on error/abort.
-    * This is explicit refresh, not continuous processing on every slider change.
+    * Both the Preview tab and the magnifier use this calculation.
     */
    this.updatePreview=function() {
       self.clearPreview();
@@ -1739,10 +1739,24 @@ class SPMDialog extends Dialog {
       }catch(err){self.clearPreview();throw err;}
       finally{if(temporary)temporary.forceClose();}
    };
-   this.previewButton.onClick=function() {
+   const calculatePreview=()=>{
+      // Analysis processes UI events. A tab change during a preview or an
+      // output operation must not start another analysis.
+      if(processing)return;
+      const view=self.views.currentView;
+      if(!view || view.isNull) {
+         self.status.text="Select an open source image in Settings.";
+         return;
+      }
       self.busy(true);console.show();console.abortEnabled=true;
+      self.status.text="Calculating preview...";
       try{self.updatePreview();}catch(err){self.status.text=String(err);console.warningln(String(err));}
       finally{console.abortEnabled=false;self.busy(false);}
+   };
+   this.previewButton.onClick=calculatePreview;
+   this.previewPage.onShow=()=>{
+      if(self.frames)self.previewPage.refresh();
+      else calculatePreview();
    };
    this.executeOutput=function(action){
       self.busy(true);console.show();console.abortEnabled=true;

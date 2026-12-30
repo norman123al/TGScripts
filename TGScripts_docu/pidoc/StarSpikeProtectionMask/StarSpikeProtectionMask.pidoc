@@ -11,7 +11,7 @@ Star Spike Protection Mask creates a full-size grayscale mask that protects brig
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.16.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.16.8 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
 }
 
 \usage {
@@ -19,9 +19,9 @@ Star Spike Protection Mask 1.16.7 runs with the V8 scripting engine. Curvelet as
 
 2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.
 
-3. Click the magnifier to open Preview. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.
+3. Open the Preview tab to calculate the mask automatically. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.
 
-4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.
+4. Adjust Minimum bright-core area to include fewer or more stars. Return to Preview to see the result.
 
 5. Adjust Core radius to change only the central profiles. To expand protection around both cores and spikes, try Grow protected area = 2 pixels. Add blur only if you want softer transitions.
 
@@ -42,7 +42,7 @@ Click the plus sign in the title bar to fill the PixInsight workspace. Click it 
 
 Triangle: New instance: drag to the workspace to store the current settings.
 
-Magnifier: Update preview and selected-star count.
+Click the magnifier to recalculate the preview and selected-star count, even when a preview is already available.
 
 Green checkmark: Create the full-resolution mask and optionally save it.
 
@@ -52,7 +52,7 @@ Click the picture with a pencil to apply spike removal directly to the selected 
 
 Red cross: Close the dialog.
 
-Reset symbol: Restore all parameter defaults, keeping the selected source image. Clear the preview and return to Settings; click the magnifier to recalculate. Saved instance icons are unchanged.
+Reset restores the defaults, keeps the selected source image and returns to Settings. Opening Preview again recalculates the mask. Saved instance icons are unchanged.
 
 Documentation icon: Open the built-in help.
 }
@@ -149,7 +149,7 @@ Show a save dialog after interactive mask creation. If disabled, save the genera
 }
 
 \section {Preview and source comparison} {
-The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.
+Opening Preview calculates the full-resolution mask, including growth and blur. If a preview is already available, the tab reuses it. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.
 
 Below the preview, the controls on the right are Split view, Interval (s), Play and Step forward. Click Split view to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
 
@@ -167,7 +167,7 @@ Local contrast starts off. It applies a local Laplacian filter to the source and
 
 The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns off Display STF and Local contrast and returns to a single frame with the divider centered for the next split.
 
-Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.
+Changing a mask setting or selecting another source clears the preview. Return to Preview to recalculate it automatically, or click the magnifier to refresh it immediately. Each output button calculates a fresh mask from the current source and settings.
 }
 
 \section {Create or apply a spike-removed image} {

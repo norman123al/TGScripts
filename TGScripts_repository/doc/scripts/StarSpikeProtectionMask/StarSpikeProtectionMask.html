@@ -75,7 +75,7 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.16.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.16.8 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -202,8 +202,8 @@
    <div id="Usage">
 <p>1. Open your luminance, RGB or stars-only image and launch StarSpikeProtectionMask from Script &gt; TG Scripts.</p>
 <p>2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.</p>
-<p>3. Click the magnifier to open Preview. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.</p>
-<p>4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.</p>
+<p>3. Open the Preview tab to calculate the mask automatically. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.</p>
+<p>4. Adjust Minimum bright-core area to include fewer or more stars. Return to Preview to see the result.</p>
 <p>5. Adjust Core radius to change only the central profiles. To expand protection around both cores and spikes, try Grow protected area = 2 pixels. Add blur only if you want softer transitions.</p>
 <p>6. Click the green checkmark to create the mask. Save the XISF when prompted. Cancelling the save dialog leaves the generated image open.</p>
 <p>7. Assign the generated image as a mask to the matching target, enable masking and leave Invert Mask OFF. Inspect the mask overlay before applying your image process.</p>
@@ -225,12 +225,12 @@
 <p>Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. In Preview, compare the source with the mask or spike-removed image by dragging a divider or blinking between frames. Values in pixels refer to the full-resolution source at every preview zoom.</p>
 <p>Click the plus sign in the title bar to fill the PixInsight workspace. Click it again to restore the previous window size. In standard window mode, the plus sign is at the top right of the dialog and changes to a minus sign when the window fills the available screen.</p>
 <p>Triangle: New instance: drag to the workspace to store the current settings.</p>
-<p>Magnifier: Update preview and selected-star count.</p>
+<p>Click the magnifier to recalculate the preview and selected-star count, even when a preview is already available.</p>
 <p>Green checkmark: Create the full-resolution mask and optionally save it.</p>
 <p>Click the picture with a plus sign to create a new spike-removed image in a separate window.</p>
 <p>Click the picture with a pencil to apply spike removal directly to the selected source. PixInsight Undo restores the previous pixels in one step.</p>
 <p>Red cross: Close the dialog.</p>
-<p>Reset symbol: Restore all parameter defaults, keeping the selected source image. Clear the preview and return to Settings; click the magnifier to recalculate. Saved instance icons are unchanged.</p>
+<p>Reset restores the defaults, keeps the selected source image and returns to Settings. Opening Preview again recalculates the mask. Saved instance icons are unchanged.</p>
 <p>Documentation icon: Open the built-in help.</p>
    </div>
 </div>
@@ -239,7 +239,7 @@
    <h3 class="pidoc_sectionTitle">6&emsp;Preview and source comparison</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Preview_and_source_comparison', this );">[hide]</p>
    <div id="Preview_and_source_comparison">
-<p>The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.</p>
+<p>Opening Preview calculates the full-resolution mask, including growth and blur. If a preview is already available, the tab reuses it. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.</p>
 <p>Below the preview, the controls on the right are Split view, Interval (s), Play and Step forward. Click Split view to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.</p>
 <p>For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.</p>
 <p>At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.</p>
@@ -248,7 +248,7 @@
 <p>Enable <strong>Local contrast</strong> beside Display STF to inspect faint spike extensions. For linear images, turn on Display STF first. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.</p>
 <p>Local contrast starts off. It applies a local Laplacian filter to the source and spike-removed previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.</p>
 <p>The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns off Display STF and Local contrast and returns to a single frame with the divider centered for the next split.</p>
-<p>Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.</p>
+<p>Changing a mask setting or selecting another source clears the preview. Return to Preview to recalculate it automatically, or click the magnifier to refresh it immediately. Each output button calculates a fresh mask from the current source and settings.</p>
    </div>
 </div>
 
@@ -278,11 +278,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="Kmx2eTmZebANYy6N" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="HRPenlxcl0T9QbH9" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="Kmx2eTmZebANYy6N_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Kmx2eTmZebANYy6N', 'images/growth_0px_detail.png'); pidoc_hideGroup('Kmx2eTmZebANYy6N', 3); pidoc_setOpacity('Kmx2eTmZebANYy6N_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="Kmx2eTmZebANYy6N_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Kmx2eTmZebANYy6N', 'images/growth_2px_detail.png'); pidoc_hideGroup('Kmx2eTmZebANYy6N', 3); pidoc_setOpacity('Kmx2eTmZebANYy6N_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="Kmx2eTmZebANYy6N_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Kmx2eTmZebANYy6N', 'images/growth_5px_detail.png'); pidoc_hideGroup('Kmx2eTmZebANYy6N', 3); pidoc_setOpacity('Kmx2eTmZebANYy6N_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="HRPenlxcl0T9QbH9_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('HRPenlxcl0T9QbH9', 'images/growth_0px_detail.png'); pidoc_hideGroup('HRPenlxcl0T9QbH9', 3); pidoc_setOpacity('HRPenlxcl0T9QbH9_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="HRPenlxcl0T9QbH9_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('HRPenlxcl0T9QbH9', 'images/growth_2px_detail.png'); pidoc_hideGroup('HRPenlxcl0T9QbH9', 3); pidoc_setOpacity('HRPenlxcl0T9QbH9_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="HRPenlxcl0T9QbH9_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('HRPenlxcl0T9QbH9', 'images/growth_5px_detail.png'); pidoc_hideGroup('HRPenlxcl0T9QbH9', 3); pidoc_setOpacity('HRPenlxcl0T9QbH9_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -334,7 +334,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 15:10:26 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 16:14:12 UTC</p>
 </div>
 <br/>
 <br/>
