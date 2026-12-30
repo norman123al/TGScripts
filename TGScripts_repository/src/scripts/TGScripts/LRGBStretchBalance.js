@@ -6,12 +6,12 @@
 #include <pjsr/controls/ImageView.js>
 #include "lib/TGFileProtection.js"
 
-/* LRGB Stretch Balance 0.9.0 | TG Scripts | PixInsight 1.9.5+, V8
+/* LRGB Stretch Balance 0.9.1 | TG Scripts | PixInsight 1.9.5+, V8
  * All trials use hidden windows. Only the explicit Apply action edits the inputs.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.9.0';
+const LSB_VERSION = '0.9.1';
 const LSB_INSTANCE_FORMAT = 1;
 // Keep linked setups distinct so 0.7.1 cannot silently restore them by ID.
 const LSB_LINKED_FORMAT = 2;
@@ -1290,6 +1290,8 @@ class LSBDialog extends Dialog {
       this.tabs=new TabBox(this);
       const page=new Control(this.tabs);
       this.viewer=new ImageView(page);
+      // ImageView normally refits on every tab return. Only build() fits a new pair.
+      this.viewer.onShow=()=>this.viewer.scrollbox.viewport.update();
       this.viewer.setScaledMinSize(400,270);
       this.viewer.scrollbox.setScaledMinSize(100,80);
       this.viewer.statusMessage.wordWrapping=true;

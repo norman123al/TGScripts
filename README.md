@@ -68,7 +68,7 @@ Recreate saved process icons that reference an old script filename from the corr
 | [Linear Master Blend](#linear-master-blend) | Blend linear masters | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | [2026&#8209;10&#8209;11](https://github.com/norman123al/TGScripts/commit/ef4ec1a71eeec239043d9063dd1842ef24c656d0) | 2026&#8209;10&#8209;19 |
 | [LocalSupportMask](#localsupportmask) | Support deconvolution | 2.2.0 | Generates a local support mask for deconvolution deringing. | [2022&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/15ac1faff9c5c04d006ed4c4f3175070591d5601) | 2026&#8209;10&#8209;30 |
 | [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.20.1 | Inspect matched stars and save the setup and report together in a PixInsight library. | [2026&#8209;10&#8209;11](https://github.com/norman123al/TGScripts/commit/37ca868715c52376264f5172f0aeb61efea61b54) | 2026&#8209;12&#8209;29 |
-| [LRGB Stretch Balance](#lrgb-stretch-balance) | Match L and RGB stretches | 0.9.0 | Apply the protected LRGB combination or stretch L and RGB separately for later combination. | [2026&#8209;12&#8209;21](https://github.com/norman123al/TGScripts/commit/81aefd2a63030a607c5c15ed2888c401ba005eb5) | 2026&#8209;12&#8209;30 |
+| [LRGB Stretch Balance](#lrgb-stretch-balance) | Match L and RGB stretches | 0.9.1 | Apply the protected LRGB combination or stretch L and RGB separately for later combination. | [2026&#8209;12&#8209;21](https://github.com/norman123al/TGScripts/commit/81aefd2a63030a607c5c15ed2888c401ba005eb5) | 2026&#8209;12&#8209;30 |
 | [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | [2026&#8209;10&#8209;03](https://github.com/norman123al/TGScripts/commit/0a4570e0a6e52bd24713ed06cf22824a8c1c2e47) | 2026&#8209;10&#8209;04 |
 | [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.16.3 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | [2026&#8209;12&#8209;22](https://github.com/norman123al/TGScripts/commit/4401ccba97852380e4504e25088162a1f2ccfc86) | 2026&#8209;12&#8209;28 |
 | [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.18.7 | Builds adaptive masks with optional Curvelet assist for faint spike tips. Inspect faint spikes with Split view and optional Local contrast. | [2026&#8209;09&#8209;28](https://github.com/norman123al/TGScripts/commit/b8f753e4ce89eb5116abbac0a78ab4f9d06f2720) | 2026&#8209;12&#8209;30 |
@@ -245,13 +245,13 @@ Matches **stellar sharpness and halos in registered linear L and RGB images**, i
 
 ### LRGB Stretch Balance
 
-**Version:** 0.9.0 · **Last update:** 2026-12-30
+**Version:** 0.9.1 · **Last update:** 2026-12-30
 
 Combine registered, linear luminance and RGB images after calibration, denoising and deconvolution. For bin 1 luminance and bin 2 color, register RGB to the luminance grid first.
 
 - **Check the sky.** Inspect the automatic sky reference or choose a PixInsight preview on either image. The default background limit is 0.100.
 - **Match the stretches.** Start with automatic MultiscaleAdaptiveStretch settings or adjust L and RGB separately. LRGBCombination uses its default processing settings.
-- **Update the preview.** Click the magnifying glass for the first preview. With **Auto preview** enabled, the preview updates 0.6 seconds after the last processing edit. Clear the checkbox to update manually.
+- **Update the preview.** Click the magnifying glass for the first preview. With **Auto preview** enabled, the preview updates 0.6 seconds after the last processing edit. Clear the checkbox to update manually. For the same input pair, returning from **Measurements** keeps your zoom, pan and split divider.
 - **Inspect the color.** Blink the two LRGB views or drag the **Split view** divider across a bright star to compare them at the same zoom. Select **Protection difference** to see how much each pixel changed or **Protection by limit** to see which saturation limits it exceeded.
 - **Choose the output.** In **Contrast and output**, select **Output** below **Local contrast on L**. With **Replace RGB with LRGB**, the green check mark writes **Protected LRGB** to RGB and leaves L linear. Choose **Stretch L and RGB only** to apply MAS to both originals for later combination. You can change the output without rebuilding the preview.
 - **Compare local contrast.** On PixInsight 1.9.6 build 1727 or later, enable **Local contrast on L** to enhance detail after MAS. Use **Without local contrast** in Split view to compare the same stretches and saturation limits. The option is off by default and affects only the combined result.
