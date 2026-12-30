@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="126537605fea1faa22bd4d17f2dcec801e3408d7" type="script" releaseDate="20261229105705">
+      <package fileName="TGScripts_repository.tar.gz" sha1="66662ece20125ae36b67daeca16cbb85a75877b7" type="script" releaseDate="20261230190001">
          <title>
-            TGScripts - LRGB Deconvolution Match 1.20.1
+            TGScripts - Star halos, LRGB and trail masks
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,13 +39,16 @@
          </remove>
          <description>
             <p>
-               LRGB Deconvolution Match 1.20.1 improves stellar sharpening and halo matching for registered linear L and RGB images. Calibration can retry at a different halo setting when too few stars qualify. The script reuses luminance and star measurements and shows progress during optimization.
+               Star Spike Protection Mask 1.18.7 can include stellar halos in the mask and extract bright stars, halos and spikes onto a black background. Halo measurements now work in tight crops and when the star center lies outside the frame.
             </p>
             <p>
-               Drag the split-view divider or blink between images. Hover over the FWHM plot to read star widths, right-click to cycle through overlapping points and click to inspect a star. The preview and report identify stars with dark rings in the reference image.
+               Adjust the mask beside the live preview. Automatic updates wait for slider release and preserve zoom and position. The green checkmark opens the output dialog. New images remain open in PixInsight for you to save.
             </p>
             <p>
-               Save a Markdown report after the reference preview or a full match. Choose a PixInsight library (.xpsm) to keep the report and a reusable script setup together.
+               LRGB Stretch Balance 0.8.2 lets you apply the protected LRGB combination or stretch L and RGB separately for later combination. You can switch outputs without rebuilding the preview.
+            </p>
+            <p>
+               Subframe Quality Review 1.5.4 widens automatically measured satellite and hand-drawn trail masks by 30%, up to 200 pixels, to reduce residual trails in stacked images.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -54,4 +57,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-29T11:01:10.338Z" encoding="Base64">RbuM0ZETfTOoR8CYl3vW49ebXpmMN+FqR7VO3o0P3e1VoVMCjIs2fyXtZCdEVXr53OLYwgnFneXb22scA2/tDw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-30T19:04:45.764Z" encoding="Base64">ZxUh0f1W0NsIfhcho7inRt57vCvZnWLKgZJewVzjPUqym6Nn5/Gp3brCVvtXGwNwYdoZDrqUqdAjFHUYatmVAA==</Signature>
