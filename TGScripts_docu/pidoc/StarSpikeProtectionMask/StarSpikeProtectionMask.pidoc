@@ -11,7 +11,7 @@ Star Spike Protection Mask creates a full-size grayscale mask that protects brig
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.16.4 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.16.5 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
 }
 
 \usage {
@@ -149,7 +149,7 @@ Show a save dialog after interactive mask creation. If disabled, save the genera
 \section {Preview and source comparison} {
 The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.
 
-Click the Split view button above the preview to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
+Below the preview, the controls on the right are Split view, Interval (s), Play and Step forward. Click Split view to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
 
 For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.
 

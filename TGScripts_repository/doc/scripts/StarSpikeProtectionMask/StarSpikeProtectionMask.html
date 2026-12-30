@@ -75,7 +75,7 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.16.4 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.16.5 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -239,7 +239,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Preview_and_source_comparison', this );">[hide]</p>
    <div id="Preview_and_source_comparison">
 <p>The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.</p>
-<p>Click the Split view button above the preview to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.</p>
+<p>Below the preview, the controls on the right are Split view, Interval (s), Play and Step forward. Click Split view to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.</p>
 <p>For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.</p>
 <p>At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.</p>
 <p>Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or leaving the tab pauses playback.</p>
@@ -277,11 +277,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="8u1SKgheV7L5HH9e" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="sOojY0jBsLttdeDc" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="8u1SKgheV7L5HH9e_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8u1SKgheV7L5HH9e', 'images/growth_0px_detail.png'); pidoc_hideGroup('8u1SKgheV7L5HH9e', 3); pidoc_setOpacity('8u1SKgheV7L5HH9e_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="8u1SKgheV7L5HH9e_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8u1SKgheV7L5HH9e', 'images/growth_2px_detail.png'); pidoc_hideGroup('8u1SKgheV7L5HH9e', 3); pidoc_setOpacity('8u1SKgheV7L5HH9e_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="8u1SKgheV7L5HH9e_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8u1SKgheV7L5HH9e', 'images/growth_5px_detail.png'); pidoc_hideGroup('8u1SKgheV7L5HH9e', 3); pidoc_setOpacity('8u1SKgheV7L5HH9e_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="sOojY0jBsLttdeDc_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('sOojY0jBsLttdeDc', 'images/growth_0px_detail.png'); pidoc_hideGroup('sOojY0jBsLttdeDc', 3); pidoc_setOpacity('sOojY0jBsLttdeDc_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="sOojY0jBsLttdeDc_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('sOojY0jBsLttdeDc', 'images/growth_2px_detail.png'); pidoc_hideGroup('sOojY0jBsLttdeDc', 3); pidoc_setOpacity('sOojY0jBsLttdeDc_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="sOojY0jBsLttdeDc_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('sOojY0jBsLttdeDc', 'images/growth_5px_detail.png'); pidoc_hideGroup('sOojY0jBsLttdeDc', 3); pidoc_setOpacity('sOojY0jBsLttdeDc_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -333,7 +333,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-29 00:08:00 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 14:54:18 UTC</p>
 </div>
 <br/>
 <br/>

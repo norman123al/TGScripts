@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.16.4
+/* Star Spike Protection Mask 1.16.5
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.16.4";
+var SPM_VERSION = "1.16.5";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -1448,13 +1448,12 @@ class SPMComparisonPage extends Control {
       "Enhance faint detail in the source and spike-removed previews. For linear images, keep Display STF on. Detection, masks and outputs stay unchanged.":
       "Local contrast requires PixInsight 1.9.6 build 1727 or later.";
    this.viewer.appendTopControl(this.contrast);
-   this.split=new ToolButton(this.viewer);
+   this.split=new ToolButton(this);
    this.split.setScaledFixedSize(24,24);
    this.split.icon=this.scaledResource(CoreApplication.versionBuild>=1727?
       ":/real-time-preview/split-view.png":":/icons/window-split.png");
    this.split.checkable=true;this.split.checked=o.splitView;
    this.split.toolTip="Split view. Drag the divider to compare the source with the mask or spike-removed image. Play or Step swaps sides. Turn off to show the left image alone.";
-   this.viewer.appendTopControl(this.split);
    this.clearSplit=SPMInstallSplit(this,o);
    this.interval=new NumericEdit(this);
    this.interval.label.text="Interval (s)";
@@ -1542,8 +1541,9 @@ class SPMComparisonPage extends Control {
    this.onShow=()=>this.refresh();
    this.onHide=()=>{this.stop();this.clearSplit();};
    const row=new HorizontalSizer;row.spacing=8;
-   row.add(label);row.add(this.compare);row.addSpacing(8);
-   row.add(this.interval);row.add(this.play);row.add(this.step);row.addStretch();
+   row.add(label,0,Alignment.Center);row.add(this.compare,0,Alignment.Center);
+   row.addStretch();
+   for(const c of [this.split,this.interval,this.play,this.step])row.add(c,0,Alignment.Center);
    this.sizer=new VerticalSizer;this.sizer.margin=6;this.sizer.spacing=6;
    this.sizer.add(this.viewer,100);this.sizer.add(row);
    this.clear();
