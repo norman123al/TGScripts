@@ -6,12 +6,12 @@
 #include <pjsr/controls/ImageView.js>
 #include "lib/TGFileProtection.js"
 
-/* LRGB Stretch Balance 0.8.2 | TG Scripts | PixInsight 1.9.5+, V8
+/* LRGB Stretch Balance 0.9.0 | TG Scripts | PixInsight 1.9.5+, V8
  * All trials use hidden windows. Only the explicit Apply action edits the inputs.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.8.2';
+const LSB_VERSION = '0.9.0';
 const LSB_INSTANCE_FORMAT = 1;
 // Keep linked setups distinct so 0.7.1 cannot silently restore them by ID.
 const LSB_LINKED_FORMAT = 2;
@@ -27,6 +27,7 @@ const LSB_ENHANCED_LABEL = 'L with local contrast';
 const LSB_HAS_CONTRAST = CoreApplication.versionBuild>=1727 && typeof LocalContrastTransformation==='function';
 const LSB_LIMIT_COLORS = [0,0xffb000,0x00dfff,0xff45c8]; // none, absolute, increase, both
 const LSB_BLINK_INTERVAL = 0.75;
+const LSB_REFRESH_DELAY = 0.6;
 const LSB_TITLE = 'LRGB Stretch Balance';
 const LSB_FILE = #__FILE__;
 const LSB_SCALES = [8,16,32,64,128,256,512,1024];
@@ -703,10 +704,15 @@ function lsbBox(parent,title) {
    c.sizer=new VerticalSizer; c.sizer.margin=9; c.sizer.spacing=6;
    return c;
 }
-function lsbChoice(parent,items) {
+function lsbChoice(parent,items,width) {
    const c=new ComboBox(parent);
    for (const item of items) c.addItem(item);
    c.currentItem=0;
+   if (width) c.setFixedWidth(width);
+   else {
+      c.adjustToContents();
+      c.setFixedWidth();
+   }
    return c;
 }
 function lsbButton(parent,icon,action) {
@@ -753,8 +759,8 @@ function lsbInstallSplit(dialog) {
    const resize=new Cursor(StdCursor.HorizontalSize);
    let drag=null, cursor=null, reduced=null;
    function layout() {
-      if (!dialog.split.checked || !dialog.review || !view.isValid) return null;
-      const bitmap=dialog.review.frames[dialog.comparisonFrame];
+      if (!dialog.split.checked || !view.isValid) return null;
+      const bitmap=dialog.review ? dialog.review.frames[dialog.comparisonFrame] : dialog.pendingSplit;
       if (!bitmap) return null;
       const origin=view.imageToViewport(0,0), end=view.imageToViewport(bitmap.width,bitmap.height);
       const left=Math.max(0,origin.x), right=Math.min(vp.width,end.x);
@@ -877,6 +883,7 @@ function lsbValidateInstance(saved) {
       if (typeof value!=='boolean') errors.push(label+' must be on or off.');
    }
    flag('Automatic mode',saved.auto);
+   if ('autoPreview' in saved) flag('Auto preview',saved.autoPreview);
    const validLimit=range('Background',saved.ceiling,LSB_RANGES.ceiling);
    range('Saturation',saved.saturation,LSB_RANGES.saturation);
    range('Max. saturation increase',saved.rise,LSB_RANGES.unit);
@@ -1159,6 +1166,13 @@ class LSBDialog extends Dialog {
       this.autoDefaultButton=false;
       this.running=false;
       this.review=null;
+      this.refreshPending=false;
+      this.pendingSplit=null;
+      this.refreshTimer=new Timer(LSB_REFRESH_DELAY,false,this);
+      this.refreshTimer.onTimeout=()=>{
+         if (this.refreshPending && this.autoPreview.checked && this.visible && !this.running && !this.review)
+            this.build(true);
+      };
       this.timer=new Timer(LSB_BLINK_INTERVAL,false,this);
       this.timer.onTimeout=()=>{
          if (!this.blinking || !this.review || this.running) return;
@@ -1185,8 +1199,9 @@ class LSBDialog extends Dialog {
          n.toolTip=tip; n.onValueUpdated=()=>this.invalidate();
          return n;
       };
+      const selectorLabelWidth=this.font.width('Sky reference')+Math.round(9*scale);
       const addField=(g,label,field)=>{
-         const t=lsbLabel(g,label,this.font.width('Sky reference')+Math.round(9*scale));
+         const t=lsbLabel(g,label,selectorLabelWidth);
          field.setScaledMinWidth(100);
          g.sizer.add(lsbRow(t,[field,100]));
       };
@@ -1201,18 +1216,10 @@ class LSBDialog extends Dialog {
       this.roi.toolTip='Automatic selects one dim, uniform region from 100 candidates across L, R, G and B. Both MAS stretches use the same rectangle. Select Sky reference below the image to see it, or choose an existing preview here to override it.';
       addField(g,'Sky reference',this.roi);
       this.panel.sizer.add(g);
-      g=lsbBox(this.panel,'Protection limits');
-      this.ceiling=number(g,LSB_RANGES.ceiling,'Maximum reference median, checked for stretched L and each RGB channel before and after the merge.');
-      this.saturation=number(g,LSB_RANGES.saturation,'Maximum HSV saturation in the protected LRGB combination. Separate stretches are unaffected.');
-      this.rise=number(g,LSB_RANGES.unit,'Limit the increase over the stretched RGB saturation at each pixel. Zero allows no increase. One uses only the absolute limit.');
-      g.sizer.add(lsbRow(lsbLabel(g,'Background'),null,this.ceiling));
-      g.sizer.add(lsbRow(lsbLabel(g,'Saturation'),null,this.saturation));
-      g.sizer.add(lsbRow(lsbLabel(g,'Max. saturation increase'),null,this.rise));
-      this.panel.sizer.add(g);
       g=lsbBox(this.panel,'MultiscaleAdaptiveStretch');
       this.mode=lsbChoice(g,['Automatic','Manual']);
       this.mode.toolTip='Automatic estimates both stretches. Choose Manual after a preview to refine the measured settings.';
-      g.sizer.add(lsbRow(lsbLabel(g,'Settings'),[this.mode,100]));
+      g.sizer.add(lsbRow(lsbLabel(g,'Settings',selectorLabelWidth),this.mode,null));
       this.manual=new Control(g);
       this.manual.sizer=new VerticalSizer;
       this.manual.sizer.spacing=5;
@@ -1239,7 +1246,7 @@ class LSBDialog extends Dialog {
          for (let i=0;i<2;++i) {
             let c;
             if (k==='scale') {
-               c=lsbChoice(m,LSB_SCALES.map(String)); c.setFixedWidth(fieldWidth); c.toolTip=tip;
+               c=lsbChoice(m,LSB_SCALES.map(String),fieldWidth); c.toolTip=tip;
                c.onItemSelected=()=>this.invalidate();
             } else c=number(m,k==='target' ? LSB_RANGES.target : LSB_RANGES.unit,tip);
             controls.push(c);
@@ -1256,6 +1263,14 @@ class LSBDialog extends Dialog {
       m.sizer.add(this.mask);
       g.sizer.add(m);
       this.panel.sizer.add(g);
+      g=lsbBox(this.panel,'Protection limits');
+      this.ceiling=number(g,LSB_RANGES.ceiling,'Maximum reference median, checked for stretched L and each RGB channel before and after the merge.');
+      this.saturation=number(g,LSB_RANGES.saturation,'Maximum HSV saturation in the protected LRGB combination. Separate stretches are unaffected.');
+      this.rise=number(g,LSB_RANGES.unit,'Limit the increase over the stretched RGB saturation at each pixel. Zero allows no increase. One uses only the absolute limit.');
+      g.sizer.add(lsbRow(lsbLabel(g,'Background'),null,this.ceiling));
+      g.sizer.add(lsbRow(lsbLabel(g,'Saturation'),null,this.saturation));
+      g.sizer.add(lsbRow(lsbLabel(g,'Max. saturation increase'),null,this.rise));
+      this.panel.sizer.add(g);
       g=lsbBox(this.panel,'Contrast and output');
       this.localContrast=new CheckBox(g);
       this.localContrast.text='Local contrast on L';
@@ -1267,8 +1282,6 @@ class LSBDialog extends Dialog {
       this.contrastAmount=number(g,LSB_RANGES.contrast,'Local contrast strength on stretched L. Start at 0.25 and check noise, star cores and color before applying.');
       g.sizer.add(lsbRow(this.localContrast,null,lsbLabel(g,'Amount'),this.contrastAmount));
       this.output=lsbChoice(g,['Replace RGB with LRGB','Stretch L and RGB only']);
-      this.output.adjustToContents();
-      this.output.setFixedWidth();
       this.output.toolTip='Choose what the green check mark applies. You can change the output after building a preview.';
       this.output.onItemSelected=()=>{this.outputStatus();this.sync();};
       g.sizer.add(lsbRow(lsbLabel(g,'Output'),null,this.output));
@@ -1281,8 +1294,6 @@ class LSBDialog extends Dialog {
       this.viewer.scrollbox.setScaledMinSize(100,80);
       this.viewer.statusMessage.wordWrapping=true;
       this.compare=lsbChoice(page,[...LSB_LABELS,LSB_CONTRAST_LABEL,LSB_ENHANCED_LABEL]);
-      this.compare.adjustToContents();
-      this.compare.setFixedWidth();
       this.compare.toolTip='Select the displayed image or the left side in Split view. Protection difference shows the size of each correction. Protection by limit shows why it was made. '+LSB_LIMIT_TIP+' Sky reference outlines the shared background region in yellow.';
       this.split=lsbButton(page,CoreApplication.versionBuild>=1727 ?
          ':/real-time-preview/split-view.png' : ':/icons/window-split.png',()=>{
@@ -1340,6 +1351,7 @@ class LSBDialog extends Dialog {
          if (button!==MouseButton.Left || this.running) return;
          this.instance.hasFocus=true;
          this.instance.pushed=false;
+         this.refreshTimer.stop();
          this.setBlinking(false);
          try {
             this.exportInstance();
@@ -1347,21 +1359,26 @@ class LSBDialog extends Dialog {
          } catch(e) {
             new MessageBox('Could not create a process icon.\n\n'+(e.message || String(e)),
                this.windowTitle,StdIcon.Warning,StdButton.Ok).execute();
-         }
+         } finally { this.schedulePreview(); }
       };
       if (CoreApplication.versionBuild>=1727) {
          this.library=lsbButton(this,':/library/library-icon.png',()=>{
             if (this.running) return;
+            this.refreshTimer.stop();
             this.setBlinking(false);
             try {
                if (new LSBLibraryDialog(this).execute())
                   this.status.text='Library saved. Open the .xpsm file in PixInsight, then open both linear images before running a setup.';
             } catch(e) {
                this.status.text='Could not open Save library. '+(e.message || String(e));
-            }
+            } finally { this.schedulePreview(); }
          });
          this.library.toolTip='Save library. Export settings, optional image references and notes to a PixInsight library (.xpsm).';
       }
+      this.autoPreview=new CheckBox(this);
+      this.autoPreview.text='Auto preview';
+      this.autoPreview.toolTip='After the first preview, update it 0.6 seconds after the last processing edit. Turn off to refresh manually with the magnifying glass.';
+      this.autoPreview.onCheck=()=>this.schedulePreview();
       this.preview=lsbButton(this,':/toolbar/view-zoom.png',()=>this.build());
       this.preview.toolTip='Build preview from temporary copies of L and RGB. Both input images stay unchanged.';
       this.apply=lsbButton(this,':/process-interface/execute.png',()=>this.accept());
@@ -1370,25 +1387,37 @@ class LSBDialog extends Dialog {
          else this.cancel();
       });
       this.reset=lsbButton(this,':/process-interface/reset.png',()=>this.defaults());
-      this.reset.toolTip='Restore defaults and discard the result. Keep the two input selections.';
-      this.help=lsbButton(this,':/process-interface/browse-documentation.png',lsbHelp);
+      this.reset.toolTip='Restore defaults, keep both input selections and refresh an existing preview.';
+      this.help=lsbButton(this,':/process-interface/browse-documentation.png',()=>{
+         this.refreshTimer.stop();
+         this.setBlinking(false);
+         try { lsbHelp(); } finally { this.schedulePreview(); }
+      });
       this.help.toolTip='Open the user guide.';
       this.sizer=new VerticalSizer; this.sizer.margin=10; this.sizer.spacing=8;
       this.sizer.add(lsbRow(this.panel,[this.tabs,100]),100);
       this.sizer.add(this.status);
-      this.sizer.add(lsbRow(this.instance,...(this.library?[this.library]:[]),this.reset,null,
-         this.preview,this.apply,this.closeButton,this.help));
+      const buttons=lsbRow(this.instance,...(this.library?[this.library]:[]),this.reset,null);
+      buttons.add(this.autoPreview,0,Alignment.Center);
+      buttons.addSpacing(8);
+      for (const c of [this.preview,this.apply,this.closeButton,this.help]) buttons.add(c);
+      this.sizer.add(buttons);
       this.l.onViewSelected=this.rgb.onViewSelected=()=>{
          // Carry a one-input reference across selection of its partner only.
          const completing=this.singleInput && lsbExists(this.l.currentView) && lsbExists(this.rgb.currentView);
          const r=completing ? this.regions[this.roi.currentItem] : null;
          this.references(r,r ? this.roi.itemText(this.roi.currentItem) : '');
-         this.invalidate();
+         this.invalidate(false);
          if (r && !this.roi.currentItem)
             this.status.text='Sky reference reset to Automatic. Check that the selected images share the same pixel grid.';
       };
       this.roi.onItemSelected=this.mode.onItemSelected=this.enhance.onCheck=this.mask.onCheck=()=>this.invalidate();
-      this.onClose=()=>{if (this.running) { this.interrupted=true; return false; } this.setBlinking(false); return true;};
+      this.onShow=()=>this.schedulePreview();
+      this.onHide=()=>{this.refreshTimer.stop();this.setBlinking(false);};
+      this.onClose=()=>{
+         if (this.running) { this.interrupted=true; return false; }
+         this.refreshTimer.stop(); this.setBlinking(false); return true;
+      };
       this.defaults();
       if (saved) this.restoreInstance(saved);
       this.adjustToContents();
@@ -1399,7 +1428,8 @@ class LSBDialog extends Dialog {
 
    instanceSettings() {
       const input=v=>lsbExists(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
-      const saved={formatVersion:LSB_INSTANCE_FORMAT,...this.options(),lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
+      const saved={formatVersion:LSB_INSTANCE_FORMAT,...this.options(),autoPreview:this.autoPreview.checked,
+         lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
          interval:this.blinkInterval.value,comparison:this.compare.itemText(this.comparisonFrame),
          split:this.split.checked,splitPosition:this.splitPosition};
       if (this.output.currentItem===1) {
@@ -1415,6 +1445,8 @@ class LSBDialog extends Dialog {
    restoreInstance(saved) {
       // Check direct restores as well as icons decoded from Parameters.
       saved=lsbValidateInstance(saved);
+      this.dispose();
+      this.autoPreview.checked=saved.autoPreview ?? true;
       const missing=[];
       for (const [list,ref,color] of [[this.l,saved.lView,false],[this.rgb,saved.rgbView,true]]) {
          if (!ref) {
@@ -1507,6 +1539,7 @@ class LSBDialog extends Dialog {
    defaults() {
       if (this.running) return;
       const o=lsbDefaults();
+      this.autoPreview.checked=true;
       this.references();
       this.mode.currentItem=0;
       this.output.currentItem=0;
@@ -1514,11 +1547,30 @@ class LSBDialog extends Dialog {
       this.split.checked=false; this.splitPosition=0.5;
       this.setBlinkInterval(LSB_BLINK_INTERVAL);
       this.ceiling.setValue(o.ceiling); this.saturation.setValue(o.saturation); this.rise.setValue(o.rise);
-      this.setParameters(o); this.invalidate();
+      this.setParameters(o); this.invalidate(false);
    }
-   invalidate() {
+   // Only an edit to a previously built preview can arm the one-shot timer.
+   // Read the latest controls at timeout, never a captured plan or image.
+   schedulePreview() {
+      this.refreshTimer.stop();
+      if (!this.refreshPending || this.running || !this.visible || this.review) return;
+      if (!this.autoPreview.checked) {
+         this.status.text='Click the magnifying glass to update the preview.';
+         return;
+      }
+      try {
+         lsbValidate(this.l.currentView,this.rgb.currentView,this.options());
+      } catch(e) {
+         this.status.text=e.message || String(e);
+         return;
+      }
+      this.status.text='Waiting for preview update…';
+      this.refreshTimer.start();
+   }
+   invalidate(keepDisplay=true) {
       if (this.running) return;
-      this.dispose();
+      this.refreshPending=this.refreshPending || !!this.review;
+      this.releaseReview(keepDisplay);
       if (this.localContrast.checked) {
          if (this.compare.numberOfItems===LSB_WITHOUT_CONTRAST) {
             this.compare.addItem(LSB_CONTRAST_LABEL);
@@ -1527,15 +1579,18 @@ class LSBDialog extends Dialog {
       } else {
          while (this.compare.numberOfItems>LSB_WITHOUT_CONTRAST) this.compare.removeItem(LSB_WITHOUT_CONTRAST);
          if (this.comparisonFrame>=LSB_WITHOUT_CONTRAST) this.comparisonFrame=1;
+         if (this.frame>=LSB_WITHOUT_CONTRAST) this.frame=1;
       }
       this.report.clear();
-      this.viewer.setStatusMessage('Click the magnifying glass below.');
+      this.viewer.setStatusMessage(this.viewer.isValid ? 'Preview out of date' : 'Click the magnifying glass below.');
       this.summary.useRichText=false;
       this.summary.toolTip='';
-      this.summary.text='Choose Protection difference to see the size of corrections or Protection by limit to see which limits were exceeded.';
+      this.summary.text=this.refreshPending ? '' :
+         'Choose Protection difference to see the size of corrections or Protection by limit to see which limits were exceeded.';
       this.status.text='Use aligned, linear images on the same pixel grid. Build a preview to review the stretches and combination.';
       this.outputStatus();
       this.sync();
+      this.schedulePreview();
    }
    outputReady() {
       return lsbSkyOK(this.review,this.output.currentItem===1);
@@ -1561,7 +1616,7 @@ class LSBDialog extends Dialog {
       this.amount.enabled=this.boost.enabled=this.mask.enabled=this.enhance.checked;
       for (let i=0;i<2;++i) this.fields.scale[i].enabled=this.fields.recovery[i].value>0;
       this.preview.enabled=!busy && !!lsbExists(this.l.currentView) && !!lsbExists(this.rgb.currentView);
-      this.blinkInterval.enabled=!busy;
+      this.autoPreview.enabled=this.blinkInterval.enabled=!busy;
       this.compare.enabled=this.split.enabled=this.play.enabled=this.step.enabled=ready;
       this.output.enabled=!busy;
       this.apply.enabled=ready && this.outputReady() && !this.review.applied;
@@ -1575,14 +1630,17 @@ class LSBDialog extends Dialog {
       if (!this.review) return;
       const frames=this.review.frames;
       if (index!==0) this.comparisonFrame=index;
-      if (index===LSB_LIMITS && !frames[index]) {
+      // In a reversed split the selected frame is zero, but the comparison
+      // still needs its newly computed map on the other side.
+      const split=this.split.checked, display=split ? this.comparisonFrame : index;
+      if (display===LSB_LIMITS && !frames[display]) {
          const gray=frames[LSB_DIFFERENCE];
-         frames[index]=this.review.limitMask ? lsbLimitFrame(gray,this.review.limitMask) : new Bitmap(gray);
+         frames[display]=this.review.limitMask ? lsbLimitFrame(gray,this.review.limitMask) : new Bitmap(gray);
          this.review.limitMask=null;
       }
-      if (index===LSB_SKY && !frames[index]) {
-         frames[index]=new Bitmap(frames[0]);
-         const g=new Graphics(frames[index]);
+      if (display===LSB_SKY && !frames[display]) {
+         frames[display]=new Bitmap(frames[0]);
+         const g=new Graphics(frames[display]);
          try {
             const r=lsbRect(this.review.plan.roi), width=Math.max(2,Math.round(frames[0].width/450));
             g.strokeRect(r,new Pen(0xff171717,width+2));
@@ -1591,7 +1649,7 @@ class LSBDialog extends Dialog {
       }
       this.frame=index;
       this.compare.currentItem=index;
-      const split=this.split.checked, base=split ? 0 : index;
+      const base=split ? 0 : index;
       if (this.baseFrame!==base) {
          this.viewer.regenerate(frames[base]);
          this.baseFrame=base;
@@ -1600,7 +1658,6 @@ class LSBDialog extends Dialog {
          'Left · '+this.compare.itemText(index)+'    |    Right · '+this.compare.itemText(index===0 ? this.comparisonFrame : 0) :
          this.compare.itemText(index)+'    ·    '+frames[index].width+' × '+frames[index].height+' px');
       const r=this.review, g=r.guard, fraction=lsbPercent(g.changed,g.total);
-      const display=split ? this.comparisonFrame : index;
       this.summary.useRichText=display===LSB_LIMITS;
       this.summary.toolTip=display===LSB_LIMITS ? LSB_LIMIT_TIP : '';
       if (!g.changed && (display===LSB_LIMITS || display===LSB_DIFFERENCE))
@@ -1683,11 +1740,15 @@ class LSBDialog extends Dialog {
       CoreApplication.processEvents();
       if (this.interrupted || console.abortRequested) throw new Error('Stopped. The inputs are unchanged.');
    }
-   build() {
+   build(automatic=false) {
       if (this.running) return;
-      this.invalidate();
       this.running=true; this.interrupted=false;
-      this.tabs.currentPageIndex=0;
+      this.refreshPending=false;
+      this.releaseReview(true);
+      this.report.clear();
+      this.summary.text='';
+      this.viewer.setStatusMessage('Updating preview…');
+      if (!automatic) this.tabs.currentPageIndex=0;
       this.sync();
       const abort=console.abortEnabled;
       try {
@@ -1695,14 +1756,22 @@ class LSBDialog extends Dialog {
          const o=this.options();
          this.review=lsbBuild(this.l.currentView,this.rgb.currentView,o,m=>this.progress(m));
          if (o.auto) this.setParameters(this.review.plan);
-         this.viewer.setImage(this.review.frames[0]);
-         this.baseFrame=0;
-         this.viewer.zoomToFit();
-         this.showFrame(this.split.checked ? this.comparisonFrame : 0);
+         this.releaseSplit();
+         if (this.viewer.isValid) {
+            // Regenerate the same frame at the existing zoom and pan.
+            this.baseFrame=-1;
+            this.showFrame(this.frame);
+         } else {
+            this.viewer.setImage(this.review.frames[0]);
+            this.baseFrame=0;
+            this.viewer.zoomToFit();
+            this.showFrame(this.split.checked ? this.comparisonFrame : 0);
+         }
          this.measurements();
          this.outputStatus();
       } catch(e) {
          this.dispose();
+         this.viewer.setStatusMessage('Click the magnifying glass below.');
          this.status.text=e.message || String(e);
          console.warningln(LSB_TITLE+' — '+this.status.text);
       } finally {
@@ -1725,18 +1794,34 @@ class LSBDialog extends Dialog {
          this.ok();
       } catch(e) {
          this.running=false;
-         this.invalidate();
+         this.dispose();
+         this.invalidate(false);
          this.status.text=e.message || String(e);
       }
    }
-   dispose() {
-      this.timer.stop();
+   releaseSplit() {
       this.clearSplit();
-      this.viewer.clear();
+      if (this.pendingSplit) { this.pendingSplit.clear(); this.pendingSplit=null; }
+   }
+   releaseReview(keepDisplay) {
+      this.refreshTimer.stop();
+      // Retain only the displayed bitmaps. Release the full-resolution
+      // output immediately so Apply and library export cannot use it.
+      if (!keepDisplay) {
+         this.releaseSplit();
+         this.viewer.clear();
+         this.compare.currentItem=0;
+      } else if (this.review && this.split.checked) {
+         this.pendingSplit=this.review.frames[this.comparisonFrame];
+         this.review.frames[this.comparisonFrame]=null;
+      }
       lsbDispose(this.review);
       this.review=null;
-      this.compare.currentItem=0;
       this.setBlinking(false);
+   }
+   dispose() {
+      this.refreshPending=false;
+      this.releaseReview(false);
    }
 }
 
