@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="66662ece20125ae36b67daeca16cbb85a75877b7" type="script" releaseDate="20261230190001">
+      <package fileName="TGScripts_repository.tar.gz" sha1="efffa426a8a419b96e080165cbc0b2c07f0b89e5" type="script" releaseDate="20261230215430">
          <title>
-            TGScripts - Star halos, LRGB and trail masks
+            TGScripts - Star halos, LRGB and trail masks + Astro Bucket List 1.5.6
          </title>
          <remove>
             src/scripts/TGScripts
@@ -51,10 +51,13 @@
                Subframe Quality Review 1.5.4 widens automatically measured satellite and hand-drawn trail masks by 30%, up to 200 pixels, to reduce residual trails in stacked images.
             </p>
             <p>
+               Astro Bucket List 1.5.6 labels the apparent size fields Major and Minor in the Add object and Edit object dialogs. You can enter the diameters in either order. The larger value is automatically assigned to Major and the smaller to Minor. The position angle stays unchanged.
+            </p>
+            <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
             </p>
          </description>
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-30T19:04:45.764Z" encoding="Base64">ZxUh0f1W0NsIfhcho7inRt57vCvZnWLKgZJewVzjPUqym6Nn5/Gp3brCVvtXGwNwYdoZDrqUqdAjFHUYatmVAA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-30T21:58:06.895Z" encoding="Base64">2kxg0iyG3LEkR8Cy7vkYbai9ERPgjvjfdgGmCQWoNksrjA5KxpMr/8Ry+bsdqqAYG0HFG0ai9QCFzixumnM0Bw==</Signature>
