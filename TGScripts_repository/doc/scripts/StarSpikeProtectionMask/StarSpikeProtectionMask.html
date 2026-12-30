@@ -75,7 +75,7 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.16.5 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.16.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -223,6 +223,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Interface_and_symbol_buttons', this );">[hide]</p>
    <div id="Interface_and_symbol_buttons">
 <p>Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. In Preview, compare the source with the mask or spike-removed image by dragging a divider or blinking between frames. Values in pixels refer to the full-resolution source at every preview zoom.</p>
+<p>Click the plus sign in the title bar to fill the PixInsight workspace. Click it again to restore the previous window size. In standard window mode, the plus sign is at the top right of the dialog and changes to a minus sign when the window fills the available screen.</p>
 <p>Triangle: New instance: drag to the workspace to store the current settings.</p>
 <p>Magnifier: Update preview and selected-star count.</p>
 <p>Green checkmark: Create the full-resolution mask and optionally save it.</p>
@@ -243,10 +244,10 @@
 <p>For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.</p>
 <p>At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.</p>
 <p>Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or leaving the tab pauses playback.</p>
-<p>Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness.</p>
-<p>Enable <strong>Local contrast</strong> beside Display STF to inspect faint spike extensions. For linear images, keep Display STF on. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.</p>
+<p>Display STF above the preview is off by default. Turn it on to preview a linear image with the source view's screen transfer function. If the source STF is neutral, the script calculates AutoSTF from the original source. Both image previews use the same stretch. The mask is displayed at its original brightness.</p>
+<p>Enable <strong>Local contrast</strong> beside Display STF to inspect faint spike extensions. For linear images, turn on Display STF first. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.</p>
 <p>Local contrast starts off. It applies a local Laplacian filter to the source and spike-removed previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.</p>
-<p>The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns Local contrast off and returns to a single frame with the divider centered for the next split.</p>
+<p>The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns off Display STF and Local contrast and returns to a single frame with the divider centered for the next split.</p>
 <p>Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.</p>
    </div>
 </div>
@@ -277,11 +278,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="sOojY0jBsLttdeDc" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="Kmx2eTmZebANYy6N" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="sOojY0jBsLttdeDc_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('sOojY0jBsLttdeDc', 'images/growth_0px_detail.png'); pidoc_hideGroup('sOojY0jBsLttdeDc', 3); pidoc_setOpacity('sOojY0jBsLttdeDc_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="sOojY0jBsLttdeDc_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('sOojY0jBsLttdeDc', 'images/growth_2px_detail.png'); pidoc_hideGroup('sOojY0jBsLttdeDc', 3); pidoc_setOpacity('sOojY0jBsLttdeDc_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="sOojY0jBsLttdeDc_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('sOojY0jBsLttdeDc', 'images/growth_5px_detail.png'); pidoc_hideGroup('sOojY0jBsLttdeDc', 3); pidoc_setOpacity('sOojY0jBsLttdeDc_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="Kmx2eTmZebANYy6N_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Kmx2eTmZebANYy6N', 'images/growth_0px_detail.png'); pidoc_hideGroup('Kmx2eTmZebANYy6N', 3); pidoc_setOpacity('Kmx2eTmZebANYy6N_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="Kmx2eTmZebANYy6N_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Kmx2eTmZebANYy6N', 'images/growth_2px_detail.png'); pidoc_hideGroup('Kmx2eTmZebANYy6N', 3); pidoc_setOpacity('Kmx2eTmZebANYy6N_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="Kmx2eTmZebANYy6N_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Kmx2eTmZebANYy6N', 'images/growth_5px_detail.png'); pidoc_hideGroup('Kmx2eTmZebANYy6N', 3); pidoc_setOpacity('Kmx2eTmZebANYy6N_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -333,7 +334,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 14:54:18 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 15:10:26 UTC</p>
 </div>
 <br/>
 <br/>

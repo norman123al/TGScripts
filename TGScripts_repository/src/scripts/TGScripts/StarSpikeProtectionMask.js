@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.16.5
+/* Star Spike Protection Mask 1.16.7
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source snapshot -> connected cores -> measured spikes -> mask -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.16.5";
+var SPM_VERSION = "1.16.7";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -205,7 +205,7 @@ function SPMOptions() {
    this.growRadius = 0;
    this.blurSigma = 0;
    this.saveAsXisf = true;
-   this.sourceSTF = true;
+   this.sourceSTF = false;
    this.localContrast = false;
    this.blinkInterval = .75;
    this.compareRemoval = false;
@@ -1445,7 +1445,7 @@ class SPMComparisonPage extends Control {
    this.contrast.text="Local contrast";
    this.contrast.checked=this.hasLocalContrast && o.localContrast;
    this.contrast.toolTip=this.hasLocalContrast?
-      "Enhance faint detail in the source and spike-removed previews. For linear images, keep Display STF on. Detection, masks and outputs stay unchanged.":
+      "Enhance faint detail in the source and spike-removed previews. For linear images, turn on Display STF. Detection, masks and outputs stay unchanged.":
       "Local contrast requires PixInsight 1.9.6 build 1727 or later.";
    this.viewer.appendTopControl(this.contrast);
    this.split=new ToolButton(this);
@@ -1573,6 +1573,8 @@ class SPMDialog extends Dialog {
    // Install the real invalidation handler only after the preview exists.
    this.invalidate=function(){};
    this.windowTitle="Star Spike Protection Mask "+SPM_VERSION;
+   this.userResizable=true;
+   this.userMaximizable=true;
    this.tabs=new TabBox(this);
    this.parameters=new Control(this.tabs);
    // Native titled GroupBoxes follow BBStarReduction's layout convention:
@@ -1782,9 +1784,35 @@ class SPMDialog extends Dialog {
    buttons.add(this.newImageButton);buttons.add(this.applyToSourceButton);buttons.addSpacing(8);
    buttons.add(this.create);buttons.add(this.closeButton);buttons.add(this.resetButton);buttons.add(this.helpButton);
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=10;
-   this.sizer.add(this.help);this.sizer.add(this.tabs,100);this.sizer.add(this.status);this.sizer.add(buttons);
+   // PixInsight supplies the title-bar plus only in contained window mode.
+   let header=this.help;
+   if(!CoreApplication.isContainedMode) {
+      this.expandButton=new ToolButton(this);
+      this.expandButton.setScaledFixedSize(24,24);
+      this.expandButton.icon=this.scaledResource(":/icons/add.png");
+      this.expandButton.toolTip="Maximize the window";
+      this.expandButton.onClick=()=>this.toggleSize();
+      header=new HorizontalSizer;header.spacing=8;
+      header.add(this.help,100);header.add(this.expandButton,0,Alignment.Top);
+   }
+   this.sizer.add(header);this.sizer.add(this.tabs,100);this.sizer.add(this.status);this.sizer.add(buttons);
    this.setScaledMinWidth(700);this.adjustToContents();
-}
+ }
+ /** Fit the standard window to its current screen, including the frame. */
+ toggleSize() {
+   if(this.previousSize) {
+      const r=this.previousSize;
+      this.resize(r.width,r.height);this.move(r.position);
+      this.previousSize=null;
+   } else {
+      const screen=this.availableScreenRect,frame=this.frameRect;
+      this.previousSize={width:this.width,height:this.height,position:this.position};
+      this.move(screen.x0,screen.y0);
+      this.resize(screen.width-frame.width+this.width,screen.height-frame.height+this.height);
+   }
+   this.expandButton.icon=this.scaledResource(this.previousSize?":/icons/remove.png":":/icons/add.png");
+   this.expandButton.toolTip=this.previousSize?"Restore the previous window size":"Maximize the window";
+ }
 }
 
 /** Run the dialog and reveal its result. Only Create Mask offers an XISF
