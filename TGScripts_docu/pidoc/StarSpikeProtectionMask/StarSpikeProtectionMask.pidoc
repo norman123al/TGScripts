@@ -2,32 +2,32 @@
 
 \script StarSpikeProtectionMask
 
-\brief {Create luminance-guided protection masks for bright stars and diffraction spikes.}
+\brief {Protect, isolate or remove bright stars, halos and diffraction spikes.}
 
-\keywords {stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view, local contrast}
+\keywords {bright stars, stars only, unscreen, diffraction spikes, stellar halos, luminance, curvelets, mask, growth, preview, split view, local contrast}
 
 \description {
-Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.
+Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes and can also include the faint halos around spiked stars. Use the same mask to extract the selected stars onto black or to remove them by blending their pixels toward the image median.
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.16.4 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.18.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.
 }
 
 \usage {
 1. Open your luminance, RGB or stars-only image and launch StarSpikeProtectionMask from Script > TG Scripts.
 
-2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.
+2. Select the source image at the top left. Hover over the selector to read a long image name in full. The preview on the right updates automatically. Begin with the default values and leave whole-mask blur at 0.
 
-3. Click the magnifier to open Preview. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.
+3. Under Compare source with, choose Protection mask, Spike-removed image or Bright stars only. Zoom to 1:1 and use Split view or Play to inspect a spike.
 
-4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.
+4. Adjust Minimum bright-core area to include fewer or more stars. Watch the preview and the selected-star count as you make changes.
 
-5. Adjust Core radius to change only the central profiles. To expand protection around both cores and spikes, try Grow protected area = 2 pixels. Add blur only if you want softer transitions.
+5. To include the glow around spiked stars, set Halo radius to 100 percent. Start with Halo fade at 80 percent and leave growth and blur at zero. Check the halo edge and neighboring stars in Preview.
 
-6. Click the green checkmark to create the mask. Save the XISF when prompted. Cancelling the save dialog leaves the generated image open.
+6. Click the green checkmark to open the Output dialog. Choose a result and confirm with the green checkmark. The red cross returns to the main dialog without changing the source or creating an image.
 
-7. Assign the generated image as a mask to the matching target, enable masking and leave Invert Mask OFF. Inspect the mask overlay before applying your image process.
+7. New images open in PixInsight. If you created a protection mask, assign it to the matching target and leave Invert Mask OFF. Use File > Save As if you want to keep a result on disk.
 }
 
 \section {Installation} {
@@ -36,23 +36,19 @@ Launch the installed script from Script > TG Scripts > StarSpikeProtectionMask. 
 
 
 \section {Interface and symbol buttons} {
-Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. In Preview, compare the source with the mask or spike-removed image by dragging a divider or blinking between frames. Values in pixels refer to the full-resolution source at every preview zoom.
+The source selector, Star selection, Spike detection and Mask settings stay on the left. The preview occupies the right side and expands when you enlarge the window. Values in pixels refer to the full-resolution source at every preview zoom.
 
-Triangle: New instance: drag to the workspace to store the current settings.
+Click the plus sign in the title bar to fill the PixInsight workspace. Click it again to restore the previous window size. In standard window mode, the plus sign is in the preview toolbar and changes to a minus sign when the window fills the available screen.
 
-Magnifier: Update preview and selected-star count.
+On the left, drag the triangle to the workspace to store the current settings.
 
-Green checkmark: Create the full-resolution mask and optionally save it.
+Click the magnifier to recalculate the preview and selected-star count, even when a preview is already available.
 
-Click the picture with a plus sign to create a new spike-removed image in a separate window.
+The blue Reset button beside the magnifier restores the defaults and updates the preview for the selected source. Saved instance icons are unchanged.
 
-Click the picture with a pencil to apply spike removal directly to the selected source. PixInsight Undo restores the previous pixels in one step.
+On the right, the green checkmark opens the Output dialog. It preselects a new image matching the current comparison. Choose \s{Create a protection mask}, \s{Create a spike-removed image} or \s{Create an image with bright stars only} to open a separate window. Editing the source requires an explicit selection of \s{Apply spike removal to the source}.
 
-Red cross: Close the dialog.
-
-Reset symbol: Restore all parameter defaults, keeping the selected source image. Clear the preview and return to Settings; click the magnifier to recalculate. Saved instance icons are unchanged.
-
-Documentation icon: Open the built-in help.
+The red cross closes the main dialog. The documentation icon opens this guide.
 }
 
 
@@ -125,13 +121,33 @@ The maximum distance searched from a star's center along each arm. The console w
 \parameter {Core radius (\%)} {
 Group: Mask settings. Default: 100. Range: 10–200 percent.
 
-Scale the luminance-shaped central profile. At 100 percent it uses the measured extent; 60 percent makes it smaller. The effect is confined to the core profile, leaving the measured spike arms in place. Protection within the footprint follows luminance rather than forming a uniformly black disk.
+Scale the luminance-shaped central profile. At 100 percent it uses the measured extent. Try 60 percent for tighter cores. The spike arms retain their measured geometry. An enabled halo can cover the entire core, so set Halo radius to zero to inspect the core alone.
+}
+
+\parameter {Halo radius (\%, 0 = off)} {
+Group: Mask settings. Default: 0. Range: 0–200 percent.
+
+At 100 percent, include the measured glow around each selected star with at least one detected spike. A value of 80 contracts the radius by one fifth and 120 expands it by one fifth. Zero leaves halo masking off. This setting leaves the star selection and measured spike profiles unchanged.
+
+The script samples rings between the spike arms and estimates the local sky brightness and slope from more distant samples. It follows the diffuse light outward until it fades into the background. Where a nearby star is brighter than the surrounding ring, the script reduces the added protection to retain the extra light during removal.
+
+In a tight crop, the script tries a shorter sampling distance if too few sky samples fit inside the image. When the center of a star lies outside the frame, measurement starts at the first visible ring. A gap of three faint rings ends the measurement so a separate bright object cannot extend the halo.
+
+The estimate works best for roughly circular halos. Crowded fields, reflections and clipped halos can make the edge uncertain. A star with too little surrounding sky for a measurement keeps its usual core and spike protection.
+}
+
+\parameter {Halo fade (\%)} {
+Group: Mask settings. Default: 80. Range: 0–100 percent. Available when Halo radius is above zero.
+
+Controls how gradually the halo changes from black near the star to white at its outer edge. The percentage specifies how much of the distance between the bright core and the chosen halo radius participates in the fade. At 80 percent the inner fifth stays at full strength. At 100 percent the fade begins at the bright core. At zero the halo stays at full strength out to the chosen radius and only the narrow outer rim fades.
+
+The outer boundary stays fixed as you adjust Halo fade. The script combines the faded halo with the measured spike arms before growth and whole-mask blur. This keeps narrow spikes sharp even across a gray halo. For stronger star removal, reduce Halo fade. Gray mask pixels retain some source light.
 }
 
 \parameter {Grow protected area (px)} {
 Group: Mask settings. Default: 0. Range: 0–12 whole pixels.
 
-Expand all existing protection around cores, spike sides and spike tips by a circular radius. Zero disables growth. Start with 2 or 3 pixels. Gray protection levels are retained, the selected-star count does not change, and nearby protected regions can merge. Growth is applied before whole-mask blur.
+Expand all existing protection around cores, halos, spike sides and spike tips by a circular radius. Zero disables growth. Start with 2 or 3 pixels. Gray protection levels are retained, the selected-star count does not change, and nearby protected regions can merge. Growth is applied before whole-mask blur.
 }
 
 \parameter {Whole-mask blur sigma (0 = off)} {
@@ -140,45 +156,55 @@ Group: Mask settings. Default: 0. Range: 0–25 pixels.
 Gaussian smoothing of the completed mask. Zero disables blur; 2 pixels is a useful starting point when additional softness is wanted. Sigma is the Gaussian standard deviation. Blur spreads transitions and can turn narrow black spikes gray, reducing their protection. It does not select more stars or provide an exact growth distance.
 }
 
-\parameter {Offer to save the mask as XISF} {
-Group: Mask settings. Default: On. Range: On or Off.
-
-Show a save dialog after interactive mask creation. If disabled, save the generated image with File > Save As. Cancelling Save leaves the mask available. Choose a destination different from the source image.
-}
-
 \section {Preview and source comparison} {
-The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.
+\s{Auto preview} is on by default. With a source selected, the script calculates the full-resolution mask when the window opens. During a drag, the numeric value follows the slider. The preview updates 0.6 seconds after you release the slider or finish another edit. Moving the pointer over a slider leaves the value and preview unchanged. The previous view of the same image stays visible and is marked out of date until the new result is ready.
 
-Click the Split view button above the preview to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
+For large images, turn off Auto preview at the bottom of the window. Adjust as many settings as you like and click the magnifier on the left when you want to refresh. You can also use the magnifier for an immediate update with Auto preview enabled.
+
+Under Compare source with, choose Protection mask to inspect coverage, Spike-removed image to inspect the median fill, or Bright stars only to inspect the extracted layer on black. Switching comparisons reuses the calculated mask.
+
+Below the preview, the controls on the right are Split view, Interval (s), Play and Step forward. Click Split view to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.
 
 For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.
 
 At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.
 
-Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or leaving the tab pauses playback.
+Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or changing a mask setting pauses playback.
 
-Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness.
+Display STF above the preview is off by default. Turn it on to preview a linear image with the source view's screen transfer function. If the source STF is neutral, the script calculates AutoSTF from the original source. Both image previews use the same stretch. The mask is displayed at its original brightness.
 
-Enable \s{Local contrast} beside Display STF to inspect faint spike extensions. For linear images, keep Display STF on. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.
+Enable \s{Local contrast} beside Display STF to inspect faint spike extensions. For linear images, turn on Display STF first. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.
 
-Local contrast starts off. It applies a local Laplacian filter to the source and spike-removed previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.
+Local contrast starts off. It applies a local Laplacian filter to the source, spike-removed and bright-star previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.
 
-The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns Local contrast off and returns to a single frame with the divider centered for the next split.
+The new-instance triangle saves Auto preview, the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset enables Auto preview, turns off Display STF and Local contrast and returns to a single frame with the divider centered for the next split.
 
-Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.
+The first preview fits the image to the window. Zoom in on a star and adjust the mask on the left. Automatic and manual updates keep the same zoom and position. Selecting a different source fits the new image to the window.
+
+Confirming an output calculates a fresh mask from the current source and settings. Split view, blinking, Display STF and Local contrast affect only the preview.
+}
+
+\section {Extract bright stars on black} {
+Choose \s{Bright stars only} in Preview. For a star layer that includes the halos, set Halo radius above zero. Reduce Halo fade for stronger outer wings. Inspect the result at 1:1, then click the green checkmark and select \s{Create an image with bright stars only}. Confirm to open a separate window with \c{_bright_stars} in its name. The source stays unchanged.
+
+The script multiplies each source color or grayscale sample by one minus the finished mask value. Black mask pixels retain the original star signal. White mask pixels become zero. A mask value of 0.25 retains 75 percent of the source signal. Growth, blur and halo fade are included. Alpha channels and image alignment are preserved.
+
+This layer uses the inverse mask with a black background so unscreening leaves the rest of the source unchanged. The script does not perform unscreening. For a separate unscreen operation, use the aligned layer before any further stretch. Saturated samples cannot recover hidden detail. Median-filled removal and unscreening can give different results at partially selected pixels.
 }
 
 \section {Create or apply a spike-removed image} {
-In the bottom row, click the picture with a plus sign to create a separate spike-removed image. The new window uses the source dimensions and sample format. Its name includes \c{_spikes_removed}. Use File > Save As to keep it.
+For removing bright stars together with their halos, work on a stars-only layer. Set Halo radius and Core radius to 100 percent and both growth and blur to zero. In Preview, compare the source with the Spike-removed image at 1:1. Inspect both the outer glow and any small stars inside it. If light remains inside the mask, lower Halo fade toward zero. Increase Halo radius if the glow extends beyond the mask.
 
-To edit the open source view, click the picture with a pencil. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal uses the script's protection mask and preserves alpha channels. Any previously enabled image mask is restored after the operation.
+Median fill cannot reconstruct the sky behind a star. On an image containing nebulosity, a galaxy or a background gradient, a wide mask can leave a flat patch. Even on a stars-only image, overlapping stars can lose some light. Check a separate output before applying removal to the source.
 
-The green checkmark and view-target instances create protection masks. Split view, blinking, Display STF and Local contrast affect only the preview. Each bottom-row button performs the same action whichever comparison is displayed.
+Click the green checkmark and choose \s{Create a spike-removed image} to open a separate window. The new window uses the source dimensions and sample format. Its name includes \c{_spikes_removed}. Use File > Save As to keep it.
+
+To edit the open source view, choose \s{Apply spike removal to the source} and confirm. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal preserves alpha channels and restores any previously enabled image mask.
 }
 
 
 \section {Adjust mask size} {
-A practical starting sequence is: select stars with the area and detection controls; inspect the luminance profiles with Core radius at 100, growth at 0 and blur at 0; adjust the core size if necessary; add 2 pixels of growth; then add modest blur only if needed. Refresh and inspect after each step.
+Select stars with the area and detection controls. Inspect the profiles with Core radius at 100 and halo, growth and blur at zero. Adjust the core size or include halos as needed. To widen the spikes as well, try 2 pixels of growth. Add modest blur only if needed. Refresh and inspect after each step.
 
 A growth radius of 2 pixels expands a long straight spike by approximately 2 pixels on each side, making it about 4 pixels wider. The operation uses a circular footprint on the pixel grid and is clipped at image boundaries. Because black is the protected region, the corresponding operation in MorphologicalTransformation is Erosion of this mask, or Dilation of its inverse. Growth preserves graded protection instead of converting the mask to a binary image.
 }
@@ -198,7 +224,7 @@ Move the pointer over a growth value to compare these images in place.
 \section {Save and reuse settings} {
 Choose the source and settings, then drag the triangle onto an empty part of the workspace. Double-click the resulting process icon to open PixInsight's Script panel and click its blue Apply Global circle to reopen the mask dialog. Save the process icons or the project to retain them across sessions. Keep the script at its installed location. The icon stores the parameters and source view identifier, not source pixels or the preview bitmap.
 
-If the saved source is closed or renamed, select a source in the dialog. Dragging an instance onto a main image runs immediately on that image, using the stored settings and creating a separate mask. This execution mode leaves the result open without a save dialog; use File > Save As. Apply instances to full images, not PixInsight previews, so the output covers the entire target.
+If the saved source is closed or renamed, select a source in the dialog. Dragging an instance onto a main image runs immediately on that image, using the stored settings and opening a separate mask in PixInsight. Apply instances to full images so the output covers the entire target.
 }
 
 
@@ -209,7 +235,7 @@ A desired star is missing: Reduce Minimum bright-core area. If the source is dar
 
 A field star lies on a spike: Pixels shared with the spike receive spike protection. When Required spike arms is positive, a smaller star centered on a larger star's measured spike needs evidence on a different axis to qualify for its own core. At zero, all qualifying cores are intentionally protected. Check the measured footprint with growth and blur at zero before adding a margin.
 
-The mask is too wide around the core: Reduce Core radius. If faint wings remain too extensive, increase Minimum luminance contrast. Inspect with growth and blur set to zero while adjusting the underlying profile.
+If the mask extends too far around a star, reduce Halo radius first. With halos off, reduce Core radius to tighten the central profile. Inspect with growth and blur set to zero.
 
 Cores and spikes need more protection: Increase Grow protected area, starting at 2 pixels. Refresh the preview at 1:1.
 
@@ -233,7 +259,7 @@ Luminance is extracted using the source RGB working space; grayscale input is us
 
 
 \section {Applying and saving the mask} {
-Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF. The script performs all image processing in PixInsight. Its optional XISF output is written to the location you choose in the save dialog. The mask is not applied automatically. Keep it geometrically aligned with the target. The output can be saved and reopened as XISF for use with any image having the same alignment.
+Black protects the target from processing. White allows processing and gray gives partial protection. Assign the mask to an aligned target with masking enabled and Invert Mask OFF. The script processes images in PixInsight and leaves the results open. It writes no image files. Use File > Save As to save a mask as XISF for reuse with another image that has the same alignment.
 }
 
 

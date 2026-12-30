@@ -59,29 +59,29 @@ Recreate saved process icons that reference an old script filename from the corr
 
 ## Script overview
 
-| Script | Task | Version | What it does | Last&nbsp;update |
-| --- | --- | --- | --- | --- |
-| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.5.5 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | 2026&#8209;12&#8209;27 |
-| [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | 2026&#8209;10&#8209;30 |
-| [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | 2026&#8209;10&#8209;30 |
-| [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | 2026&#8209;10&#8209;30 |
-| [Linear Master Blend](#linear-master-blend) | Blend linear masters | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | 2026&#8209;10&#8209;19 |
-| [LocalSupportMask](#localsupportmask) | Support deconvolution | 2.2.0 | Generates a local support mask for deconvolution deringing. | 2026&#8209;10&#8209;30 |
-| [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.20.1 | Inspect matched stars and save the setup and report together in a PixInsight library. | 2026&#8209;12&#8209;29 |
-| [LRGB Stretch Balance](#lrgb-stretch-balance) | Stretch and combine L and RGB | 0.7.2 | Matches the L and RGB stretches, checks the sky level and shows where saturation protection changes the combined image. | 2026&#8209;12&#8209;28 |
-| [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | 2026&#8209;10&#8209;04 |
-| [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.16.3 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | 2026&#8209;12&#8209;28 |
-| [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.16.4 | Builds adaptive masks with optional Curvelet assist for faint spike tips. Inspect faint spikes with Split view and optional Local contrast. | 2026&#8209;12&#8209;29 |
-| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.17.6 | Adjusts star brightness and matches saturation after Screen. Optionally enhances starless color, contrast and sharpness. | 2026&#8209;12&#8209;28 |
-| [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.5.3 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | 2026&#8209;12&#8209;28 |
-| [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | 2026&#8209;11&#8209;10 |
-| [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | 2026&#8209;11&#8209;10 |
-| [TG Field Mosaic](#tg-field-mosaic) | Inspect image quality | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | 2026&#8209;11&#8209;10 |
-| [TG Hue Range Mask](#tg-hue-range-mask) | Select colors | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | 2026&#8209;11&#8209;10 |
-| [TG PSF Comparison](#tg-psf-comparison) | Tune deconvolution | 2.4.0 | Compares synthetic PSF settings on a preview and applies deconvolution to the full image. | 2026&#8209;11&#8209;10 |
-| [TGScriptSkeleton](#tgscriptskeleton) | Develop scripts | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | 2026&#8209;10&#8209;19 |
+| Script | Task | Version | What it does | Created | Last&nbsp;update |
+| --- | --- | --- | --- | --- | --- |
+| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.5.6 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | [2026&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/ac3781876fa96941a297cba3a6ce63de98e6bc5b) | 2026&#8209;12&#8209;30 |
+| [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | [2022&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/6a2a8dca02ac5e46ab0665a56e0a507daf32e691) | 2026&#8209;10&#8209;30 |
+| [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | [2022&#8209;11&#8209;01](https://github.com/norman123al/TGScripts/commit/4de5a296ce6e23bc33b00e0cc9774e812ae2cce3) | 2026&#8209;10&#8209;30 |
+| [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | [2022&#8209;11&#8209;14](https://github.com/norman123al/TGScripts/commit/57edb6dd6c2208694921e7cbcc07066b0c3725bb) | 2026&#8209;10&#8209;30 |
+| [Linear Master Blend](#linear-master-blend) | Blend linear masters | 1.20.1 | Normalizes and integrates two linear masters using measured quality and adjustable sharpness preference. | [2026&#8209;10&#8209;11](https://github.com/norman123al/TGScripts/commit/ef4ec1a71eeec239043d9063dd1842ef24c656d0) | 2026&#8209;10&#8209;19 |
+| [LocalSupportMask](#localsupportmask) | Support deconvolution | 2.2.0 | Generates a local support mask for deconvolution deringing. | [2022&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/15ac1faff9c5c04d006ed4c4f3175070591d5601) | 2026&#8209;10&#8209;30 |
+| [LRGB Deconvolution Match](#lrgb-deconvolution-match) | Match L and RGB sharpness | 1.20.1 | Inspect matched stars and save the setup and report together in a PixInsight library. | [2026&#8209;10&#8209;11](https://github.com/norman123al/TGScripts/commit/37ca868715c52376264f5172f0aeb61efea61b54) | 2026&#8209;12&#8209;29 |
+| [LRGB Stretch Balance](#lrgb-stretch-balance) | Match L and RGB stretches | 0.9.1 | Apply the protected LRGB combination or stretch L and RGB separately for later combination. | [2026&#8209;12&#8209;21](https://github.com/norman123al/TGScripts/commit/81aefd2a63030a607c5c15ed2888c401ba005eb5) | 2026&#8209;12&#8209;30 |
+| [ROI Linear Fit](#roi-linear-fit) | Match intensity scales | 1.1.6 | Measures a fit in a selected region and applies it to the full target image. | [2026&#8209;10&#8209;03](https://github.com/norman123al/TGScripts/commit/0a4570e0a6e52bd24713ed06cf22824a8c1c2e47) | 2026&#8209;10&#8209;04 |
+| [Skyframe Export](#skyframe-export) | Prepare images for AstroBin | 0.16.3 | Opens plate-solved views and saves a clean JPEG and an optional annotated JPEG. All outputs have identical dimensions. | [2026&#8209;12&#8209;22](https://github.com/norman123al/TGScripts/commit/4401ccba97852380e4504e25088162a1f2ccfc86) | 2026&#8209;12&#8209;28 |
+| [Star Spike Protection Mask](#star-spike-protection-mask) | Protect or remove diffraction spikes | 1.18.7 | Builds adaptive masks with optional Curvelet assist for faint spike tips. Inspect faint spikes with Split view and optional Local contrast. | [2026&#8209;09&#8209;28](https://github.com/norman123al/TGScripts/commit/b8f753e4ce89eb5116abbac0a78ab4f9d06f2720) | 2026&#8209;12&#8209;30 |
+| [Stellar Color Match](#stellar-color-match) | Recombine stars and starless RGB | 0.17.6 | Adjusts star brightness and matches saturation after Screen. Optionally enhances starless color, contrast and sharpness. | [2026&#8209;12&#8209;21](https://github.com/norman123al/TGScripts/commit/7a2f5370271fbabd5a19a98b366deedaedf21669) | 2026&#8209;12&#8209;28 |
+| [Subframe Quality Review](#subframe-quality-review) | Review WBPP subframes | 1.5.4 | Ranks WBPP lights, tests rejection limits, recovers rejected lights, masks trails and compares master images by SNR. | [2026&#8209;10&#8209;19](https://github.com/norman123al/TGScripts/commit/ce129e4396cb686966a42091f0a219083952212e) | 2026&#8209;12&#8209;30 |
+| [TG Corner Mosaic](#tg-corner-mosaic) | Compare corners | 2.3.0 | Combines the four corners and, optionally, the center in one inspection image. | [2022&#8209;10&#8209;31](https://github.com/norman123al/TGScripts/commit/bf568f219d1a8084760628f255ddcae63f49bab1) | 2026&#8209;11&#8209;10 |
+| [TG Dust Contrast](#tg-dust-contrast) | Enhance dark detail | 2.5.0 | Enhances dark structures in stretched images, with a parameter comparison grid. | [2022&#8209;11&#8209;01](https://github.com/norman123al/TGScripts/commit/fdd5ac4a28655fba7c0256c29aa0e446477089b7) | 2026&#8209;11&#8209;10 |
+| [TG Field Mosaic](#tg-field-mosaic) | Inspect image quality | 2.3.0 | Builds a configurable grid of image crops for comparing stars across the field. | [2022&#8209;10&#8209;31](https://github.com/norman123al/TGScripts/commit/ba35350e2be7d9a3267fd6564a1eefdd42dc3b2b) | 2026&#8209;11&#8209;10 |
+| [TG Hue Range Mask](#tg-hue-range-mask) | Select colors | 2.3.0 | Creates masks from hue, intensity, and saturation ranges. | [2022&#8209;10&#8209;31](https://github.com/norman123al/TGScripts/commit/8169107d3de286564000afed6379cad229f1b306) | 2026&#8209;11&#8209;10 |
+| [TG PSF Comparison](#tg-psf-comparison) | Tune deconvolution | 2.4.0 | Compares synthetic PSF settings on a preview and applies deconvolution to the full image. | [2022&#8209;11&#8209;01](https://github.com/norman123al/TGScripts/commit/3b810eef3ad4475a04ad073cd6eb23aa2eff51da) | 2026&#8209;11&#8209;10 |
+| [TGScriptSkeleton](#tgscriptskeleton) | Develop scripts | 1.6 | Provides a reusable dialog, image preview, and process-instance framework. | [2022&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/ad7114b28359d81308bc4d877991f32fa86b2562) | 2026&#8209;10&#8209;19 |
 
-Select a script name to jump to its gallery entry. Versions come from the script source. The date shows the last commit to the main JavaScript file.
+Select a script name to jump to its gallery entry. Versions come from the script source. **Created** links to the first commit that added the main JavaScript file, including under an earlier name. **Last update** shows the most recent commit that changed that file.
 
 ## Script gallery
 
@@ -89,7 +89,7 @@ Expand an example to see the interface, or open the guide for instructions. Some
 
 ### Astro Bucket List
 
-**Version:** 1.5.5 · **Last update:** 2026-12-27
+**Version:** 1.5.6 · **Last update:** 2026-12-30
 
 Plan an imaging night and use your images to keep your target lists up to date.
 
@@ -245,14 +245,16 @@ Matches **stellar sharpness and halos in registered linear L and RGB images**, i
 
 ### LRGB Stretch Balance
 
-**Version:** 0.7.2 · **Last update:** 2026-12-28
+**Version:** 0.9.1 · **Last update:** 2026-12-30
 
 Combine registered, linear luminance and RGB images after calibration, denoising and deconvolution. For bin 1 luminance and bin 2 color, register RGB to the luminance grid first.
 
 - **Check the sky.** Inspect the automatic sky reference or choose a PixInsight preview on either image. The default background limit is 0.100.
 - **Match the stretches.** Start with automatic MultiscaleAdaptiveStretch settings or adjust L and RGB separately. LRGBCombination uses its default processing settings.
-- **Inspect the color.** Blink the two LRGB views or drag the **Split view** divider across a bright star to compare them at the same zoom. Select **Protection difference** to see how much each pixel changed or **Protection by limit** to see which saturation limits it exceeded. **Apply to RGB** always writes **Protected LRGB** in one Undo step and leaves L linear.
-- **Compare local contrast.** On PixInsight 1.9.6 build 1727 or later, enable **Local contrast on L** to enhance detail after MAS. Use **Without local contrast** in Split view to compare the same stretches and saturation limits. The option is off by default.
+- **Update the preview.** Click the magnifying glass for the first preview. With **Auto preview** enabled, the preview updates 0.6 seconds after the last processing edit. Clear the checkbox to update manually. For the same input pair, returning from **Measurements** keeps your zoom, pan and split divider.
+- **Inspect the color.** Blink the two LRGB views or drag the **Split view** divider across a bright star to compare them at the same zoom. Select **Protection difference** to see how much each pixel changed or **Protection by limit** to see which saturation limits it exceeded.
+- **Choose the output.** In **Contrast and output**, select **Output** below **Local contrast on L**. With **Replace RGB with LRGB**, the green check mark writes **Protected LRGB** to RGB and leaves L linear. Choose **Stretch L and RGB only** to apply MAS to both originals for later combination. You can change the output without rebuilding the preview.
+- **Compare local contrast.** On PixInsight 1.9.6 build 1727 or later, enable **Local contrast on L** to enhance detail after MAS. Use **Without local contrast** in Split view to compare the same stretches and saturation limits. The option is off by default and affects only the combined result.
 - **Save an instance.** Drag the blue **New Instance** triangle onto the PixInsight desktop. The script checks settings and image dimensions before saving or loading an icon. You can save a sky rectangle with just L or RGB and keep it when you select a matching second image.
 - **Save a library.** On PixInsight 1.9.6 build 1727 or later, click **Save library** to store the current setup, an optional second setup, links to saved images and processing notes in an `.xpsm` file. Open both images before running a setup. Each linked file must match one unmodified open image for automatic selection. **Reuse on other images** omits image IDs, file paths and sky coordinates.
 
@@ -293,9 +295,9 @@ Enable **Save annotated JPEG** to write a second file ending in `_annotated.jpg`
 
 ### Star Spike Protection Mask
 
-**Version:** 1.16.4 · **Last update:** 2026-12-29
+**Version:** 1.18.7 · **Last update:** 2026-12-30
 
-Creates **soft protection masks for bright stars and diffraction spikes** from linear or stretched RGB, grayscale or stars-only images. Adaptive thresholds and measured spike directions help follow faint and clipped arms. In PixInsight 1.9.6 build 1727 or later, optional **Curvelet assist** checks faint extensions along measured spikes. The detector accounts for sky gradients across a spike so the mask stops at a gap before a separate star. Drag the **Split view** divider across a spike to compare the source with its mask or the spike-removed image at the same zoom. Play and Step swap the two sides. On build 1727 or later, **Local contrast** makes faint spike tips easier to see in both image previews without changing detection, the mask or output pixels. Includes mask growth, blur and XISF export. Optional removal fills masked cores and spikes toward the image median, in a new image or on the source with Undo.
+Creates **soft protection masks for bright stars and diffraction spikes** from linear or stretched RGB, grayscale or stars-only images. Adaptive thresholds and measured spike directions help follow faint and clipped arms. In PixInsight 1.9.6 build 1727 or later, optional **Curvelet assist** checks faint extensions along measured spikes. The detector accounts for sky gradients across a spike so the mask stops at a gap before a separate star. On a stars-only layer, set **Halo radius** to 100% to include the measured glow around each spiked star. The script samples between the arms and reduces masking over brighter neighbors. In tight crops it can sample sky closer to the star. For a star centered outside the frame, halo measurement starts at the first visible ring. **Halo fade** defaults to 80% and softens only the glow, keeping spike edges sharp. Lower it for stronger removal. Halo masking defaults to off. The settings and preview share one window. **Auto preview** refreshes 0.6 seconds after the last edit or slider release while keeping your zoom and position. Turn it off to refresh manually with the magnifier. Drag the **Split view** divider to compare the source with the protection mask, the spike-removed image or **Bright stars only**. Play and Step swap the two sides. On build 1727 or later, **Local contrast** makes faint spike tips easier to see in the image previews without changing detection, the mask or output pixels. The green checkmark opens a choice of four results. Create a mask, extract the selected stars, halos and spikes onto black, or remove them in a new image or directly on the source with Undo. The extracted layer uses the inverse mask and preserves the source alignment for unscreening. New images open in PixInsight. Use **File > Save As** if you want to save a result.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/StarSpikeProtectionMask.js) · [Guide](TGScripts_repository/doc/scripts/StarSpikeProtectionMask/StarSpikeProtectionMask.html)
 
@@ -322,7 +324,7 @@ Recombine a stretched starless RGB image and its aligned stars layer with Screen
 
 ### Subframe Quality Review
 
-**Version:** 1.5.3 · **Last update:** 2026-12-28
+**Version:** 1.5.4 · **Last update:** 2026-12-30
 
 Review a completed WeightedBatchPreprocessing (WBPP) run and compare how frame selection affects the master. Import a WBPP 2.x through 3.4.x setup from a loaded icon or a saved `.xpsm` file, including nested libraries, or scan the output folder. The **WBPP report** explains exclusions, including lights rejected before registration.
 
@@ -330,7 +332,7 @@ Review a completed WeightedBatchPreprocessing (WBPP) run and compare how frame s
 - **Rank subframes.** Compare four rankings (R1–R4) and explore correlations in sharpness, star shape, guiding and sky quality. Track sky brightness and transparency. Site coordinates from image headers or saved profiles support cloud extinction estimates and local Gaia sky calibration.
 - **Inspect the field and corners.** Blink subframes, rejected originals and reviewed masters, or drag the **Split view** divider to compare both images at the same zoom. Rotate regions or compare 2 × 2 corner mosaics. Adaptive corner measurements and trail flags help reveal defects. Use difference views on aligned pairs. On **Rejected originals**, choose **Prepare recovery** for pixel differences. On build 1727 or later, **Local contrast** reveals faint detail in Normal and Split views. Display adjustments leave measurements and integration unchanged.
 - **Test rejection limits.** Compare trial stacks to find how many frames meet your SNR and minimum count limits. Measure SNR across the field or in a region drawn on the full-resolution master. On build 1727 or later, an optional multiscale mask excludes faint stars from the surrounding sky for Object SNR estimates and master comparisons. Move rejected originals and undo individual moves.
-- **Repair trails.** Preview detected trails and their extensions, then mask them individually or all at once. Separate masks follow aircraft flashes of different widths. Draw missed trails by hand. On build 1725 or later, Ridgelet analysis can flag faint trails missed by ImageAnalysis. On build 1727 or later, **Curvelet assist** searches for additional faint streaks in the trail editor. You can mark endpoints at different zoom levels. Keep the raw light untouched, save a masked copy or overwrite the original with a backup. Undoing a rejection leaves an exported copy active. Set the copy aside with Undo before editing the mask.
+- **Repair trails.** Preview detected trails and their extensions, then mask them individually or all at once. **Auto width** adds 30% to satellite trail masks to cover faint edges after stacking. Separate masks follow aircraft flashes of different widths. Draw missed trails by hand. On build 1725 or later, Ridgelet analysis can flag faint trails missed by ImageAnalysis. On build 1727 or later, **Curvelet assist** searches for additional faint streaks in the trail editor. You can mark endpoints at different zoom levels. Keep the raw light untouched, save a masked copy or overwrite the original with a backup. Undoing a rejection leaves an exported copy active. Set the copy aside with Undo before editing the mask.
 - **Compare masters.** After WBPP import, integrate retained lights and approved recoveries with the saved ImageIntegration settings. Blink each version against the original and compare object SNR in the same region.
 
 [Source](TGScripts_repository/src/scripts/TGScripts/SubframeQualityReview.js) · [User guide](TGScripts_repository/doc/scripts/SubframeQualityReview/SubframeQualityReview.html)

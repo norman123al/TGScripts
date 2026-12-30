@@ -3,9 +3,9 @@
 <head>
    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
    <title>PixInsight Reference Documentation | StarSpikeProtectionMask</title>
-   <meta name="keywords" content="stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view, local contrast" />
+   <meta name="keywords" content="bright stars, stars only, unscreen, diffraction spikes, stellar halos, luminance, curvelets, mask, growth, preview, split view, local contrast" />
    <meta name="author" content="" />
-   <meta name="description" content="Create luminance-guided protection masks for bright stars and diffraction spikes." />
+   <meta name="description" content="Protect, isolate or remove bright stars, halos and diffraction spikes." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,10 +25,10 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Create luminance-guided protection masks for bright stars and diffraction spikes. <a href="#__contents__">[more]</a></p></div>
+<p>Protect, isolate or remove bright stars, halos and diffraction spikes. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
-<p><strong>Keywords:</strong> stars, diffraction spikes, luminance, curvelets, mask, growth, preview, split view, local contrast</p>
+<p><strong>Keywords:</strong> bright stars, stars only, unscreen, diffraction spikes, stellar halos, luminance, curvelets, mask, growth, preview, split view, local contrast</p>
 </div>
 
 <h3 class="pidoc_sectionTitle" id="__toc__">Contents</h3>
@@ -49,21 +49,23 @@
 <li class="pidoc_tocSubitem"><a href="#__parameter008__">2.8&emsp;Spike-axis angle (degrees)</a></li>
 <li class="pidoc_tocSubitem"><a href="#__parameter009__">2.9&emsp;Maximum spike length (px)</a></li>
 <li class="pidoc_tocSubitem"><a href="#__parameter010__">2.10&emsp;Core radius (%)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter011__">2.11&emsp;Grow protected area (px)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter012__">2.12&emsp;Whole-mask blur sigma (0 = off)</a></li>
-<li class="pidoc_tocSubitem"><a href="#__parameter013__">2.13&emsp;Offer to save the mask as XISF</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter011__">2.11&emsp;Halo radius (%, 0 = off)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter012__">2.12&emsp;Halo fade (%)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter013__">2.13&emsp;Grow protected area (px)</a></li>
+<li class="pidoc_tocSubitem"><a href="#__parameter014__">2.14&emsp;Whole-mask blur sigma (0 = off)</a></li>
 </ul>
 <li class="pidoc_tocItem"><a href="#__Usage__">3&emsp;Usage</a></li>
 <li class="pidoc_tocItem"><a href="#__Installation__">4&emsp;Installation</a></li>
 <li class="pidoc_tocItem"><a href="#__Interface_and_symbol_buttons__">5&emsp;Interface and symbol buttons</a></li>
 <li class="pidoc_tocItem"><a href="#__Preview_and_source_comparison__">6&emsp;Preview and source comparison</a></li>
-<li class="pidoc_tocItem"><a href="#__Create_or_apply_a_spikeremoved_image__">7&emsp;Create or apply a spike-removed image</a></li>
-<li class="pidoc_tocItem"><a href="#__Adjust_mask_size__">8&emsp;Adjust mask size</a></li>
-<li class="pidoc_tocItem"><a href="#__Growth_examples__">9&emsp;Growth examples</a></li>
-<li class="pidoc_tocItem"><a href="#__Save_and_reuse_settings__">10&emsp;Save and reuse settings</a></li>
-<li class="pidoc_tocItem"><a href="#__Troubleshooting__">11&emsp;Troubleshooting</a></li>
-<li class="pidoc_tocItem"><a href="#__Suitable_images_and_limitations__">12&emsp;Suitable images and limitations</a></li>
-<li class="pidoc_tocItem"><a href="#__Applying_and_saving_the_mask__">13&emsp;Applying and saving the mask</a></li>
+<li class="pidoc_tocItem"><a href="#__Extract_bright_stars_on_black__">7&emsp;Extract bright stars on black</a></li>
+<li class="pidoc_tocItem"><a href="#__Create_or_apply_a_spikeremoved_image__">8&emsp;Create or apply a spike-removed image</a></li>
+<li class="pidoc_tocItem"><a href="#__Adjust_mask_size__">9&emsp;Adjust mask size</a></li>
+<li class="pidoc_tocItem"><a href="#__Growth_examples__">10&emsp;Growth examples</a></li>
+<li class="pidoc_tocItem"><a href="#__Save_and_reuse_settings__">11&emsp;Save and reuse settings</a></li>
+<li class="pidoc_tocItem"><a href="#__Troubleshooting__">12&emsp;Troubleshooting</a></li>
+<li class="pidoc_tocItem"><a href="#__Suitable_images_and_limitations__">13&emsp;Suitable images and limitations</a></li>
+<li class="pidoc_tocItem"><a href="#__Applying_and_saving_the_mask__">14&emsp;Applying and saving the mask</a></li>
 </ul>
 </div>
 
@@ -73,9 +75,9 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes. The same mask can also blend selected pixels toward the image median, in a new image or directly on the source.</p>
+<p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes and can also include the faint halos around spiked stars. Use the same mask to extract the selected stars onto black or to remove them by blending their pixels toward the image median.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.16.4 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The saved mask is a single-channel, 32-bit floating-point XISF with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.18.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -165,31 +167,43 @@
 <div class="pidoc_parameter">
    <h4 class="pidoc_parameterTitle">2.10&emsp;Core radius (%)</h4>
 <p>Group: Mask settings. Default: 100. Range: 10–200 percent.</p>
-<p>Scale the luminance-shaped central profile. At 100 percent it uses the measured extent; 60 percent makes it smaller. The effect is confined to the core profile, leaving the measured spike arms in place. Protection within the footprint follows luminance rather than forming a uniformly black disk.</p>
+<p>Scale the luminance-shaped central profile. At 100 percent it uses the measured extent. Try 60 percent for tighter cores. The spike arms retain their measured geometry. An enabled halo can cover the entire core, so set Halo radius to zero to inspect the core alone.</p>
 </div>
 
       </div>
       <div id="__parameter011__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.11&emsp;Grow protected area (px)</h4>
-<p>Group: Mask settings. Default: 0. Range: 0–12 whole pixels.</p>
-<p>Expand all existing protection around cores, spike sides and spike tips by a circular radius. Zero disables growth. Start with 2 or 3 pixels. Gray protection levels are retained, the selected-star count does not change, and nearby protected regions can merge. Growth is applied before whole-mask blur.</p>
+   <h4 class="pidoc_parameterTitle">2.11&emsp;Halo radius (%, 0 = off)</h4>
+<p>Group: Mask settings. Default: 0. Range: 0–200 percent.</p>
+<p>At 100 percent, include the measured glow around each selected star with at least one detected spike. A value of 80 contracts the radius by one fifth and 120 expands it by one fifth. Zero leaves halo masking off. This setting leaves the star selection and measured spike profiles unchanged.</p>
+<p>The script samples rings between the spike arms and estimates the local sky brightness and slope from more distant samples. It follows the diffuse light outward until it fades into the background. Where a nearby star is brighter than the surrounding ring, the script reduces the added protection to retain the extra light during removal.</p>
+<p>In a tight crop, the script tries a shorter sampling distance if too few sky samples fit inside the image. When the center of a star lies outside the frame, measurement starts at the first visible ring. A gap of three faint rings ends the measurement so a separate bright object cannot extend the halo.</p>
+<p>The estimate works best for roughly circular halos. Crowded fields, reflections and clipped halos can make the edge uncertain. A star with too little surrounding sky for a measurement keeps its usual core and spike protection.</p>
 </div>
 
       </div>
       <div id="__parameter012__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.12&emsp;Whole-mask blur sigma (0 = off)</h4>
-<p>Group: Mask settings. Default: 0. Range: 0–25 pixels.</p>
-<p>Gaussian smoothing of the completed mask. Zero disables blur; 2 pixels is a useful starting point when additional softness is wanted. Sigma is the Gaussian standard deviation. Blur spreads transitions and can turn narrow black spikes gray, reducing their protection. It does not select more stars or provide an exact growth distance.</p>
+   <h4 class="pidoc_parameterTitle">2.12&emsp;Halo fade (%)</h4>
+<p>Group: Mask settings. Default: 80. Range: 0–100 percent. Available when Halo radius is above zero.</p>
+<p>Controls how gradually the halo changes from black near the star to white at its outer edge. The percentage specifies how much of the distance between the bright core and the chosen halo radius participates in the fade. At 80 percent the inner fifth stays at full strength. At 100 percent the fade begins at the bright core. At zero the halo stays at full strength out to the chosen radius and only the narrow outer rim fades.</p>
+<p>The outer boundary stays fixed as you adjust Halo fade. The script combines the faded halo with the measured spike arms before growth and whole-mask blur. This keeps narrow spikes sharp even across a gray halo. For stronger star removal, reduce Halo fade. Gray mask pixels retain some source light.</p>
 </div>
 
       </div>
       <div id="__parameter013__">
 <div class="pidoc_parameter">
-   <h4 class="pidoc_parameterTitle">2.13&emsp;Offer to save the mask as XISF</h4>
-<p>Group: Mask settings. Default: On. Range: On or Off.</p>
-<p>Show a save dialog after interactive mask creation. If disabled, save the generated image with File &gt; Save As. Cancelling Save leaves the mask available. Choose a destination different from the source image.</p>
+   <h4 class="pidoc_parameterTitle">2.13&emsp;Grow protected area (px)</h4>
+<p>Group: Mask settings. Default: 0. Range: 0–12 whole pixels.</p>
+<p>Expand all existing protection around cores, halos, spike sides and spike tips by a circular radius. Zero disables growth. Start with 2 or 3 pixels. Gray protection levels are retained, the selected-star count does not change, and nearby protected regions can merge. Growth is applied before whole-mask blur.</p>
+</div>
+
+      </div>
+      <div id="__parameter014__">
+<div class="pidoc_parameter">
+   <h4 class="pidoc_parameterTitle">2.14&emsp;Whole-mask blur sigma (0 = off)</h4>
+<p>Group: Mask settings. Default: 0. Range: 0–25 pixels.</p>
+<p>Gaussian smoothing of the completed mask. Zero disables blur; 2 pixels is a useful starting point when additional softness is wanted. Sigma is the Gaussian standard deviation. Blur spreads transitions and can turn narrow black spikes gray, reducing their protection. It does not select more stars or provide an exact growth distance.</p>
 </div>
 
       </div>
@@ -201,12 +215,12 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Usage', this );">[hide]</p>
    <div id="Usage">
 <p>1. Open your luminance, RGB or stars-only image and launch StarSpikeProtectionMask from Script &gt; TG Scripts.</p>
-<p>2. Select the source image in the list at the top of Settings. Begin with the default values and leave whole-mask blur at 0.</p>
-<p>3. Click the magnifier to open Preview. Under Compare source with, choose Protection mask or Spike-removed image. Zoom to 1:1 and use Split view or Play to inspect a spike.</p>
-<p>4. Adjust Minimum bright-core area to include fewer or more stars. Update the preview after each change.</p>
-<p>5. Adjust Core radius to change only the central profiles. To expand protection around both cores and spikes, try Grow protected area = 2 pixels. Add blur only if you want softer transitions.</p>
-<p>6. Click the green checkmark to create the mask. Save the XISF when prompted. Cancelling the save dialog leaves the generated image open.</p>
-<p>7. Assign the generated image as a mask to the matching target, enable masking and leave Invert Mask OFF. Inspect the mask overlay before applying your image process.</p>
+<p>2. Select the source image at the top left. Hover over the selector to read a long image name in full. The preview on the right updates automatically. Begin with the default values and leave whole-mask blur at 0.</p>
+<p>3. Under Compare source with, choose Protection mask, Spike-removed image or Bright stars only. Zoom to 1:1 and use Split view or Play to inspect a spike.</p>
+<p>4. Adjust Minimum bright-core area to include fewer or more stars. Watch the preview and the selected-star count as you make changes.</p>
+<p>5. To include the glow around spiked stars, set Halo radius to 100 percent. Start with Halo fade at 80 percent and leave growth and blur at zero. Check the halo edge and neighboring stars in Preview.</p>
+<p>6. Click the green checkmark to open the Output dialog. Choose a result and confirm with the green checkmark. The red cross returns to the main dialog without changing the source or creating an image.</p>
+<p>7. New images open in PixInsight. If you created a protection mask, assign it to the matching target and leave Invert Mask OFF. Use File &gt; Save As if you want to keep a result on disk.</p>
    </div>
 </div>
 
@@ -222,15 +236,13 @@
    <h3 class="pidoc_sectionTitle">5&emsp;Interface and symbol buttons</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Interface_and_symbol_buttons', this );">[hide]</p>
    <div id="Interface_and_symbol_buttons">
-<p>Settings contains the source selector and the Star selection, Spike detection and Mask settings groups. In Preview, compare the source with the mask or spike-removed image by dragging a divider or blinking between frames. Values in pixels refer to the full-resolution source at every preview zoom.</p>
-<p>Triangle: New instance: drag to the workspace to store the current settings.</p>
-<p>Magnifier: Update preview and selected-star count.</p>
-<p>Green checkmark: Create the full-resolution mask and optionally save it.</p>
-<p>Click the picture with a plus sign to create a new spike-removed image in a separate window.</p>
-<p>Click the picture with a pencil to apply spike removal directly to the selected source. PixInsight Undo restores the previous pixels in one step.</p>
-<p>Red cross: Close the dialog.</p>
-<p>Reset symbol: Restore all parameter defaults, keeping the selected source image. Clear the preview and return to Settings; click the magnifier to recalculate. Saved instance icons are unchanged.</p>
-<p>Documentation icon: Open the built-in help.</p>
+<p>The source selector, Star selection, Spike detection and Mask settings stay on the left. The preview occupies the right side and expands when you enlarge the window. Values in pixels refer to the full-resolution source at every preview zoom.</p>
+<p>Click the plus sign in the title bar to fill the PixInsight workspace. Click it again to restore the previous window size. In standard window mode, the plus sign is in the preview toolbar and changes to a minus sign when the window fills the available screen.</p>
+<p>On the left, drag the triangle to the workspace to store the current settings.</p>
+<p>Click the magnifier to recalculate the preview and selected-star count, even when a preview is already available.</p>
+<p>The blue Reset button beside the magnifier restores the defaults and updates the preview for the selected source. Saved instance icons are unchanged.</p>
+<p>On the right, the green checkmark opens the Output dialog. It preselects a new image matching the current comparison. Choose <strong>Create a protection mask</strong>, <strong>Create a spike-removed image</strong> or <strong>Create an image with bright stars only</strong> to open a separate window. Editing the source requires an explicit selection of <strong>Apply spike removal to the source</strong>.</p>
+<p>The red cross closes the main dialog. The documentation icon opens this guide.</p>
    </div>
 </div>
 
@@ -238,72 +250,86 @@
    <h3 class="pidoc_sectionTitle">6&emsp;Preview and source comparison</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Preview_and_source_comparison', this );">[hide]</p>
    <div id="Preview_and_source_comparison">
-<p>The magnifier calculates the full-resolution mask, including growth and blur. Under Compare source with, choose Protection mask to inspect coverage or Spike-removed image to inspect the median fill. Switching comparisons preserves the current zoom and pan.</p>
-<p>Click the Split view button above the preview to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.</p>
+<p><strong>Auto preview</strong> is on by default. With a source selected, the script calculates the full-resolution mask when the window opens. During a drag, the numeric value follows the slider. The preview updates 0.6 seconds after you release the slider or finish another edit. Moving the pointer over a slider leaves the value and preview unchanged. The previous view of the same image stays visible and is marked out of date until the new result is ready.</p>
+<p>For large images, turn off Auto preview at the bottom of the window. Adjust as many settings as you like and click the magnifier on the left when you want to refresh. You can also use the magnifier for an immediate update with Auto preview enabled.</p>
+<p>Under Compare source with, choose Protection mask to inspect coverage, Spike-removed image to inspect the median fill, or Bright stars only to inspect the extracted layer on black. Switching comparisons reuses the calculated mask.</p>
+<p>Below the preview, the controls on the right are Split view, Interval (s), Play and Step forward. Click Split view to see the source on the left and the comparison on the right. Drag the vertical divider across a faint spike tip or a nearby star to check where protection ends. The status line identifies each side. Use the mouse wheel to zoom and drag away from the divider to pan. Both sides stay aligned. Turn Split view off to show the left image alone.</p>
 <p>For images with transparency, each side uses the same preview background as its single-frame view. Swapping sides preserves the appearance of partially transparent pixels.</p>
 <p>At black mask pixels, spike removal replaces the source sample with the median of its channel over the entire source image. White pixels keep their source values. Gray pixels blend the two in proportion to the mask. This also fills selected star cores. A spike still visible in the filled frame can indicate weak or missing coverage.</p>
-<p>Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or leaving the tab pauses playback.</p>
-<p>Display STF above the preview is on by default. It uses the source view's screen transfer function, or AutoSTF measured on the original source if its STF is neutral. The source and spike-removed frames use the same stretch. The mask is displayed at its original brightness.</p>
-<p>Enable <strong>Local contrast</strong> beside Display STF to inspect faint spike extensions. For linear images, keep Display STF on. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.</p>
-<p>Local contrast starts off. It applies a local Laplacian filter to the source and spike-removed previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.</p>
-<p>The new-instance triangle saves the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset turns Local contrast off and returns to a single frame with the divider centered for the next split.</p>
-<p>Changing a mask setting or selecting another source clears the preview. Click the magnifier to refresh it. Each output button calculates a fresh mask from the current source and settings.</p>
+<p>Step forward pauses and switches once. Play alternates the frames until you click Stop. In Split view these controls swap the two sides. Interval (s) sets the delay between switches from 0.10 to 10.00 seconds and defaults to 0.75. You can change the interval or comparison during playback. Dragging the divider, toggling Split view or changing a mask setting pauses playback.</p>
+<p>Display STF above the preview is off by default. Turn it on to preview a linear image with the source view's screen transfer function. If the source STF is neutral, the script calculates AutoSTF from the original source. Both image previews use the same stretch. The mask is displayed at its original brightness.</p>
+<p>Enable <strong>Local contrast</strong> beside Display STF to inspect faint spike extensions. For linear images, turn on Display STF first. At 1:1, drag the divider across a spike tip or blink the source against the protection mask. If the mask alone is visible, use Step forward to see the enhanced source.</p>
+<p>Local contrast starts off. It applies a local Laplacian filter to the source, spike-removed and bright-star previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.</p>
+<p>The new-instance triangle saves Auto preview, the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset enables Auto preview, turns off Display STF and Local contrast and returns to a single frame with the divider centered for the next split.</p>
+<p>The first preview fits the image to the window. Zoom in on a star and adjust the mask on the left. Automatic and manual updates keep the same zoom and position. Selecting a different source fits the new image to the window.</p>
+<p>Confirming an output calculates a fresh mask from the current source and settings. Split view, blinking, Display STF and Local contrast affect only the preview.</p>
+   </div>
+</div>
+
+<div class="pidoc_section" id="__Extract_bright_stars_on_black__">
+   <h3 class="pidoc_sectionTitle">7&emsp;Extract bright stars on black</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Extract_bright_stars_on_black', this );">[hide]</p>
+   <div id="Extract_bright_stars_on_black">
+<p>Choose <strong>Bright stars only</strong> in Preview. For a star layer that includes the halos, set Halo radius above zero. Reduce Halo fade for stronger outer wings. Inspect the result at 1:1, then click the green checkmark and select <strong>Create an image with bright stars only</strong>. Confirm to open a separate window with <span class="pidoc_code">_bright_stars</span> in its name. The source stays unchanged.</p>
+<p>The script multiplies each source color or grayscale sample by one minus the finished mask value. Black mask pixels retain the original star signal. White mask pixels become zero. A mask value of 0.25 retains 75 percent of the source signal. Growth, blur and halo fade are included. Alpha channels and image alignment are preserved.</p>
+<p>This layer uses the inverse mask with a black background so unscreening leaves the rest of the source unchanged. The script does not perform unscreening. For a separate unscreen operation, use the aligned layer before any further stretch. Saturated samples cannot recover hidden detail. Median-filled removal and unscreening can give different results at partially selected pixels.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Create_or_apply_a_spikeremoved_image__">
-   <h3 class="pidoc_sectionTitle">7&emsp;Create or apply a spike-removed image</h3>
+   <h3 class="pidoc_sectionTitle">8&emsp;Create or apply a spike-removed image</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Create_or_apply_a_spikeremoved_image', this );">[hide]</p>
    <div id="Create_or_apply_a_spikeremoved_image">
-<p>In the bottom row, click the picture with a plus sign to create a separate spike-removed image. The new window uses the source dimensions and sample format. Its name includes <span class="pidoc_code">_spikes_removed</span>. Use File &gt; Save As to keep it.</p>
-<p>To edit the open source view, click the picture with a pencil. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal uses the script's protection mask and preserves alpha channels. Any previously enabled image mask is restored after the operation.</p>
-<p>The green checkmark and view-target instances create protection masks. Split view, blinking, Display STF and Local contrast affect only the preview. Each bottom-row button performs the same action whichever comparison is displayed.</p>
+<p>For removing bright stars together with their halos, work on a stars-only layer. Set Halo radius and Core radius to 100 percent and both growth and blur to zero. In Preview, compare the source with the Spike-removed image at 1:1. Inspect both the outer glow and any small stars inside it. If light remains inside the mask, lower Halo fade toward zero. Increase Halo radius if the glow extends beyond the mask.</p>
+<p>Median fill cannot reconstruct the sky behind a star. On an image containing nebulosity, a galaxy or a background gradient, a wide mask can leave a flat patch. Even on a stars-only image, overlapping stars can lose some light. Check a separate output before applying removal to the source.</p>
+<p>Click the green checkmark and choose <strong>Create a spike-removed image</strong> to open a separate window. The new window uses the source dimensions and sample format. Its name includes <span class="pidoc_code">_spikes_removed</span>. Use File &gt; Save As to keep it.</p>
+<p>To edit the open source view, choose <strong>Apply spike removal to the source</strong> and confirm. PixInsight Undo restores the previous pixels in a single step. Saving the source file is a separate action. Removal preserves alpha channels and restores any previously enabled image mask.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Adjust_mask_size__">
-   <h3 class="pidoc_sectionTitle">8&emsp;Adjust mask size</h3>
+   <h3 class="pidoc_sectionTitle">9&emsp;Adjust mask size</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Adjust_mask_size', this );">[hide]</p>
    <div id="Adjust_mask_size">
-<p>A practical starting sequence is: select stars with the area and detection controls; inspect the luminance profiles with Core radius at 100, growth at 0 and blur at 0; adjust the core size if necessary; add 2 pixels of growth; then add modest blur only if needed. Refresh and inspect after each step.</p>
+<p>Select stars with the area and detection controls. Inspect the profiles with Core radius at 100 and halo, growth and blur at zero. Adjust the core size or include halos as needed. To widen the spikes as well, try 2 pixels of growth. Add modest blur only if needed. Refresh and inspect after each step.</p>
 <p>A growth radius of 2 pixels expands a long straight spike by approximately 2 pixels on each side, making it about 4 pixels wider. The operation uses a circular footprint on the pixel grid and is clipped at image boundaries. Because black is the protected region, the corresponding operation in MorphologicalTransformation is Erosion of this mask, or Dilation of its inverse. Growth preserves graded protection instead of converting the mask to a binary image.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Growth_examples__">
-   <h3 class="pidoc_sectionTitle">9&emsp;Growth examples</h3>
+   <h3 class="pidoc_sectionTitle">10&emsp;Growth examples</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Growth_examples', this );">[hide]</p>
    <div id="Growth_examples">
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="8u1SKgheV7L5HH9e" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="rhQSoavpVLZHe1Jx" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="8u1SKgheV7L5HH9e_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8u1SKgheV7L5HH9e', 'images/growth_0px_detail.png'); pidoc_hideGroup('8u1SKgheV7L5HH9e', 3); pidoc_setOpacity('8u1SKgheV7L5HH9e_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="8u1SKgheV7L5HH9e_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8u1SKgheV7L5HH9e', 'images/growth_2px_detail.png'); pidoc_hideGroup('8u1SKgheV7L5HH9e', 3); pidoc_setOpacity('8u1SKgheV7L5HH9e_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="8u1SKgheV7L5HH9e_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('8u1SKgheV7L5HH9e', 'images/growth_5px_detail.png'); pidoc_hideGroup('8u1SKgheV7L5HH9e', 3); pidoc_setOpacity('8u1SKgheV7L5HH9e_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="rhQSoavpVLZHe1Jx_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('rhQSoavpVLZHe1Jx', 'images/growth_0px_detail.png'); pidoc_hideGroup('rhQSoavpVLZHe1Jx', 3); pidoc_setOpacity('rhQSoavpVLZHe1Jx_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="rhQSoavpVLZHe1Jx_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('rhQSoavpVLZHe1Jx', 'images/growth_2px_detail.png'); pidoc_hideGroup('rhQSoavpVLZHe1Jx', 3); pidoc_setOpacity('rhQSoavpVLZHe1Jx_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="rhQSoavpVLZHe1Jx_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('rhQSoavpVLZHe1Jx', 'images/growth_5px_detail.png'); pidoc_hideGroup('rhQSoavpVLZHe1Jx', 3); pidoc_setOpacity('rhQSoavpVLZHe1Jx_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Save_and_reuse_settings__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Save and reuse settings</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Save and reuse settings</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Save_and_reuse_settings', this );">[hide]</p>
    <div id="Save_and_reuse_settings">
 <p>Choose the source and settings, then drag the triangle onto an empty part of the workspace. Double-click the resulting process icon to open PixInsight's Script panel and click its blue Apply Global circle to reopen the mask dialog. Save the process icons or the project to retain them across sessions. Keep the script at its installed location. The icon stores the parameters and source view identifier, not source pixels or the preview bitmap.</p>
-<p>If the saved source is closed or renamed, select a source in the dialog. Dragging an instance onto a main image runs immediately on that image, using the stored settings and creating a separate mask. This execution mode leaves the result open without a save dialog; use File &gt; Save As. Apply instances to full images, not PixInsight previews, so the output covers the entire target.</p>
+<p>If the saved source is closed or renamed, select a source in the dialog. Dragging an instance onto a main image runs immediately on that image, using the stored settings and opening a separate mask in PixInsight. Apply instances to full images so the output covers the entire target.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Troubleshooting__">
-   <h3 class="pidoc_sectionTitle">11&emsp;Troubleshooting</h3>
+   <h3 class="pidoc_sectionTitle">12&emsp;Troubleshooting</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Troubleshooting', this );">[hide]</p>
    <div id="Troubleshooting">
 <p>Too many stars are selected: Increase Minimum bright-core area first. To restrict selection to clearer diffraction patterns, increase Required spike arms.</p>
 <p>A desired star is missing: Reduce Minimum bright-core area. If the source is dark, lower Core luminance threshold. If the core qualifies but the arms are faint or clipped, reduce Minimum luminance contrast or Required spike arms.</p>
 <p>A field star lies on a spike: Pixels shared with the spike receive spike protection. When Required spike arms is positive, a smaller star centered on a larger star's measured spike needs evidence on a different axis to qualify for its own core. At zero, all qualifying cores are intentionally protected. Check the measured footprint with growth and blur at zero before adding a margin.</p>
-<p>The mask is too wide around the core: Reduce Core radius. If faint wings remain too extensive, increase Minimum luminance contrast. Inspect with growth and blur set to zero while adjusting the underlying profile.</p>
+<p>If the mask extends too far around a star, reduce Halo radius first. With halos off, reduce Core radius to tighten the central profile. Inspect with growth and blur set to zero.</p>
 <p>Cores and spikes need more protection: Increase Grow protected area, starting at 2 pixels. Refresh the preview at 1:1.</p>
 <p>If a spike tip looks cut short, compare the mask with the STF-enabled source preview at 1:1. When the console reports a length-limit warning, increase Maximum spike length and refresh the preview. For a faint extension within the limit, try Curvelet assist. Lower Minimum luminance contrast if the detector misses the entire arm. Faint tips can appear gray in the mask because they receive partial protection.</p>
 <p>A control seems to do nothing: Area and arm count choose stars; they do not resize retained stars. Maximum length affects only spikes that reach the search limit. Manual angle is active only with automatic measurement off. Refresh the preview after any change.</p>
@@ -315,7 +341,7 @@
 </div>
 
 <div class="pidoc_section" id="__Suitable_images_and_limitations__">
-   <h3 class="pidoc_sectionTitle">12&emsp;Suitable images and limitations</h3>
+   <h3 class="pidoc_sectionTitle">13&emsp;Suitable images and limitations</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Suitable_images_and_limitations', this );">[hide]</p>
    <div id="Suitable_images_and_limitations">
 <p>Luminance is extracted using the source RGB working space; grayscale input is used directly. Color and image stretch affect the measured signal. For a linear image, enable adaptive thresholds first. Lower the minimum core area if smaller spiked stars are missing. If only one arm is visible near the frame edge, set Required spike arms to 1. Inspect the mask at 1:1. Noise, diffraction from nearby stars and elongated nonstellar structures can still affect selection. The detector assumes two approximately perpendicular spike axes. Curved or unusually broad spikes, severe crowding, nebulosity, and stars lying on another star's spike can require manual correction. The transverse profile search is bounded to 12–32 pixels on each side of an axis. Frame-clipped stars have less evidence available, and growth cannot extend outside the image.</p>
@@ -323,17 +349,17 @@
 </div>
 
 <div class="pidoc_section" id="__Applying_and_saving_the_mask__">
-   <h3 class="pidoc_sectionTitle">13&emsp;Applying and saving the mask</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;Applying and saving the mask</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Applying_and_saving_the_mask', this );">[hide]</p>
    <div id="Applying_and_saving_the_mask">
-<p>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF. The script performs all image processing in PixInsight. Its optional XISF output is written to the location you choose in the save dialog. The mask is not applied automatically. Keep it geometrically aligned with the target. The output can be saved and reopened as XISF for use with any image having the same alignment.</p>
+<p>Black protects the target from processing. White allows processing and gray gives partial protection. Assign the mask to an aligned target with masking enabled and Invert Mask OFF. The script processes images in PixInsight and leaves the results open. It writes no image files. Use File &gt; Save As to save a mask as XISF for reuse with another image that has the same alignment.</p>
    </div>
 </div>
 
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-29 00:08:00 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 18:48:16 UTC</p>
 </div>
 <br/>
 <br/>
