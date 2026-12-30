@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.5.3 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.5.4 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.5.3';
+const SQR_VERSION='1.5.4';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -3070,13 +3070,21 @@ function sqrAnalyzeTrails(source,search={}){
    }));
    search.curveletError='';
    if(search.curvelets!==false&&sqrHasCurvelets()){
-      try{return detections.concat(sqrCurveletTrails(source,field,detections));}
+      try{detections.push(...sqrCurveletTrails(source,field,detections));}
       catch(e){
          if(console.abortRequested)throw e;
          search.curveletError=String(e);
       }
    }
+   // Curvelet matching needs the measured widths. Widen only the final
+   // satellite masks so the extra margin cannot hide a nearby detection.
+   for(const d of detections)
+      if(!d.aircraft)d.estimatedWidth=sqrSatelliteMaskWidth(d.estimatedWidth);
    return detections;
+}
+function sqrSatelliteMaskWidth(estimate){
+   // Cover faint wings on both sides. A missing estimate uses New width.
+   return estimate==null?null:Math.min(200,Math.ceil(1.3*estimate));
 }
 // Preview and apply the same mask geometry. Preserve the measured
 // path and append extrapolated endpoints for explicit edge-to-edge masks
@@ -8051,7 +8059,7 @@ class SQRTrailRepairDialog extends Dialog {
       const width=sqrNumber(this,'New width (px):',preferredWidth,1,200,0);width.setReal(false);
       const autoWidth=check('Auto width',true);width.enabled=false;
       width.toolTip='Fixed width for new masks and the fallback if a width cannot be measured.';
-      autoWidth.toolTip='Measure each trail separately. Clear to use the same width for new masks.';
+      autoWidth.toolTip='Measure each trail separately. Add 30% to satellite and hand-drawn mask widths, up to 200 px. Clear to use New width.';
       autoWidth.onCheck=on=>{width.enabled=!on;sync();};
       const extent=new ComboBox(this);for(let t of ['Automatic extent','Edge to edge','Visible segment'])extent.addItem(t);
       extent.toolTip='Automatic extends thin trails to the edges and keeps aircraft flashes and Curvelet additions at their detected length. Edge to edge extends every detection. Visible segment masks only the detected stretch. Applies to new masks.';
@@ -8125,7 +8133,7 @@ class SQRTrailRepairDialog extends Dialog {
          save.enabled=!draw.start&&canSave();status.text=instructions();
       },(start,end)=>{
          remember();
-         let band={start,end,width:width.value},estimate=autoWidth.checked?sqrEstimateTrailWidth(source,band):null;
+         let band={start,end,width:width.value},estimate=autoWidth.checked?sqrSatelliteMaskWidth(sqrEstimateTrailWidth(source,band)):null;
          if(estimate!==null)band.width=estimate;
          bands.push(band);selected=bands.length-1;changed();
          if(autoWidth.checked&&estimate===null)status.text='Width could not be measured here. Using '+band.width+' px.';
