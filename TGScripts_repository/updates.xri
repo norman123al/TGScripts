@@ -6,7 +6,7 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="efffa426a8a419b96e080165cbc0b2c07f0b89e5" type="script" releaseDate="20261230215430">
+      <package fileName="TGScripts_repository.tar.gz" sha1="10d1f788c8372d42e1e70058a4025bf2aff5f2b5" type="script" releaseDate="20261230225934">
          <title>
             TGScripts - Star halos, LRGB and trail masks + Astro Bucket List 1.5.6
          </title>
@@ -45,7 +45,10 @@
                Adjust the mask beside the live preview. Automatic updates wait for slider release and preserve zoom and position. The green checkmark opens the output dialog. New images remain open in PixInsight for you to save.
             </p>
             <p>
-               LRGB Stretch Balance 0.8.2 lets you apply the protected LRGB combination or stretch L and RGB separately for later combination. You can switch outputs without rebuilding the preview.
+               LRGB Stretch Balance 0.9.1 lets you apply the protected LRGB combination or stretch L and RGB separately for later combination. You can switch outputs without rebuilding the preview.
+            </p>
+            <p>
+               After you build the first preview, Auto preview updates it 0.6 seconds after the last processing edit. Clear the checkbox to update manually. For the same image pair, returning from Measurements keeps your zoom, pan and split divider.
             </p>
             <p>
                Subframe Quality Review 1.5.4 widens automatically measured satellite and hand-drawn trail masks by 30%, up to 200 pixels, to reduce residual trails in stacked images.
@@ -60,4 +63,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-30T21:58:06.895Z" encoding="Base64">2kxg0iyG3LEkR8Cy7vkYbai9ERPgjvjfdgGmCQWoNksrjA5KxpMr/8Ry+bsdqqAYG0HFG0ai9QCFzixumnM0Bw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-30T23:03:33.289Z" encoding="Base64">jRB7etKLW83Hpjm/4CJxu/MiXvgsBkPl5Uwe7+AWJYFcCDuThR12ydvI2hxz4wD09uUDiGRTE0VUGOGDfJX+BA==</Signature>
