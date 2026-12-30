@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 #endif
 
-/* Astro Bucket List 1.5.5 — PixInsight 1.9.6 build 1727+, PJSR V8.
+/* Astro Bucket List 1.5.6 — PixInsight 1.9.6 build 1727+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.5.5. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.5.6. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.5.5 — portable data model and astronomy functions.
+/* Astro Bucket List 1.5.6 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.5.5', EXT = '_astroBucketList';
+   const VERSION = '1.5.6', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -1529,8 +1529,13 @@ var ABL = (function () {
    function manualSize(major,minor) {
       major=text(major).trim();minor=text(minor).trim();
       if(!major&&!minor)return null;
-      let size={majorArcmin:Number(major),minorArcmin:minor?Number(minor):null,source:'Manual'};
-      if(!validSize(size))throw Error('Enter a positive major size in arcminutes (up to 10800). The optional minor size must be positive and no larger than the major size.');
+      if(!major)throw Error('For a single diameter, enter the size in Major and leave Minor blank.');
+      // Only manual input accepts either order. The position angle always
+      // describes the longer axis and is independent of the entry order.
+      const size={majorArcmin:Number(major),minorArcmin:minor?Number(minor):null,source:'Manual'};
+      if(size.minorArcmin!==null&&size.minorArcmin>size.majorArcmin)
+         [size.majorArcmin,size.minorArcmin]=[size.minorArcmin,size.majorArcmin];
+      if(!validSize(size))throw Error('Enter positive diameters up to 10800 arcminutes. Minor is optional. Leave both fields blank for an unknown size.');
       return size;
    }
    function chartFraming(o,sky=false) {
@@ -2159,7 +2164,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.5.5 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.5.6 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2167,7 +2172,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.5.5"
+#define VERSION "1.5.6"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3194,7 +3199,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.5.5';
+const ABL_VERSION='1.5.6';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -4332,8 +4337,8 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
    },'Re-evaluate the object type from saved catalog data and the current Catalog information and Comments fields. Descriptions imported into Catalog information are included. No network lookup is performed; use Look up first for fresh SIMBAD data. Review the suggestion and its evidence, then Apply. Conflicting or unrecognized information leaves the current choice unchanged.');
    let typeRow=new HorizontalSizer;typeRow.spacing=6;typeRow.add(this.typeSelect,100);typeRow.add(this.reevaluateTypeButton);typeRow.add(this.catalogTypeButton);
    this.majorEdit=new Edit(this);this.minorEdit=new Edit(this);this.majorEdit.setScaledFixedWidth(100);this.minorEdit.setScaledFixedWidth(100);
-   this.majorEdit.toolTip='Major diameter in arcminutes. Leave both dimensions blank when unknown.';
-   this.minorEdit.toolTip='Optional minor diameter in arcminutes; no larger than the major diameter.';
+   this.majorEdit.toolTip='Longer diameter in arcminutes. Enter two diameters in either order. Leave both blank if unknown.';
+   this.minorEdit.toolTip='Shorter diameter in arcminutes. Leave blank for a single diameter. The larger value automatically goes in Major.';
    this.useCatalogSize=new CheckBox(this);this.useCatalogSize.text='Use catalog size';
    this.sizeSource=new Label(this);this.sizeSource.wordWrapping=true;
    this.fillSize=()=>{let size=this.useCatalogSize.checked?ABL.catalogSize(this.source):ABL.angularSize(this.source);
@@ -4342,15 +4347,38 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       const source=String(size?.source||'imported measurement').replace(/^PixInsight local catalog: /,'PixInsight ');
       this.sizeSource.text=this.useCatalogSize.checked?(size?'Size from '+ABL.html(source)+(size.bibcode?'  ·  Reference '+ABL.html(size.bibcode):''):'Catalog size unavailable. Use Look up or uncheck Use catalog size to enter dimensions.'):
          source==='User measurement'?'User measurement · Use catalog size to restore the catalog dimensions and center.':'Manual dimensions are retained when catalogs are updated.';};
+   const readSize=()=>{
+      const major=this.majorEdit.text,minor=this.minorEdit.text;
+      const size=ABL.manualSize(major,minor);
+      if(size&&size.majorArcmin!==Number(major)){
+         this.majorEdit.text=minor;
+         this.minorEdit.text=major;
+      }
+      return size;
+   };
+   // Treat the pair as one edit. Swapping between keystrokes or on the
+   // way to the other field could overwrite a diameter still being entered.
+   this.majorEdit.onEditCompleted=this.minorEdit.onEditCompleted=()=>{
+      if(this.useCatalogSize.checked||this.majorEdit.hasFocus||this.minorEdit.hasFocus)return;
+      try{readSize();}catch(e){/* Apply and Look up report invalid input. */}
+   };
    this.applySize=m=>{
       if(this.useCatalogSize.checked){delete m.angularSize;return;}
-      const size=ABL.manualSize(this.majorEdit.text,this.minorEdit.text),old=m.angularSize;
+      const size=readSize(),old=m.angularSize;
       // Look up and unrelated form edits must preserve a fitted sky center.
       if(size&&old?.source==='User measurement'&&old.majorArcmin===size.majorArcmin&&old.minorArcmin===size.minorArcmin)return;
       m.angularSize=size;
    };
    this.useCatalogSize.onCheck=()=>this.fillSize();
-   let sizeRow=new HorizontalSizer;sizeRow.spacing=6;sizeRow.add(this.majorEdit);let times=new Label(this);times.text='×';sizeRow.add(times);sizeRow.add(this.minorEdit);sizeRow.addSpacing(8);sizeRow.add(this.useCatalogSize);sizeRow.addStretch();
+   const sizeRow=new HorizontalSizer;sizeRow.spacing=6;
+   const sizeLabel=text=>{
+      const label=new Label(this);label.text=text;label.adjustToContents();label.setFixedWidth();
+      sizeRow.add(label);return label.width;
+   };
+   const majorWidth=sizeLabel('Major');sizeRow.add(this.majorEdit);
+   sizeLabel('×');
+   const minorWidth=sizeLabel('Minor');sizeRow.add(this.minorEdit);
+   sizeRow.addSpacing(8);sizeRow.add(this.useCatalogSize);sizeRow.addStretch();
    this.angleEdit=new Edit(this);this.angleEdit.setScaledFixedWidth(100);
    this.useCatalogAngle=new CheckBox(this);this.useCatalogAngle.text='Use catalog angle';
    this.angleEdit.toolTip=this.useCatalogAngle.toolTip='Position angle of the major axis, measured east from north. Clear Use catalog angle to enter 0° to less than 180° or leave it blank for unknown. Manual angles survive catalog updates.';
@@ -4369,7 +4397,9 @@ class ABLObjectDialog extends Dialog { constructor(parent,object,initialIdentifi
       else m.manualPositionAngleDeg=value;
    };
    this.useCatalogAngle.onCheck=()=>this.fillAngle();
-   const convention=new Label(this);convention.text='0° N · 90° E';convention.setFixedWidth(this.minorEdit.width);
+   // Align the two catalog checkboxes even when the display scale changes.
+   const convention=new Label(this);convention.text='0° N · 90° E';
+   convention.setFixedWidth(this.minorEdit.width+majorWidth+minorWidth+2*sizeRow.spacing);
    const angleRow=new HorizontalSizer;angleRow.spacing=6;angleRow.add(this.angleEdit);angleRow.addSpacing(this.font.width('×')+6);
    angleRow.add(convention);angleRow.addSpacing(8);angleRow.add(this.useCatalogAngle);angleRow.add(this.angleSource,100);
    this.raEdit.toolTip='J2000 right ascension: decimal degrees, or hh:mm:ss / 12h34m56s.';
