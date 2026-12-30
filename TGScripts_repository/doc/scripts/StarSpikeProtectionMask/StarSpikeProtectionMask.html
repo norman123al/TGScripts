@@ -77,7 +77,7 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes and can also include the faint halos around spiked stars. Use the same mask to extract the selected stars onto black or to remove them by blending their pixels toward the image median.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.18.5 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.18.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.</p>
    </div>
 </div>
 
@@ -177,6 +177,7 @@
 <p>Group: Mask settings. Default: 0. Range: 0–200 percent.</p>
 <p>At 100 percent, include the measured glow around each selected star with at least one detected spike. A value of 80 contracts the radius by one fifth and 120 expands it by one fifth. Zero leaves halo masking off. This setting leaves the star selection and measured spike profiles unchanged.</p>
 <p>The script samples rings between the spike arms and estimates the local sky brightness and slope from more distant samples. It follows the diffuse light outward until it fades into the background. Where a nearby star is brighter than the surrounding ring, the script reduces the added protection to retain the extra light during removal.</p>
+<p>In a tight crop, the script tries a shorter sampling distance if too few sky samples fit inside the image. When the center of a star lies outside the frame, measurement starts at the first visible ring. A gap of three faint rings ends the measurement so a separate bright object cannot extend the halo.</p>
 <p>The estimate works best for roughly circular halos. Crowded fields, reflections and clipped halos can make the edge uncertain. A star with too little surrounding sky for a measurement keeps its usual core and spike protection.</p>
 </div>
 
@@ -302,11 +303,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="D7QdHg3fx3bGrJmX" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="rhQSoavpVLZHe1Jx" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="D7QdHg3fx3bGrJmX_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('D7QdHg3fx3bGrJmX', 'images/growth_0px_detail.png'); pidoc_hideGroup('D7QdHg3fx3bGrJmX', 3); pidoc_setOpacity('D7QdHg3fx3bGrJmX_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="D7QdHg3fx3bGrJmX_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('D7QdHg3fx3bGrJmX', 'images/growth_2px_detail.png'); pidoc_hideGroup('D7QdHg3fx3bGrJmX', 3); pidoc_setOpacity('D7QdHg3fx3bGrJmX_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="D7QdHg3fx3bGrJmX_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('D7QdHg3fx3bGrJmX', 'images/growth_5px_detail.png'); pidoc_hideGroup('D7QdHg3fx3bGrJmX', 3); pidoc_setOpacity('D7QdHg3fx3bGrJmX_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="rhQSoavpVLZHe1Jx_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('rhQSoavpVLZHe1Jx', 'images/growth_0px_detail.png'); pidoc_hideGroup('rhQSoavpVLZHe1Jx', 3); pidoc_setOpacity('rhQSoavpVLZHe1Jx_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="rhQSoavpVLZHe1Jx_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('rhQSoavpVLZHe1Jx', 'images/growth_2px_detail.png'); pidoc_hideGroup('rhQSoavpVLZHe1Jx', 3); pidoc_setOpacity('rhQSoavpVLZHe1Jx_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="rhQSoavpVLZHe1Jx_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('rhQSoavpVLZHe1Jx', 'images/growth_5px_detail.png'); pidoc_hideGroup('rhQSoavpVLZHe1Jx', 3); pidoc_setOpacity('rhQSoavpVLZHe1Jx_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -358,7 +359,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 18:15:34 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 18:48:16 UTC</p>
 </div>
 <br/>
 <br/>

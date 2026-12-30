@@ -92,7 +92,9 @@ On PixInsight 1.9.6 build 1727 or later, click \s{Save library} beside the blue 
 
 For each checked reference, both process icons store the linked file path. The script selects an input only when exactly one unmodified open image matches that file, its saved dimensions and its color type. A renamed view can still match. If no image matches or several match, the input stays unselected. Choose the correct image manually and check the sky reference. Unchecked inputs and reusable presets store no image paths.
 
-Libraries created before version 0.7.2 identify images by view ID. To enable file matching, verify the inputs and save a new library with the desired references checked. Use version 0.7.2 or later to open linked setups for the combined output.
+Libraries created before version 0.7.2 identify images by view ID. To enable file matching, verify the inputs and save a new library with the desired references checked.
+
+Linked setups for \s{Replace RGB with LRGB} require version 0.7.2 or later. The \s{L with local contrast} comparison requires version 0.8.0 or later. To share a linked setup with someone using version 0.7.2, select a compatible comparison such as \s{Stretched L} before saving the library.
 
 Click the disk button and choose a new .xpsm file outside the PixInsight installation. Replacing a file replaces its entire contents. To add more settings to an existing library, drag \s{New Instance} into its open window.
 

@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.18.5
+/* Star Spike Protection Mask 1.18.7
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source -> connected cores -> measured spikes -> optional halos -> mask -> growth -> blur.
@@ -15,7 +15,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.18.5";
+var SPM_VERSION = "1.18.7";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -1270,6 +1270,8 @@ function SPMGrowMask(win,radius) {
    SPMCheckAbort();
 }
 
+const SPM_MIN_HALO_RAYS=12;
+
 /** Estimate a local sky plane from the outer ends of the halo sampling rays.
  * The median along each ray suppresses single stars. Reject bright outliers
  * between fits so a crowded sector cannot tilt the plane toward a companion.
@@ -1279,7 +1281,7 @@ function SPMHaloSky(points) {
    let sky;
    for(let pass=0;pass<3;++pass) {
       const n=points.length;
-      if(n<12)return null;
+      if(n<SPM_MIN_HALO_RAYS)return null;
       let x=0,y=0,z=0;
       for(const p of points){x+=p.x;y+=p.y;z+=p.z;}
       x/=n;y/=n;z/=n;
@@ -1301,6 +1303,23 @@ function SPMHaloSky(points) {
    return sky;
 }
 
+/** Each sky sample represents a complete radial strip. Keeping all nine
+ * samples places its median at the same nominal distance on every ray. */
+SPMEngine.prototype.haloSkySamples=function(star,rays,bins) {
+   const outer=[];
+   for(const {dx,dy} of rays) {
+      const tail=[];
+      for(let j=0;j<=8;++j) {
+         const r=(1.6+.05*j)*bins;
+         const value=this.sample(star.x+r*dx,star.y+r*dy);
+         if(!isFinite(value))break;
+         tail.push(value);
+      }
+      if(tail.length===9)outer.push({x:1.8*bins*dx,y:1.8*bins*dy,z:SPMQuantile(tail,.5)});
+   }
+   return outer;
+};
+
 /** Measure only the diffuse light shared by many directions around a star.
  * Sample every two pixels, keeping clear of both spike axes. A separate sky
  * estimate well outside the bright core lets us follow wings below the spike
@@ -1308,24 +1327,28 @@ function SPMHaloSky(points) {
  */
 SPMEngine.prototype.measureHalo=function(star) {
    const reach=Math.max(96,16*star.radius,.8*Math.max.apply(null,star.lengths));
-   const bins=Math.floor(Math.min(600,.65*Math.min(this.width,this.height),reach)/2);
+   const shortSide=Math.min(this.width,this.height);
+   let bins=Math.floor(Math.min(600,.65*shortSide,reach)/2);
    if(bins<10)return null;
-   const rays=[],outer=[];
+   const rays=[];
    for(let i=0;i<64;++i) {
       // Sixty degrees per quadrant, leaving 15 degrees on either side.
       const angle=star.angle+(Math.floor(i/16)*90+15+(i%16+.5)*60/16)*Math.PI/180;
-      const dx=Math.cos(angle),dy=Math.sin(angle),tail=[];
-      rays.push({dx,dy});
-      for(let j=0;j<=8;++j) {
-         const r=(1.6+.05*j)*bins;
-         const value=this.sample(star.x+r*dx,star.y+r*dy);
-         if(isFinite(value))tail.push(value);
-      }
-      if(tail.length===9)outer.push({x:1.8*bins*dx,y:1.8*bins*dy,z:SPMQuantile(tail,.5)});
+      rays.push({dx:Math.cos(angle),dy:Math.sin(angle)});
+   }
+   let outer=this.haloSkySamples(star,rays,bins);
+   // The outermost sample is 2*bins pixels away. If too few complete
+   // strips fit, retry once at half the shorter image span. Keep the
+   // longer reach for off-center stars and never relax the fit checks.
+   const insetBins=Math.floor((shortSide-1)/4);
+   if(outer.length<SPM_MIN_HALO_RAYS && insetBins>=10 && insetBins<bins) {
+      bins=insetBins;
+      outer=this.haloSkySamples(star,rays,bins);
    }
    const sky=SPMHaloSky(outer);
    if(!sky)return null;
    const profile=[],spread=[],noise=[],scatter=[];
+   let first=0;
    for(let i=1;i<=bins;++i) {
       const ring=[];
       for(const ray of rays) {
@@ -1333,19 +1356,33 @@ SPMEngine.prototype.measureHalo=function(star) {
          const value=this.sample(star.x+x,star.y+y);
          if(isFinite(value))ring.push(value-sky.level-sky.gx*x-sky.gy*y);
       }
+      // A fitted center can lie outside the image. Until a ring reaches
+      // the frame there is no evidence for or against a halo.
+      if(!ring.length) {
+         profile[i]=spread[i]=0;
+         continue;
+      }
+      if(!first)first=i;
       const level=SPMQuantile(ring,.5);
       profile[i]=level;
       spread[i]=1.4826*SPMQuantile(ring.map(v=>Math.abs(v-level)),.5);
       if(i>=.8*bins){noise.push(spread[i]);scatter.push(Math.abs(level));}
    }
-   // Require sustained annular signal. A few faint rings are allowed, but
-   // a separate bright object beyond a gap cannot restart the radial profile.
+   if(!first || !noise.length)return null;
+   // Once in frame, three consecutive misses end the scan. A detached
+   // source beyond a genuine gap cannot restart the radial profile.
    const sigma=SPMQuantile(noise,.5);
    const threshold=Math.max(1e-7,1e-5*(star.peak-sky.level),.2*sigma,4*SPMQuantile(scatter,.5));
-   let last=0;
-   for(let i=1;i<=bins && i-last<=3;++i)
-      if(profile[i]>threshold)last=i;
+   let last=0,gap=0;
+   for(let i=first;i<=bins;++i) {
+      if(profile[i]>threshold){last=i;gap=0;}
+      else if(++gap===3)break;
+   }
    if(last<2)return null;
+   // A visible edge pixel can sit between the first sampled radius and
+   // the preceding off-frame ring. Avoid interpolating toward a false zero.
+   profile.fill(profile[first],1,first);
+   spread.fill(spread[first],1,first);
    profile[0]=star.peak-sky.level;spread[0]=0;
    const radius=2*last*this.o.haloRadiusPercent/100;
    const feather=Math.max(2,.12*radius);

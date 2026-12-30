@@ -11,7 +11,7 @@ Star Spike Protection Mask creates a full-size grayscale mask that protects brig
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.18.5 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.18.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.
 }
 
 \usage {
@@ -130,6 +130,8 @@ Group: Mask settings. Default: 0. Range: 0–200 percent.
 At 100 percent, include the measured glow around each selected star with at least one detected spike. A value of 80 contracts the radius by one fifth and 120 expands it by one fifth. Zero leaves halo masking off. This setting leaves the star selection and measured spike profiles unchanged.
 
 The script samples rings between the spike arms and estimates the local sky brightness and slope from more distant samples. It follows the diffuse light outward until it fades into the background. Where a nearby star is brighter than the surrounding ring, the script reduces the added protection to retain the extra light during removal.
+
+In a tight crop, the script tries a shorter sampling distance if too few sky samples fit inside the image. When the center of a star lies outside the frame, measurement starts at the first visible ring. A gap of three faint rings ends the measurement so a separate bright object cannot extend the halo.
 
 The estimate works best for roughly circular halos. Crowded fields, reflections and clipped halos can make the edge uncertain. A star with too little surrounding sky for a measurement keeps its usual core and spike protection.
 }
