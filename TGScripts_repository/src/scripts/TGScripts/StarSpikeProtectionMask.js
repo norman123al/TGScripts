@@ -1,6 +1,6 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.23.1
+/* Star Spike Protection Mask 1.23.3
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source -> connected cores -> measured spikes -> optional halos -> mask -> growth -> blur.
@@ -16,7 +16,7 @@
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.23.1";
+var SPM_VERSION = "1.23.3";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -877,7 +877,7 @@ SPMEngine.prototype.strip=function(star,angle,r) {
    return {value:signal,excess:signal-SPMQuantile(side,.5)};
 };
 /** Robust sum of positive contrast on four orthogonal rays outside the core. */
-SPMEngine.prototype.angleScore=function(star,angle) {
+SPMEngine.prototype.angleScore=function(star,angle,armScores=null) {
    var start=Math.max(18,star.radius*1.8),score=0;
    for (var arm=0;arm<4;++arm) {
       var values=[];
@@ -885,22 +885,29 @@ SPMEngine.prototype.angleScore=function(star,angle) {
          var p=this.strip(star,angle+arm*Math.PI/2,r);
          if (p) values.push(p.excess);
       }
-      if(values.length>=5)score+=Math.max(0,SPMQuantile(values,.5));
+      const contrast=values.length>=5?Math.max(0,SPMQuantile(values,.5)):0;
+      if(armScores)armScores.push(contrast);
+      score+=contrast;
    }
    return score;
 };
-/** Find a shared orientation from up to ten large, non-clipped candidates.
- * Search [0,90) at 2-degree steps, then refine at 0.25 degrees. Both orthogonal
- * axes represent the same diffraction pattern. Manual mode bypasses this search.
- */
-SPMEngine.prototype.findAngle=function() {
-   if (!this.o.autoAngle) return this.angle=this.o.angleDegrees*Math.PI/180;
-   // Preserve the angle measured for existing candidates. Provisional
-   // crosses supply an angle only when the field has no other candidates.
-   const ordinary=this.candidates.filter(s=>!s.checkCross);
-   const pool=ordinary.length?ordinary:this.candidates;
-   var stars=pool.filter(function(s){return !s.edge;}).slice(0,10);
-   if(!stars.length)stars=pool.slice(0,10);
+/** A best score alone can be a noise maximum on a round star. Check
+ * the median contrast and the ridge shape on the same ray. A provisional
+ * cross must support both axes on one star, not just two opposite rays. */
+SPMEngine.prototype.supportsAngle=function(star,angle) {
+   const scores=[],start=Math.max(18,star.radius*1.8);
+   this.angleScore(star,angle,scores);
+   let axes=0;
+   for(let arm=0;arm<4;++arm) {
+      if(scores[arm]<this.armFloor)continue;
+      if(!this.hasSpikeRidge(star,angle+arm*Math.PI/2,start,start+51))continue;
+      axes|=1<<(arm%2);
+      if(!star.checkCross || axes===3)return true;
+   }
+   return false;
+};
+/** Search [0,90) at 2-degree steps and refine at 0.25 degrees. */
+SPMEngine.prototype.searchAngle=function(stars) {
    var best=0,bestScore=-1;
    for(var deg=0;deg<90;deg+=2) {
       var score=0;
@@ -914,7 +921,22 @@ SPMEngine.prototype.findAngle=function() {
       for(var k=0;k<stars.length;++k)score+=this.angleScore(stars[k],deg*Math.PI/180);
       if(score>bestScore){bestScore=score;best=deg;}
    }
-   this.angle=((best%90)+90)%90*Math.PI/180;
+   return ((best%90)+90)%90*Math.PI/180;
+};
+/** Preserve a supported orientation from ordinary stars. Only search the
+ * provisional crosses separately when ordinary stars lack a usable ridge.
+ * Final arm lengths still have to pass the two-axis check in measureStar. */
+SPMEngine.prototype.findAngle=function() {
+   if(!this.o.autoAngle)return this.angle=this.o.angleDegrees*Math.PI/180;
+   const ordinary=this.candidates.filter(s=>!s.checkCross);
+   const crosses=this.candidates.filter(s=>s.checkCross).slice(0,10);
+   let stars=ordinary.filter(s=>!s.edge).slice(0,10);
+   if(!stars.length)stars=ordinary.slice(0,10);
+   this.angle=this.searchAngle(stars.length?stars:crosses);
+   if(stars.length && crosses.length && !stars.some(s=>this.supportsAngle(s,this.angle))) {
+      const fallback=this.searchAngle(crosses);
+      if(crosses.some(s=>this.supportsAngle(s,fallback)))this.angle=fallback;
+   }
    console.writeln("Measured spike-axis angle: "+(this.angle*180/Math.PI).toFixed(2)+" degrees (image coordinates).");
    return this.angle;
 };
@@ -2594,10 +2616,18 @@ class SPMDialog extends Dialog {
       page.configureComparisons(o.replaceStars);
       schedulePreview();
    };
+   // An instance can open with a missing L view and valid RGB settings.
+   // Resolving that empty selector keeps the preset. A switch between two
+   // actual sources starts a new pair. Neither case can reuse image data.
+   let selectedSourceId=initialView?initialView.id:"";
    this.views.onViewSelected=function(){
       if(processing || o.replaceStars)return;
       fitSourceSelector();
-      o.rgbSettings=null;
+      const selected=activeSource();
+      if(selected && !selected.isNull) {
+         if(selectedSourceId && selectedSourceId!==selected.id)o.rgbSettings=null;
+         selectedSourceId=selected.id;
+      }
       self.clearPreview();self.releasePair();
       // ImageView.clear() leaves the previous scroll ranges in place. Free
       // the space taken by those bars before fitting a different source.

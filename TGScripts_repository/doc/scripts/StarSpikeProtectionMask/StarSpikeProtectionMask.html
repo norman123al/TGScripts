@@ -78,7 +78,7 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes and can also include the faint halos around spiked stars. Use the same mask to extract the selected stars onto black or to remove them by blending their pixels toward the image median.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.23.1 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.</p>
+<p>Star Spike Protection Mask 1.23.3 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.</p>
 <p>When L and RGB come from telescopes with different spike angles, enable <strong>RGB bright L stars</strong> to substitute the luminance of the corresponding RGB stars. The switch is off by default. The single-image workflow measures the selected source directly. Star extraction runs only with replacement enabled and requires RC-Astro StarXTerminator.</p>
    </div>
 </div>
@@ -150,7 +150,7 @@
 <div class="pidoc_parameter">
    <h4 class="pidoc_parameterTitle">2.7&emsp;Measure spike angle automatically</h4>
 <p>Group: Spike detection. Default: On. Range: On or Off.</p>
-<p>Estimate the shared spike direction from bright stars, then refine it for individual stars. Turn it off to enter a manual direction.</p>
+<p>Estimate the shared spike direction from bright stars, then refine it for individual stars. If round stars provide no reliable direction, the detector checks bright crosses for narrow spikes on both perpendicular axes. Turn it off to enter a manual direction.</p>
 </div>
 
       </div>
@@ -333,11 +333,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="fSHrsMiBsbfIC7pl" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="Gk8Uj4xcHFxtsTdE" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="fSHrsMiBsbfIC7pl_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('fSHrsMiBsbfIC7pl', 'images/growth_0px_detail.png'); pidoc_hideGroup('fSHrsMiBsbfIC7pl', 3); pidoc_setOpacity('fSHrsMiBsbfIC7pl_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="fSHrsMiBsbfIC7pl_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('fSHrsMiBsbfIC7pl', 'images/growth_2px_detail.png'); pidoc_hideGroup('fSHrsMiBsbfIC7pl', 3); pidoc_setOpacity('fSHrsMiBsbfIC7pl_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="fSHrsMiBsbfIC7pl_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('fSHrsMiBsbfIC7pl', 'images/growth_5px_detail.png'); pidoc_hideGroup('fSHrsMiBsbfIC7pl', 3); pidoc_setOpacity('fSHrsMiBsbfIC7pl_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="Gk8Uj4xcHFxtsTdE_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Gk8Uj4xcHFxtsTdE', 'images/growth_0px_detail.png'); pidoc_hideGroup('Gk8Uj4xcHFxtsTdE', 3); pidoc_setOpacity('Gk8Uj4xcHFxtsTdE_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="Gk8Uj4xcHFxtsTdE_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Gk8Uj4xcHFxtsTdE', 'images/growth_2px_detail.png'); pidoc_hideGroup('Gk8Uj4xcHFxtsTdE', 3); pidoc_setOpacity('Gk8Uj4xcHFxtsTdE_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="Gk8Uj4xcHFxtsTdE_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Gk8Uj4xcHFxtsTdE', 'images/growth_5px_detail.png'); pidoc_hideGroup('Gk8Uj4xcHFxtsTdE', 3); pidoc_setOpacity('Gk8Uj4xcHFxtsTdE_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -349,7 +349,7 @@
    <div id="Save_and_reuse_settings">
 <p>Choose the source and settings, then drag the triangle onto an empty part of the workspace. Double-click the resulting process icon to open PixInsight's Script panel and click its blue Apply Global circle to reopen the mask dialog. Save the process icons or the project to retain them across sessions. Keep the script at its installed location. The icon stores the parameters and source view identifier, not source pixels or the preview bitmap.</p>
 <p>If the saved source is closed or renamed, select a source in the dialog. With replacement off, dragging an instance onto a main image runs immediately on that image, using the stored settings and opening a separate mask in PixInsight. Apply instances to full images so the output covers the entire target.</p>
-<p>A replacement instance remembers both image identifiers, the two sets of mask parameters and each image's comparison choice. Drag it onto a grayscale main image to choose that L target. With replacement enabled and both inputs available, the dialog automatically measures the L mask, extracts stars and measures the RGB L* mask. Check the RGB reference and review the result before choosing an output. Reset keeps the current mode and source selections.</p>
+<p>A replacement instance remembers both image identifiers, the two sets of mask parameters and each image's comparison choice. If the saved L view is missing or has been renamed, select its replacement and turn on RGB bright L stars again. This keeps the saved RGB settings. Switching from one open L source to another starts a new pair with a copy of the L settings. Drag it onto a grayscale main image to choose that L target. With replacement enabled and both inputs available, the dialog automatically measures the L mask, extracts stars and measures the RGB L* mask. Check the RGB reference and review the result before choosing an output. Reset keeps the current mode and source selections.</p>
    </div>
 </div>
 
@@ -390,7 +390,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-31 15:59:37 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-31 16:41:59 UTC</p>
 </div>
 <br/>
 <br/>

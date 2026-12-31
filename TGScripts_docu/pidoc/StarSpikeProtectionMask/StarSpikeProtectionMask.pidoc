@@ -11,7 +11,7 @@ Star Spike Protection Mask creates a full-size grayscale mask that protects brig
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.23.1 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.23.3 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.
 
 When L and RGB come from telescopes with different spike angles, enable \s{RGB bright L stars} to substitute the luminance of the corresponding RGB stars. The switch is off by default. The single-image workflow measures the selected source directly. Star extraction runs only with replacement enabled and requires RC-Astro StarXTerminator.
 }
@@ -149,7 +149,7 @@ This extra check takes time on images with many spikes. The triangle stores the 
 \parameter {Measure spike angle automatically} {
 Group: Spike detection. Default: On. Range: On or Off.
 
-Estimate the shared spike direction from bright stars, then refine it for individual stars. Turn it off to enter a manual direction.
+Estimate the shared spike direction from bright stars, then refine it for individual stars. If round stars provide no reliable direction, the detector checks bright crosses for narrow spikes on both perpendicular axes. Turn it off to enter a manual direction.
 }
 
 \parameter {Spike-axis angle (degrees)} {
@@ -272,7 +272,7 @@ Choose the source and settings, then drag the triangle onto an empty part of the
 
 If the saved source is closed or renamed, select a source in the dialog. With replacement off, dragging an instance onto a main image runs immediately on that image, using the stored settings and opening a separate mask in PixInsight. Apply instances to full images so the output covers the entire target.
 
-A replacement instance remembers both image identifiers, the two sets of mask parameters and each image's comparison choice. Drag it onto a grayscale main image to choose that L target. With replacement enabled and both inputs available, the dialog automatically measures the L mask, extracts stars and measures the RGB L* mask. Check the RGB reference and review the result before choosing an output. Reset keeps the current mode and source selections.
+A replacement instance remembers both image identifiers, the two sets of mask parameters and each image's comparison choice. If the saved L view is missing or has been renamed, select its replacement and turn on RGB bright L stars again. This keeps the saved RGB settings. Switching from one open L source to another starts a new pair with a copy of the L settings. Drag it onto a grayscale main image to choose that L target. With replacement enabled and both inputs available, the dialog automatically measures the L mask, extracts stars and measures the RGB L* mask. Check the RGB reference and review the result before choosing an output. Reset keeps the current mode and source selections.
 }
 
 
