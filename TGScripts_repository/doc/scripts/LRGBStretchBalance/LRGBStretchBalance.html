@@ -62,9 +62,9 @@
    <h3 class="pidoc_sectionTitle">1&emsp;Description</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Description', this );">[hide]</p>
    <div id="Description">
-<p>LRGB Stretch Balance 0.9.1 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
+<p>LRGB Stretch Balance 0.9.2 uses MultiscaleAdaptiveStretch (MAS) on temporary copies of the linear L and RGB images. It compares the stretched L image with the CIE lightness of the stretched RGB image. A darker replacement lightness can push a color channel to zero during combination. The script looks for a pair of stretches that reduces this mismatch across the field.</p>
 <p>LRGBCombination receives the stretched L as its only source channel and uses the stretched RGB as its target. The script leaves the process weights, transfer functions, highlight clipping and noise reduction at their native defaults. A separate saturation check protects the combined image. Review both versions before accepting the result.</p>
-<p>Both inputs stay linear while you preview. In the <strong>Contrast and output</strong> group at the bottom left, use <strong>Output</strong> below <strong>Local contrast on L</strong> to choose which images the green check mark changes.</p>
+<p>Both inputs stay linear while you preview. Click the green check mark to open the <strong>Output</strong> dialog. Only confirming your choice changes the images.</p>
    </div>
 </div>
 
@@ -79,7 +79,7 @@
 <p>4. The selector below the image shows the current frame, including during playback. Select Protected LRGB to view the final result or choose a comparison image. Play alternates Protected LRGB with the last comparison you selected at the current zoom and position. The initial comparison is Stretched RGB. Interval (s) sets the display time for each frame, from 0.10 to 10 seconds. The default is 0.75 seconds. You can change the interval during playback. Stop holds the current frame. Step pauses playback and switches to the other frame.</p>
 <p>Inspect bright stars, faint color and nebular cores at 1:1. Select Protection difference to locate small corrections and Protection by limit to see which limits were exceeded. Use Step to find the same areas on Protected LRGB. Select LRGB before protection to judge the visible effect of the saturation limits. Select Stretched L and Stretched RGB to inspect the two MAS results before combination.</p>
 <p>5. Open Measurements to check the sky, lightness difference and saturation. To refine the automatic solution, choose Manual. The last suggested values remain in the controls. With <strong>Auto preview</strong> enabled, the preview updates after you finish editing a value.</p>
-<p>6. Choose <strong>Output</strong> and click the green check mark from any view, even during playback. Playback stops and the dialog closes after applying the selected output. The red X cancels the preview. During processing it becomes a Stop square that requests cancellation at the next checkpoint.</p>
+<p>6. Click the green check mark from any view, even during playback. Playback stops and the <strong>Output</strong> dialog opens. Check the image names, choose how to apply the stretch and click the green check mark in that dialog to confirm. The red X in the Output dialog takes you back to the same preview without changing either image.</p>
    </div>
 </div>
 
@@ -87,7 +87,7 @@
    <h3 class="pidoc_sectionTitle">3&emsp;Prepare the images</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Prepare_the_images', this );">[hide]</p>
    <div id="Prepare_the_images">
-<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.9.1 was tested with PixInsight 1.9.6 build 1727.</p>
+<p>Use PixInsight with the V8 JavaScript runtime and the native MultiscaleAdaptiveStretch and LRGBCombination processes. Version 0.9.2 was tested with PixInsight 1.9.6 build 1727.</p>
 <p>For bin 1 luminance and bin 2 color, register the color data to the luminance pixel grid. Apply the same crop to both images and remove empty registration borders. Equal dimensions alone do not prove that the stars coincide. The script assumes that the images are already aligned.</p>
 <p>Finish the linear processing, including background removal, color calibration such as SPCC on RGB, denoising and deconvolution. Use a single-channel L image and a three-channel RGB image in 32-bit or 64-bit floating point without alpha channels. Both must be at least 128 by 128 pixels. A screen transfer function (STF) is fine. The script reads the actual samples.</p>
 <p>If the field contains extended dust, consider marking a representative patch of sky with a PixInsight preview on either image before starting. Avoid stars, dark dust lanes, clipping and registration borders.</p>
@@ -99,7 +99,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Auto_preview', this );">[hide]</p>
    <div id="Auto_preview">
 <p>Click the magnifying glass to build the first preview. The <strong>Auto preview</strong> checkbox beside it is on by default. Once you have a preview, the script waits 0.6 seconds after the last change to an input, sky reference, protection limit, stretch setting or local contrast setting before recalculating. This works with both Automatic and Manual MAS settings.</p>
-<p>While the preview is out of date, playback stops and the green check mark is disabled. The first preview of each input pair fits the available space. For the same pair, the script keeps your zoom, position and split divider even when an update finishes on the <strong>Measurements</strong> tab. If the selected comparison is still available, the updated preview shows it again. Changing the output, comparison or display controls alone keeps the current result.</p>
+<p>While the preview is out of date, playback stops and the green check mark is disabled. The first preview of each input pair fits the available space. For the same pair, the script keeps your zoom, position and split divider even when an update finishes on the <strong>Measurements</strong> tab. If the selected comparison is still available, the updated preview shows it again. Changing comparisons or display controls keeps the current result.</p>
 <p>To make several changes before processing a large image, clear <strong>Auto preview</strong>. This cancels a pending update. Click the magnifying glass to update immediately or turn the checkbox back on to refresh an outdated preview. If you stop a calculation, click the magnifying glass to start again.</p>
 <p>Process icons and libraries remember this choice. Older setups open with Auto preview enabled. Reset restores the default, keeps the selected images and refreshes an existing preview.</p>
    </div>
@@ -109,9 +109,11 @@
    <h3 class="pidoc_sectionTitle">5&emsp;Choosing the output</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Choosing_the_output', this );">[hide]</p>
    <div id="Choosing_the_output">
+<p>The Output dialog shows the luminance and RGB targets. You can choose either result from the same preview, regardless of which comparison you were viewing.</p>
 <p><strong>Replace RGB with LRGB</strong> is the default. It writes the full-resolution <strong>Protected LRGB</strong> result to the original RGB window. The luminance stays linear. This option includes the selected saturation protection and any local contrast enhancement.</p>
 <p><strong>Stretch L and RGB only</strong> applies the two MultiscaleAdaptiveStretch results to their respective original windows. Use this option to combine the images yourself later. Inspect <strong>Stretched L</strong> and <strong>Stretched RGB</strong> before applying. Any RGB saturation enhancement selected in MAS is part of the stretch. Local contrast, LRGBCombination and the subsequent saturation correction affect only the combined result.</p>
-<p>You can switch outputs without rebuilding the preview. The image selector, Split view and blink controls change only what you see. For separate stretches, the script runs MAS again on temporary copies with the reviewed parameters and sky rectangle at full precision. It checks both results before changing either input. No new output window is created.</p>
+<p>For separate stretches, the script runs MAS again on temporary copies with the reviewed parameters and sky rectangle at full precision. It checks both results before changing either input. No new output window is created.</p>
+<p>The main window closes after a successful application. The red X in the main window discards the preview. During processing it becomes a Stop button that requests cancellation at the next checkpoint.</p>
    </div>
 </div>
 
@@ -122,7 +124,7 @@
 <p>After building a preview, click the <strong>Split view</strong> button on the right below the image, just before the blink interval. The last comparison appears on the left, initially <strong>Stretched RGB</strong>, and <strong>Protected LRGB</strong> appears on the right. The labels above the image identify both sides.</p>
 <p>Choose <strong>LRGB before protection</strong> and drag the vertical divider across a bright star to judge the color correction. Both sides show the same field at the same zoom. Drag away from the divider to pan. Zoom to 1:1 to inspect individual pixels. For subtle changes, choose <strong>Protection difference</strong> and slide the divider across the affected region.</p>
 <p>The selector follows the left image. Selecting <strong>Protected LRGB</strong> moves the comparison to the right. <strong>Play</strong> swaps sides at each blink interval. <strong>Step</strong> pauses playback and swaps sides once. Dragging the divider also pauses playback. Click <strong>Split view</strong> again to show just the image on the left.</p>
-<p>You can change comparisons and move the divider without rebuilding. The <strong>Output</strong> selector determines what the green check mark applies, whichever image is on the left.</p>
+<p>You can change comparisons and move the divider without rebuilding. The choice in the <strong>Output</strong> dialog applies regardless of which image is on the left.</p>
    </div>
 </div>
 
@@ -131,7 +133,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Saving_a_process_icon', this );">[hide]</p>
    <div id="Saving_a_process_icon">
 <p>Drag the blue <strong>New Instance</strong> triangle at the bottom left of the dialog onto an empty area of the PixInsight desktop. You can save the current settings before or after building a preview. Dragging stops blinking and leaves both images unchanged.</p>
-<p>The icon stores the input view identifiers and dimensions, sky reference, MAS settings, local contrast setting and amount, protection limits, output choice, Auto preview setting, blink interval, comparison choice, split mode and divider position. The icon contains no image or preview pixels. To keep it across sessions, save the process icons or the PixInsight project. Older icons default to <strong>Replace RGB with LRGB</strong>. Use version 0.8.0 or later to open a setup saved for separate stretches.</p>
+<p>The icon stores the input view identifiers and dimensions, sky reference, MAS settings, local contrast setting and amount, protection limits, output preference, Auto preview setting, blink interval, comparison choice, split mode and divider position. The icon contains no image or preview pixels. To keep it across sessions, save the process icons or the PixInsight project. New setups default to <strong>Replace RGB with LRGB</strong>. If an existing icon or library specifies separate stretches, the Output dialog preselects <strong>Stretch L and RGB only</strong>. You can change the selection before confirming.</p>
 <p>Open the icon globally to restore the dialog. Check the inputs and select <strong>Build preview</strong>. Automatic mode repeats the stretch search on the current data. To reuse a particular pair of suggested stretches, first build an automatic preview, switch Settings to <strong>Manual</strong>, then drag the triangle.</p>
 <p>Desktop icons and unlinked library inputs use the view identifier, dimensions and color type to select an open image. If a saved input is unavailable, choose it again and check the sky reference. When the images match but the original sky preview has moved or disappeared, <strong>Saved sky rectangle</strong> retains its original coordinates. Inspect the yellow outline in the Sky reference view before applying the result.</p>
 <p>You can save a setup with just L or RGB and its sky preview. When you reopen it, the other input stays unassigned. Selecting an image on the same pixel grid keeps the sky rectangle. If the grids differ, the script resets the sky reference to Automatic and warns you.</p>
@@ -175,7 +177,7 @@
 <p>An entry such as <strong>RGB / Background</strong> means the preview named Background on the image named RGB. The script uses its rectangle to sample both original images at the same coordinates. Edits made only inside the PixInsight preview have no effect. You can choose this rectangle and still leave the stretch settings on Automatic.</p>
 <p>Automatic MAS trials measure sky only inside the selected rectangle. If sampling the field at a regular interval would leave fewer than 16 samples in either direction, the script samples the sky region more densely. A 16 by 16 preview contributes all 256 pixels in each channel. The final stretches use the full rectangle at the original resolution.</p>
 <p><strong>Background</strong> sets the maximum sky median from 0.010 to 0.500. The default is 0.100. Select Stretched L, Stretched RGB or Protected LRGB to see its sky measurement below the image. For color images, the script reports the highest of the three channel medians. Stars inside the reference and areas elsewhere in the image may be brighter.</p>
-<p>A MAS target is a request to the stretch algorithm. Actual levels can differ after contrast recovery and combination. Automatic mode can reduce the targets and repeat from the original linear data for up to four full-resolution passes. The correction takes account of the RGB working space. The green check mark stays disabled if a sky measurement required for the selected output exceeds the limit. In Manual mode, reduce the targets or reconsider the sky region.</p>
+<p>A MAS target is a request to the stretch algorithm. Actual levels can differ after contrast recovery and combination. Automatic mode can reduce the targets and repeat from the original linear data for up to four full-resolution passes. The correction takes account of the RGB working space. If either MAS stretch exceeds the limit, the green check mark stays disabled. If both stretches pass but the combined result or the enhanced L exceeds the limit, the Output dialog offers only <strong>Stretch L and RGB only</strong>. In Manual mode, reduce the targets or reconsider the sky region.</p>
    </div>
 </div>
 
@@ -196,7 +198,7 @@
    <h3 class="pidoc_sectionTitle">12&emsp;Local contrast on L</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Local_contrast_on_L', this );">[hide]</p>
    <div id="Local_contrast_on_L">
-<p>On PixInsight 1.9.6 build 1727 or later, select <strong>Local contrast on L</strong> in <strong>Contrast and output</strong> to bring out structure in the luminance image. This option is off by default. Start with <strong>Amount</strong> at 0.25, within a range of 0.01 to 1.00. The same control works in Automatic and Manual modes.</p>
+<p>On PixInsight 1.9.6 build 1727 or later, select <strong>Local contrast on L</strong> below <strong>Protection limits</strong> to bring out structure in the luminance image. This option is off by default. Start with <strong>Amount</strong> at 0.25, within a range of 0.01 to 1.00. The same control works in Automatic and Manual modes.</p>
 <p>The script runs LocalContrastTransformation on the full-resolution temporary L image after MAS and before LRGBCombination. It uses a noise threshold of two standard deviations and protects highlights above 0.90. The automatic MAS search stays the same. The script measures the sky on L both before and after the contrast step. <strong>Stretched L</strong> shows the MAS result. Select <strong>L with local contrast</strong> to see the luminance used in the combination.</p>
 <p><strong>Compare the results.</strong> Build a preview and select <strong>Without local contrast</strong>. Use Split view or Play to compare this image with Protected LRGB. Both use the same MAS settings, sky rectangle and saturation limits. Of these two views, only Protected LRGB includes the extra contrast. The script creates the comparison only when the option is on. This takes additional time and memory.</p>
 <p>Inspect faint detail, background noise and star cores at 1:1. Check Measurements for the lightness mismatch and corrected pixel count with and without local contrast. Enhancing detail may increase the mismatch and require more saturation corrections. If the tradeoff is unfavorable, lower Amount or clear the checkbox.</p>
@@ -272,7 +274,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 22:49:58 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-31 16:16:02 UTC</p>
 </div>
 <br/>
 <br/>

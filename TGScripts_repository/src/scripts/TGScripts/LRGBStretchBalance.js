@@ -6,12 +6,12 @@
 #include <pjsr/controls/ImageView.js>
 #include "lib/TGFileProtection.js"
 
-/* LRGB Stretch Balance 0.9.1 | TG Scripts | PixInsight 1.9.5+, V8
+/* LRGB Stretch Balance 0.9.2 | TG Scripts | PixInsight 1.9.5+, V8
  * All trials use hidden windows. Only the explicit Apply action edits the inputs.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const LSB_VERSION = '0.9.1';
+const LSB_VERSION = '0.9.2';
 const LSB_INSTANCE_FORMAT = 1;
 // Keep linked setups distinct so 0.7.1 cannot silently restore them by ID.
 const LSB_LINKED_FORMAT = 2;
@@ -679,7 +679,7 @@ function lsbHelp() {
    }
    if (!Dialog.browseScriptDocumentation('LRGBStretchBalance'))
       new MessageBox('Use registered linear L and RGB. Build a preview and inspect the sky reference. '+
-         'Choose Manual to refine the MAS parameters. Choose Output before clicking the green check mark. '+
+         'Choose Manual to refine the MAS parameters. Click the green check mark to choose how to apply the stretch. '+
          'Keep the doc folder beside the script to open the full guide.',LSB_TITLE,StdIcon.Information,StdButton.Ok).execute();
 }
 
@@ -1158,6 +1158,56 @@ class LSBLibraryDialog extends Dialog {
    }
 }
 
+class LSBOutputDialog extends Dialog {
+   constructor(result,preferSeparate) {
+      super();
+      this.windowTitle=LSB_TITLE+' — Output';
+      this.sizer=new VerticalSizer; this.sizer.margin=12; this.sizer.spacing=10;
+      const inputs=new VerticalSizer;
+      inputs.spacing=3;
+      for (const [i,label] of ['Luminance','RGB target'].entries()) {
+         const id=result.inputs[i].id;
+         const name=lsbLabel(this,id.length>42 ? id.slice(0,20)+'…'+id.slice(-20) : id);
+         name.useRichText=false; name.toolTip=id;
+         inputs.add(lsbRow(lsbLabel(this,label,this.font.width('Luminance  ')),name,null));
+      }
+      this.sizer.add(inputs);
+      const group=lsbBox(this,'How should the stretch be applied?');
+      const option=(text,description,separate)=>{
+         const radio=new RadioButton(group);
+         radio.text=text;
+         radio.enabled=lsbSkyOK(result,separate);
+         group.sizer.add(radio);
+         const detail=lsbLabel(group,radio.enabled ? description :
+            'Unavailable. The sky exceeds the background limit of '+result.ceiling.toFixed(3)+'.');
+         const row=new HorizontalSizer;
+         row.addSpacing(20); row.add(detail);
+         group.sizer.add(row);
+         return radio;
+      };
+      this.combined=option('Replace RGB with LRGB','Write Protected LRGB to RGB and leave L unchanged.',false);
+      group.sizer.addSpacing(4);
+      this.separate=option('Stretch L and RGB only','Apply MAS to both originals and keep them separate.',true);
+      this.separate.checked=this.separate.enabled && (preferSeparate || !this.combined.enabled);
+      this.combined.checked=this.combined.enabled && !this.separate.checked;
+      this.sizer.add(group);
+      this.confirm=new PushButton(this);
+      this.confirm.icon=this.scaledResource(':/process-interface/execute.png');
+      this.confirm.toolTip='Apply the selected output.';
+      this.confirm.defaultButton=true;
+      this.confirm.enabled=this.combined.enabled || this.separate.enabled;
+      this.confirm.onClick=()=>this.ok();
+      this.dismiss=new PushButton(this);
+      this.dismiss.icon=this.scaledResource(':/process-interface/cancel.png');
+      this.dismiss.toolTip='Return to the preview without changing either image.';
+      this.dismiss.escapeButton=true;
+      this.dismiss.onClick=()=>this.cancel();
+      for (const button of [this.confirm,this.dismiss]) button.setScaledFixedSize(34,26);
+      this.sizer.add(lsbRow(null,this.confirm,this.dismiss));
+      this.adjustToContents(); this.setFixedSize();
+   }
+}
+
 class LSBDialog extends Dialog {
    constructor(saved=null) {
       super();
@@ -1271,21 +1321,17 @@ class LSBDialog extends Dialog {
       g.sizer.add(lsbRow(lsbLabel(g,'Saturation'),null,this.saturation));
       g.sizer.add(lsbRow(lsbLabel(g,'Max. saturation increase'),null,this.rise));
       this.panel.sizer.add(g);
-      g=lsbBox(this.panel,'Contrast and output');
-      this.localContrast=new CheckBox(g);
+      this.localContrast=new CheckBox(this.panel);
       this.localContrast.text='Local contrast on L';
       this.localContrast.toolTip=LSB_HAS_CONTRAST ?
          'Enhance L after MAS for the LRGB combination only. Protect highlights above 0.90 and suppress enhancement of noise at 2σ. Separate stretches skip this step.' :
          'Requires LocalContrastTransformation on PixInsight 1.9.6 build 1727 or later.';
       this.localContrast.enabled=LSB_HAS_CONTRAST;
       this.localContrast.onCheck=()=>this.invalidate();
-      this.contrastAmount=number(g,LSB_RANGES.contrast,'Local contrast strength on stretched L. Start at 0.25 and check noise, star cores and color before applying.');
-      g.sizer.add(lsbRow(this.localContrast,null,lsbLabel(g,'Amount'),this.contrastAmount));
-      this.output=lsbChoice(g,['Replace RGB with LRGB','Stretch L and RGB only']);
-      this.output.toolTip='Choose what the green check mark applies. You can change the output after building a preview.';
-      this.output.onItemSelected=()=>{this.outputStatus();this.sync();};
-      g.sizer.add(lsbRow(lsbLabel(g,'Output'),null,this.output));
-      this.panel.sizer.add(g);
+      this.contrastAmount=number(this.panel,LSB_RANGES.contrast,'Local contrast strength on stretched L. Start at 0.25 and check noise, star cores and color before applying.');
+      const contrast=lsbRow(this.localContrast,null,lsbLabel(this.panel,'Amount'),this.contrastAmount);
+      contrast.margin=9;
+      this.panel.sizer.add(contrast);
       this.panel.sizer.addStretch();
       this.tabs=new TabBox(this);
       const page=new Control(this.tabs);
@@ -1384,6 +1430,7 @@ class LSBDialog extends Dialog {
       this.preview=lsbButton(this,':/toolbar/view-zoom.png',()=>this.build());
       this.preview.toolTip='Build preview from temporary copies of L and RGB. Both input images stay unchanged.';
       this.apply=lsbButton(this,':/process-interface/execute.png',()=>this.accept());
+      this.apply.toolTip='Choose how to apply the stretch to L and RGB.';
       this.closeButton=lsbButton(this,':/process-interface/cancel.png',()=>{
          if (this.running) { this.interrupted=true; this.status.text='Stopping after the current operation…'; }
          else this.cancel();
@@ -1434,7 +1481,7 @@ class LSBDialog extends Dialog {
          lView:input(this.l.currentView),rgbView:input(this.rgb.currentView),
          interval:this.blinkInterval.value,comparison:this.compare.itemText(this.comparisonFrame),
          split:this.split.checked,splitPosition:this.splitPosition};
-      if (this.output.currentItem===1) {
+      if (this.preferSeparate) {
          saved.formatVersion=LSB_STRETCH_FORMAT;
          saved.stretchOnly=true;
       }
@@ -1466,7 +1513,7 @@ class LSBDialog extends Dialog {
       }
       this.references(missing.length ? null : saved.roi,saved.skyName);
       this.mode.currentItem=saved.auto ? 0 : 1;
-      this.output.currentItem=saved.stretchOnly ? 1 : 0;
+      this.preferSeparate=saved.stretchOnly===true;
       this.ceiling.setValue(saved.ceiling); this.saturation.setValue(saved.saturation); this.rise.setValue(saved.rise);
       this.setParameters(saved);
       this.setBlinkInterval(saved.interval);
@@ -1544,7 +1591,7 @@ class LSBDialog extends Dialog {
       this.autoPreview.checked=true;
       this.references();
       this.mode.currentItem=0;
-      this.output.currentItem=0;
+      this.preferSeparate=false;
       this.comparisonFrame=1; // Stretched RGB is the initial blink partner.
       this.split.checked=false; this.splitPosition=0.5;
       this.setBlinkInterval(LSB_BLINK_INTERVAL);
@@ -1590,25 +1637,20 @@ class LSBDialog extends Dialog {
       this.summary.text=this.refreshPending ? '' :
          'Choose Protection difference to see the size of corrections or Protection by limit to see which limits were exceeded.';
       this.status.text='Use aligned, linear images on the same pixel grid. Build a preview to review the stretches and combination.';
-      this.outputStatus();
       this.sync();
       this.schedulePreview();
    }
    outputReady() {
-      return lsbSkyOK(this.review,this.output.currentItem===1);
+      // Both outputs require valid MAS skies. The combination has extra checks.
+      return lsbSkyOK(this.review,true);
    }
    outputStatus() {
-      const separate=this.output.currentItem===1, r=this.review;
-      this.apply.toolTip=separate ?
-         'Stretch L and RGB separately with MAS.' :
-         'Replace RGB with the final combination (Protected LRGB). Leave L unchanged.';
-      if (!r) return;
       if (!this.outputReady())
          this.status.text='Sky exceeds the limit. Lower the manual targets or select a different sky reference and rebuild.';
-      else if (separate)
-         this.status.text='Stretch '+r.inputs[0].id+' and '+r.inputs[1].id+' separately. Local contrast and saturation protection apply only to the LRGB combination.';
+      else if (!lsbSkyOK(this.review,false))
+         this.status.text='Only separate stretches meet the background limit. Adjust the stretch or sky reference for LRGB.';
       else
-         this.status.text='Replace '+r.inputs[1].id+' with Protected LRGB. '+r.inputs[0].id+' stays linear.';
+         this.status.text='Click the green check mark to choose how to apply the stretch.';
    }
    sync() {
       const busy=this.running, ready=!!this.review && !busy;
@@ -1620,7 +1662,6 @@ class LSBDialog extends Dialog {
       this.preview.enabled=!busy && !!lsbExists(this.l.currentView) && !!lsbExists(this.rgb.currentView);
       this.autoPreview.enabled=this.blinkInterval.enabled=!busy;
       this.compare.enabled=this.split.enabled=this.play.enabled=this.step.enabled=ready;
-      this.output.enabled=!busy;
       this.apply.enabled=ready && this.outputReady() && !this.review.applied;
       this.instance.enabled=this.help.enabled=this.reset.enabled=!busy;
       if (this.library) this.library.enabled=!busy;
@@ -1786,12 +1827,15 @@ class LSBDialog extends Dialog {
       if (!this.apply.enabled || this.running || !this.review) return;
       try {
          if (this.blinking) this.setBlinking(false);
+         const r=this.review;
+         r.inputs.forEach(lsbUnchanged);
+         const choice=new LSBOutputDialog(r,this.preferSeparate);
+         if (!choice.execute() || this.review!==r) return;
          this.running=true; this.interrupted=false;
          this.sync();
-         const r=this.review;
          lsbCheck(this.l.currentView.id===r.inputs[0].id && this.rgb.currentView.id===r.inputs[1].id,
             'Input selection changed. Rebuild the preview.');
-         lsbApply(r,this.output.currentItem===1,m=>this.progress(m));
+         lsbApply(r,choice.separate.checked,m=>this.progress(m));
          this.running=false;
          this.ok();
       } catch(e) {
