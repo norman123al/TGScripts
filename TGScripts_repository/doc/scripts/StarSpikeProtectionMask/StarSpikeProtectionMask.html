@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | StarSpikeProtectionMask</title>
    <meta name="keywords" content="bright stars, stars only, star replacement, LRGB, StarXTerminator, unscreen, diffraction spikes, stellar halos, luminance, curvelets, mask, growth, preview, split view, local contrast" />
    <meta name="author" content="" />
-   <meta name="description" content="Protect, isolate or remove bright stars and diffraction spikes, or replace bright L stars using RGB luminance." />
+   <meta name="description" content="Protect, isolate or remove bright stars and diffraction spikes, or replace them using a registered reference image." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Protect, isolate or remove bright stars and diffraction spikes, or replace bright L stars using RGB luminance. <a href="#__contents__">[more]</a></p></div>
+<p>Protect, isolate or remove bright stars and diffraction spikes, or replace them using a registered reference image. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> bright stars, stars only, star replacement, LRGB, StarXTerminator, unscreen, diffraction spikes, stellar halos, luminance, curvelets, mask, growth, preview, split view, local contrast</p>
@@ -56,7 +56,7 @@
 </ul>
 <li class="pidoc_tocItem"><a href="#__Usage__">3&emsp;Usage</a></li>
 <li class="pidoc_tocItem"><a href="#__Installation__">4&emsp;Installation</a></li>
-<li class="pidoc_tocItem"><a href="#__RGB_bright_L_stars__">5&emsp;RGB bright L stars</a></li>
+<li class="pidoc_tocItem"><a href="#__Replace_bright_stars__">5&emsp;Replace bright stars</a></li>
 <li class="pidoc_tocItem"><a href="#__Interface_and_symbol_buttons__">6&emsp;Interface and symbol buttons</a></li>
 <li class="pidoc_tocItem"><a href="#__Preview_and_source_comparison__">7&emsp;Preview and source comparison</a></li>
 <li class="pidoc_tocItem"><a href="#__Extract_bright_stars_on_black__">8&emsp;Extract bright stars on black</a></li>
@@ -78,8 +78,8 @@
    <div id="Description">
 <p>Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes and can also include the faint halos around spiked stars. Use the same mask to extract the selected stars onto black or to remove them by blending their pixels toward the image median.</p>
 <p><strong>Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.</strong></p>
-<p>Star Spike Protection Mask 1.23.3 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.</p>
-<p>When L and RGB come from telescopes with different spike angles, enable <strong>RGB bright L stars</strong> to substitute the luminance of the corresponding RGB stars. The switch is off by default. The single-image workflow measures the selected source directly. Star extraction runs only with replacement enabled and requires RC-Astro StarXTerminator.</p>
+<p>Star Spike Protection Mask 1.24.0 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.</p>
+<p>Use <strong>Replace bright stars</strong> when two telescopes produce different spike angles. The source and reference can each be grayscale or RGB. Replacement works on luminance and requires RC-Astro StarXTerminator. The switch is off by default. The single-image tools work without StarXTerminator.</p>
    </div>
 </div>
 
@@ -138,7 +138,7 @@
 <p>Click <strong>Compare masks</strong> beside the Curvelet assist checkbox after calculating a preview. The preview starts blinking between two grayscale masks at the selected interval. The label above the preview identifies <strong>Assist off</strong> or <strong>Assist on</strong>. Both masks use the same source, star selection settings, growth and blur. Zoom and position stay fixed. Display STF and Local contrast are unavailable while comparing masks.</p>
 <p>Use Play to pause or resume and Step to switch manually. If Split view is active, the comparison opens with Assist off on the left and Assist on on the right. Drag the divider to inspect a tip, or use Step or Play to swap sides.</p>
 <p><strong>Highlight differences</strong> starts unchecked. Turn it on to mark changes on the Assist on mask. Blue shows more protection and orange shows less. The Assist off mask remains grayscale. The status line counts pixels that change by at least one display level (1/255). If none reach this threshold, the preview reports no visible effect. To inspect the measured edges alone, set growth and blur to zero.</p>
-<p>Click <strong>Back to preview</strong> to return to the previous comparison. The first comparison takes an extra detection pass. You can reopen it without recalculating until the mask changes. In RGB bright L stars mode, both masks use the same extracted RGB L* stars and the same L star positions.</p>
+<p>Click <strong>Back to preview</strong> to return to the previous comparison. The first comparison takes an extra detection pass. You can reopen it without recalculating until the mask changes. When comparing reference masks, both use the same extracted reference stars and source star positions.</p>
 <p>Comparing masks leaves the Curvelet assist checkbox unchanged. Only that checkbox determines whether the output uses assist. Highlight colors appear only in the preview.</p>
 <p>The script applies a directional noise filter to small, temporary copies of the image around uncertain sections of an established arm. The filter can help confirm a faint ridge along the measured straight line. The original luminance determines the protection strength, width and endpoint.</p>
 <p>The detector samples the sky on both sides of the spike to account for a brightness gradient across it. A sustained gap of sky ends the search, even if another star lies on the same line farther out. When a bright star affects the sky estimate on one side, the clearer side helps the detector follow a continuous spike. Maximum spike length still limits the search. If the star itself is missing, adjust Star selection or Minimum luminance contrast first.</p>
@@ -222,7 +222,7 @@
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Usage', this );">[hide]</p>
    <div id="Usage">
 <p>1. Open your luminance, RGB or stars-only image and launch StarSpikeProtectionMask from Script &gt; TG Scripts.</p>
-<p>2. Select the source image at the top left. Hover over the selector to read a long image name in full. The preview on the right updates automatically. Begin with the default values and leave whole-mask blur at 0.</p>
+<p>2. Select the source image at the top left. The source and reference selectors share a width based on the widest open image name. Hover over the selector for the full name if screen space is limited. The preview updates automatically. Begin with the default values and leave whole-mask blur at 0.</p>
 <p>3. Under Compare source with, choose Protection mask, Spike-removed image or Bright stars only. Zoom to 1:1 and use Split view or Play to inspect a spike.</p>
 <p>4. Adjust Minimum bright-core area to include fewer or more stars. Watch the preview and the selected-star count as you make changes.</p>
 <p>5. To include the glow around spiked stars, set Halo radius to 100 percent. Start with Halo fade at 80 percent and leave growth and blur at zero. Check the halo edge and neighboring stars in Preview.</p>
@@ -239,26 +239,28 @@
    </div>
 </div>
 
-<div class="pidoc_section" id="__RGB_bright_L_stars__">
-   <h3 class="pidoc_sectionTitle">5&emsp;RGB bright L stars</h3>
-   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'RGB_bright_L_stars', this );">[hide]</p>
-   <div id="RGB_bright_L_stars">
-<p>Use this workflow before combining L and RGB when a bright star would show two sets of diffraction spikes. Start with a stretched grayscale L image and a stretched RGB image containing their stars and background. They must be registered to the same pixel grid and have identical dimensions. Check star alignment at high zoom. The script checks dimensions but cannot verify registration or matching stretches.</p>
-<p>For best results, match star diameters before stretching with LRGB Deconvolution Match, then apply comparable initial stretches with LRGB Stretch Balance. Display STF alone leaves the underlying samples linear.</p>
-<p>1. Leave <strong>RGB bright L stars</strong> off. Select the original stretched grayscale L image as the source. Tune the first mask directly on L. Inspect the mask with Step or Split view. Start with the default Core luminance threshold of 0.60. The preview is sufficient. You do not need to create a separate mask window.</p>
-<p>2. Switch on <strong>RGB bright L stars</strong>. The script keeps your L mask and changes the source selector to <strong>RGB source</strong>. If one RGB image is open, extraction starts automatically. If several are open, select the registered RGB reference. The script checks dimensions before extracting stars.</p>
-<p>3. The script runs StarXTerminator on a copy of L. On a temporary RGB copy, it applies RGBWorkingSpace with all three luminance coefficients set to 1. PixInsight computes CIE L* directly in a hidden grayscale window with the original sample format and astrometric solution. Your active image stays in view during extraction. StarXTerminator then separates the RGB L* stars. Both extractions use Generate Star Image and Unscreen Stars with the other process defaults. Install and configure StarXTerminator in PixInsight before enabling replacement.</p>
-<p>4. Adjust the mask for RGB L*. The controls start with a copy of the L settings. The script measures the RGB L* stars separately and keeps only those whose centers match spiked stars selected in L. The RGB controls can narrow this selection. Each matched star keeps the angle, lengths and halo measured in RGB L*. For example, you can choose a different manual spike angle or halo radius for RGB. Switch off replacement to return to L and its settings. Switching on again restores the RGB settings for that L image.</p>
-<p>Under <strong>Compare RGB L* with</strong>, choose <strong>Protection mask</strong>, <strong>Spike-removed image</strong> or <strong>Bright stars only</strong>. Step, Play and Split view use the full RGB L* image as the reference. The spike-removed preview fills the selection with the median of that full image. Bright stars only shows the masked, unscreened RGB L* stars used in the blend.</p>
-<p>The count below the preview shows how many selected L stars have an RGB match. Each L star can match at most one RGB star. The script compares fitted centers within 60 percent of the smaller measured core radius, with a minimum tolerance of 2 pixels and a maximum of 5 pixels. A star in a halo or along a spike does not qualify from that overlap alone. A core without a measured L spike cannot supply a match, even with Required spike arms set to zero.</p>
-<p>If a matched spike or halo crosses another detected bright core, the script excludes that other core after growth and blur. This also protects nearby bright stars that have too few arms to pass the RGB spike test. The exclusion fades over one more core radius and stops before a matched core. Inspect close pairs for small gaps in the spike. A star selected in L without an RGB counterpart can disappear from the replacement. Check the registration and adjust the RGB detection settings before applying.</p>
+<div class="pidoc_section" id="__Replace_bright_stars__">
+   <h3 class="pidoc_sectionTitle">5&emsp;Replace bright stars</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Replace_bright_stars', this );">[hide]</p>
+   <div id="Replace_bright_stars">
+<p>Choose the image whose stars you want to change as the <strong>Source image</strong>. Choose the image with the desired stars and spike angles as the <strong>Reference image</strong>. For example, you can use two luminance exposures taken through different telescopes, or a luminance image and a color exposure. Either input can be grayscale or RGB. The result is always grayscale.</p>
+<p>Start with two different, stretched images that still contain their stars and background. Register them to the same pixel grid and crop them identically. Check alignment at high zoom. The script checks dimensions but cannot verify registration or matching stretches. Aim for similar star diameters and comparable stretches. For an L and RGB pair, LRGB Deconvolution Match and LRGB Stretch Balance can help. Display STF alone leaves the underlying samples linear.</p>
+<p>1. Leave <strong>Replace bright stars</strong> off. Select the source and tune its mask in the usual way. Check the selection with Step or Split view. For an RGB source, the detector uses the source working space for this first mask. The script keeps the mask you see here. You do not need to create a mask window.</p>
+<p>2. Switch on <strong>Replace bright stars</strong>. The selector changes to <strong>Reference image</strong>. The source itself is excluded. If just one other suitable image is open, it is selected automatically. Otherwise choose the registered reference. The script checks the pair before running star extraction.</p>
+<p>3. The script uses hidden copies of both images. It uses grayscale samples directly. For each RGB input, it sets the three RGBWorkingSpace luminance coefficients to 1 on a private copy and extracts CIE L* with the original sample format and astrometric solution. StarXTerminator separates the stars from each grayscale image with Generate Star Image and Unscreen Stars enabled. Install and configure StarXTerminator before using replacement.</p>
+<p>4. Adjust the reference mask. It starts with a copy of the source settings. The script measures the reference stars separately and keeps only those that match spiked stars selected in the source. Each matched star keeps the angle, lengths and halo measured in the reference. You can set a different manual angle or halo radius for this image. Switch off replacement to return to the source settings and switch it on again to restore the reference settings.</p>
+<p>Under <strong>Compare reference with</strong>, choose <strong>Protection mask</strong>, <strong>Spike-removed image</strong> or <strong>Bright stars only</strong>. Step, Play and Split view compare against the full grayscale reference or its extracted L*. The spike-removed preview fills the selection with the median of that full image. Bright stars only shows the masked, unscreened reference stars used in the blend.</p>
+<p>The count below the preview shows how many selected source stars have a reference match. Each source star can match at most one reference star. The script compares fitted centers within 60 percent of the smaller measured core radius, with a minimum tolerance of 2 pixels and a maximum of 5 pixels. A star in a halo or along a spike does not qualify from that overlap alone. A core without a measured source spike cannot supply a match, even with Required spike arms set to zero.</p>
+<p>If a matched spike or halo crosses another detected bright core, the script excludes that other core after growth and blur. This also protects nearby bright stars that have too few arms to pass the reference spike test. The exclusion fades over one more core radius and stops before a matched core. Inspect close pairs for small gaps in the spike. A selected source star without a reference counterpart can disappear from the replacement. Check the registration and adjust the reference detection settings before applying.</p>
 <p>Inspect each image at 1:1. If a spike remains, try increasing Grow protected area by 1 or 2 pixels on that image. If a nearby star disappears, reduce growth. For a lingering glow, check Halo radius and Halo fade.</p>
-<p>5. Click <strong>Preview L with replaced stars</strong> below <strong>Mask settings</strong>. The blue button becomes available when both masks are ready. Use Play or Step to blink it against the original L, or use Split view. Inspect the core for clipping and the spike edges for residual light. Click <strong>Back to RGB L* mask</strong> to return to the RGB L* comparisons. Editing the RGB mask also returns you to that step. The preview leaves both sources unchanged.</p>
-<p>6. Click the green checkmark to preview the result and open the Output dialog. The default <strong>Create a new L image with replaced stars</strong> opens a new view with <span class="pidoc_code">_replaced_stars</span> in its name. Choose <strong>Replace stars in the L source image</strong> to edit only the open L view in one undoable step. Cancel to continue adjusting the mask. RGB stays unchanged. Save any result separately in PixInsight.</p>
-<p>After the first extraction, switching between L and RGB L* reuses the measured masks, star layers and previews. Edits to the RGB mask leave L untouched. Changing the L star selection updates the RGB matches on the next visit to RGB L*. Adjusting only the L halo, growth or blur keeps the RGB mask. The script reuses the extracted stars for both kinds of edits. Changing Display STF or Local contrast only refreshes the display. With Auto preview off, use the magnifier to refresh the active mask.</p>
-<p>The script discards the starless copies. It keeps both star layers, the full RGB L* reference and preview data in memory while you work, even with the switch off. Changing the RGB source keeps the L mask and L stars. Selecting a different L image starts a new pair. Closing the dialog releases the cached images. This workflow launches no external program, makes no network requests and writes no image files. StarXTerminator is a separate, locally installed PixInsight process.</p>
+<p>5. Click <strong>Preview replaced stars</strong> below <strong>Mask settings</strong> when both masks are ready. Use Play, Step or Split view to compare the result with the original grayscale source or its extracted L*. Inspect the cores for clipping and the spike edges for residual light. Click <strong>Back to reference mask</strong> to return to the reference comparisons. Editing the reference mask also returns you to that step.</p>
+<p>6. Click the green checkmark to preview the result and open the Output dialog. The reference always stays unchanged. Cancel to continue adjusting the mask.</p>
+<p><strong>Grayscale source.</strong> Create a new image with replaced stars (the default), or choose <strong>Replace stars in the source image</strong> to edit that view in one undoable step.</p>
+<p><strong>RGB source.</strong> Confirm <strong>Create a new grayscale L* image with replaced stars</strong>. The original color image stays unchanged. The script does not recombine the result with the color channels. Save any result separately in PixInsight.</p>
+<p>Switching between the source and reference reuses the masks, star layers and previews. Editing the reference mask leaves the source mask unchanged. Changing the source star selection updates the matches on the next visit to the reference. Adjusting only the source halo, growth or blur keeps the reference mask. Changing Display STF or Local contrast only refreshes the display. With Auto preview off, use the magnifier to refresh the active mask.</p>
+<p>The script discards the starless copies. It keeps both star layers, the luminance images and preview data in memory while you work. Changing the reference keeps the source mask and source stars. Selecting a different source starts a new pair. Closing the dialog releases the cached images. This workflow launches no external program, makes no network requests and writes no image files. StarXTerminator is a separate, locally installed PixInsight process.</p>
 <p><strong>How the blend works</strong></p>
-<p>Each selected layer equals the corresponding unscreened stars multiplied by one minus its own mask. Call the selected L layer A and the selected RGB L* layer B. First unscreen A with <span class="pidoc_code">base = 1 - (1 - L)/(1 - A)</span>. Then screen B with <span class="pidoc_code">result = 1 - (1 - base)*(1 - B)</span>. Each step is bounded to the normal sample range. Pixels that are white in both masks keep their original L values. Where A reaches 1, the original background cannot be recovered. The script uses B directly there to avoid division by zero.</p>
+<p>Each selected layer equals the corresponding unscreened stars multiplied by one minus its own mask. Let L be the grayscale source or its extracted L*. Call the selected source layer A and the selected reference layer B. First unscreen A with <span class="pidoc_code">base = 1 - (1 - L)/(1 - A)</span>. Then screen B with <span class="pidoc_code">result = 1 - (1 - base)*(1 - B)</span>. Each step is bounded to the normal sample range. Pixels that are white in both masks keep their original L values. Where A reaches 1, the original background cannot be recovered. The script uses B directly there to avoid division by zero.</p>
    </div>
 </div>
 
@@ -292,7 +294,7 @@
 <p>Local contrast starts off. It applies a local Laplacian filter to the source, spike-removed and bright-star previews after any display stretch. The first enhanced view of each image can take a moment. Blinking reuses those views. The filter can also emphasize background texture, so switch it off to double-check faint detail. It leaves detection, mask values and output pixels unchanged.</p>
 <p>The new-instance triangle saves Auto preview, the comparison, interval, Display STF, Local contrast, Split view and divider position. Reset enables Auto preview, turns off Display STF and Local contrast and returns to a single frame with the divider centered for the next split.</p>
 <p>The first preview fits the image to the window. Zoom in on a star and adjust the mask on the left. Automatic and manual updates keep the same zoom and position. Selecting a different source fits the new image to the window.</p>
-<p>For single-image outputs, confirmation calculates a fresh mask from the current source and settings. Replacement uses both full-resolution masks. The L selection determines which RGB stars are eligible, and each mask has its own settings. Split view, blinking, Display STF and Local contrast affect only the preview.</p>
+<p>For single-image outputs, confirmation calculates a fresh mask from the current source and settings. Replacement uses both full-resolution masks. The source selection determines which reference stars are eligible, and each mask has its own settings. Split view, blinking, Display STF and Local contrast affect only the preview.</p>
    </div>
 </div>
 
@@ -333,11 +335,11 @@
 <p>These crops show the same star region with 0, 2 and 5 pixels of growth. Star selection, core radius and all other settings are identical, with blur disabled. Compare the widths of the spike sides and the extent of the central protection.</p>
 <p>Move the pointer over a growth value to compare these images in place.</p>
 <div class="pidoc_mouseover">
-<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="Gk8Uj4xcHFxtsTdE" alt="" />
+<img src="images/growth_0px_detail.png" style="width:441px;height:auto;" id="yfkUgatlTmjUNz7W" alt="" />
 <ul>
-<li><span class="pidoc_indicator_default" id="Gk8Uj4xcHFxtsTdE_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Gk8Uj4xcHFxtsTdE', 'images/growth_0px_detail.png'); pidoc_hideGroup('Gk8Uj4xcHFxtsTdE', 3); pidoc_setOpacity('Gk8Uj4xcHFxtsTdE_1', 1.0);">0 pixels</a></li>
-<li><span class="pidoc_indicator" id="Gk8Uj4xcHFxtsTdE_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Gk8Uj4xcHFxtsTdE', 'images/growth_2px_detail.png'); pidoc_hideGroup('Gk8Uj4xcHFxtsTdE', 3); pidoc_setOpacity('Gk8Uj4xcHFxtsTdE_2', 1.0);">2 pixels</a></li>
-<li><span class="pidoc_indicator" id="Gk8Uj4xcHFxtsTdE_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('Gk8Uj4xcHFxtsTdE', 'images/growth_5px_detail.png'); pidoc_hideGroup('Gk8Uj4xcHFxtsTdE', 3); pidoc_setOpacity('Gk8Uj4xcHFxtsTdE_3', 1.0);">5 pixels</a></li>
+<li><span class="pidoc_indicator_default" id="yfkUgatlTmjUNz7W_1"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('yfkUgatlTmjUNz7W', 'images/growth_0px_detail.png'); pidoc_hideGroup('yfkUgatlTmjUNz7W', 3); pidoc_setOpacity('yfkUgatlTmjUNz7W_1', 1.0);">0 pixels</a></li>
+<li><span class="pidoc_indicator" id="yfkUgatlTmjUNz7W_2"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('yfkUgatlTmjUNz7W', 'images/growth_2px_detail.png'); pidoc_hideGroup('yfkUgatlTmjUNz7W', 3); pidoc_setOpacity('yfkUgatlTmjUNz7W_2', 1.0);">2 pixels</a></li>
+<li><span class="pidoc_indicator" id="yfkUgatlTmjUNz7W_3"></span><a href="javascript:void(0);" onmouseover="pidoc_setImgSrc('yfkUgatlTmjUNz7W', 'images/growth_5px_detail.png'); pidoc_hideGroup('yfkUgatlTmjUNz7W', 3); pidoc_setOpacity('yfkUgatlTmjUNz7W_3', 1.0);">5 pixels</a></li>
 </ul>
 </div>
    </div>
@@ -349,7 +351,7 @@
    <div id="Save_and_reuse_settings">
 <p>Choose the source and settings, then drag the triangle onto an empty part of the workspace. Double-click the resulting process icon to open PixInsight's Script panel and click its blue Apply Global circle to reopen the mask dialog. Save the process icons or the project to retain them across sessions. Keep the script at its installed location. The icon stores the parameters and source view identifier, not source pixels or the preview bitmap.</p>
 <p>If the saved source is closed or renamed, select a source in the dialog. With replacement off, dragging an instance onto a main image runs immediately on that image, using the stored settings and opening a separate mask in PixInsight. Apply instances to full images so the output covers the entire target.</p>
-<p>A replacement instance remembers both image identifiers, the two sets of mask parameters and each image's comparison choice. If the saved L view is missing or has been renamed, select its replacement and turn on RGB bright L stars again. This keeps the saved RGB settings. Switching from one open L source to another starts a new pair with a copy of the L settings. Drag it onto a grayscale main image to choose that L target. With replacement enabled and both inputs available, the dialog automatically measures the L mask, extracts stars and measures the RGB L* mask. Check the RGB reference and review the result before choosing an output. Reset keeps the current mode and source selections.</p>
+<p>A replacement instance remembers both image identifiers, the two sets of mask parameters and each comparison choice. If the saved source is missing or renamed, select its replacement and turn on <strong>Replace bright stars</strong> again. This keeps the saved reference settings. Switching between two open sources starts a new pair with a copy of the source settings. Drag the instance onto a grayscale or RGB main image to choose that source. With replacement enabled and both inputs available, the dialog automatically measures the source mask, extracts stars and measures the reference mask. Review the reference and result before confirming. Reset keeps the current mode and selections.</p>
    </div>
 </div>
 
@@ -390,7 +392,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-31 16:41:59 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-31 17:12:43 UTC</p>
 </div>
 <br/>
 <br/>
