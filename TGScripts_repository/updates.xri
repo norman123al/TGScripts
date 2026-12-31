@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="0e5232fb5012060f614187ab15eea5e4648202ef" type="script" releaseDate="20261231173737">
+      <package fileName="TGScripts_repository.tar.gz" sha1="fa8531ee07916a99daf124255e778ab986d5f82b" type="script" releaseDate="20261231221327">
          <title>
-            TGScripts - Star Spike Protection Mask 1.24.0
+            TGScripts - Stellar Color Match 0.18.16
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,16 +39,16 @@
          </remove>
          <description>
             <p>
-               Star Spike Protection Mask 1.24.0 lets you replace bright stars and their diffraction spikes using a second registered image. The source and reference can each be grayscale or RGB. For example, use two luminance exposures taken through different telescopes.
+               Stellar Color Match 0.18.16 matches stellar saturation to the optimized starless image. Automatic mode compares the 90th percentiles (P90) and measures the star colors after Screen. At the default target, optimization preserves or increases stellar saturation after SCNR.
             </p>
             <p>
-               Set the source mask first, then turn on Replace bright stars and select the reference. Both selectors fit the widest open image name when screen space allows. The reference mask uses its own settings and keeps only stars matched to the source selection.
+               Select a luminance mask to optimize starless color and limit any enabled detail filters. Use Play, Step or Split view to compare the original and processed images at full resolution. Portable presets keep your choices when you select the first mask.
             </p>
             <p>
-               The script uses grayscale images directly and extracts CIE L* from RGB images. An RGB source always produces a new grayscale L* image. For a grayscale source, create a new image or apply an undoable edit. The reference stays unchanged.
+               Turn on Screen stars to open the Stars tab. Adjust brightness, saturation and SCNR, then click the green check mark to choose a new composite or apply the result to the starless image. You can also keep either processed layer separately.
             </p>
             <p>
-               Replacement requires StarXTerminator. The single-image tools work without it. Existing saved instances retain their mask settings.
+               The stretch check now recognizes compact highlights in dark fields. Auto preview waits for slider release and resumes after a numeric edit, even if a mouse release was missed.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -57,4 +57,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-31T17:39:11.570Z" encoding="Base64">T2yyw+0LhK1McqG3hC6+ufr7GvoOsbYKgG8ADheAp4FUKkuHNLFrfeoMCttAj4WTxmA+ogk5heZhtpXmtw57Dw==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-31T22:16:22.396Z" encoding="Base64">VVBIhE2b12rZTAN1D4xoMX43i2Tl6wE+kKWcnPJ1e/8Z+5U6u3j+aLFu47FhQC4iCB0xuRL5YjMB8D+PRHYIDQ==</Signature>
