@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.18.14 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.18.15 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.18.14';
+const SCM_VERSION = '0.18.15';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -1213,6 +1213,13 @@ class SCMDialog extends Dialog {
          if (this.pending && this.autoPreview.checked && this.visible && !this.running)
             this.refreshTimer.start();
       };
+      // A new edit elsewhere ends a missed drag even if the old slider
+      // stays enabled. Keep updates from the drag itself deferred. A plain
+      // sync or internal invalidation is not evidence of a mouse release.
+      const edited=(refresh=false,starOnly=false,slider=null)=>{
+         if (this.heldSlider!==slider) endSlide();
+         this.invalidate(refresh,starOnly);
+      };
       const number=(parent,label,min,max,tip,starOnly=false,integer=false)=>{
          const c=new NumericControl(parent);
          // Share the selectors' label column and spacing for all numeric rows.
@@ -1236,7 +1243,7 @@ class SCMDialog extends Dialog {
             return false;
          };
          slider.onMouseRelease=(x,y,button)=>{
-            if (button===MouseButton.Left) endSlide();
+            if (button===MouseButton.Left && this.heldSlider===slider) endSlide();
             return false;
          };
          slider.onMouseMove=(x,y,buttons)=>{
@@ -1247,7 +1254,7 @@ class SCMDialog extends Dialog {
             return true;
          };
          slider.onHide=()=>{ if (this.heldSlider===slider) endSlide(); };
-         c.onValueUpdated=()=>this.invalidate(false,starOnly);
+         c.onValueUpdated=()=>edited(false,starOnly,slider);
          return field(parent,label,c,tip);
       };
       let g=group('Nonlinear RGB inputs and mask');
@@ -1306,7 +1313,7 @@ class SCMDialog extends Dialog {
          const box=new CheckBox(parent);
          box.text=label;
          box.toolTip=tip;
-         box.onCheck=()=>this.invalidate();
+         box.onCheck=()=>edited();
          parent.sizer.add(box);
          return box;
       };
@@ -1353,7 +1360,7 @@ class SCMDialog extends Dialog {
       this.multiscale=toggle(g,'MultiscaleLinearTransform','Sharpen selected bands of starless CIE Y after local contrast and before UnsharpMask. Start with one sharpening method.');
       this.transform=field(g,'Transform',scmChoice(g,['Starlet','Multiscale linear']),
          'Choose a second-generation transform. Both preserve the residual and use positive reconstruction.');
-      this.transform.onItemSelected=()=>this.invalidate();
+      this.transform.onItemSelected=()=>edited();
       this.firstLayer=number(g,'First layer',1,6,'First layer to sharpen. Layer 1 includes the finest detail and noise. Start at 2.',false,true);
       this.lastLayer=number(g,'Last layer',1,6,'Last layer to sharpen. Each successive layer roughly doubles the structure size.',false,true);
       this.bias=number(g,'Bias',0.01,0.50,'Positive bias applied only to the selected layers. Start with 0.10 and inspect at 1:1.');
@@ -1429,7 +1436,7 @@ class SCMDialog extends Dialog {
       this.blinkInterval.setPrecision(2);
       this.blinkInterval.edit.setScaledFixedWidth(64);
       this.blinkInterval.toolTip='Time per frame, from 0.10 to 10 seconds.';
-      this.blinkInterval.onValueUpdated=value=>this.setIntervalSeconds(value);
+      this.blinkInterval.onValueUpdated=value=>{ endSlide(); this.setIntervalSeconds(value); };
       this.play=scmIcon(right,':/icons/play.png',()=>{
          if (this.split.checked && !this.blinking) this.advance();
          this.setBlinking(!this.blinking);
@@ -1480,7 +1487,7 @@ class SCMDialog extends Dialog {
       this.switchIcons=[scmSwitchIcon(this.screenStars,false),scmSwitchIcon(this.screenStars,true)];
       this.screenStars.iconWidth=this.switchIcons[0].width;
       this.screenStars.iconHeight=this.switchIcons[0].height;
-      this.screenStars.onClick=()=>this.invalidate();
+      this.screenStars.onClick=()=>edited();
       this.screenLabel=scmLabel(this,'Screen stars');
       this.screenLabel.onMousePress=(x,y,b)=>{
          if (b===MouseButton.Left && this.screenStars.enabled) {
@@ -1493,6 +1500,7 @@ class SCMDialog extends Dialog {
       this.autoPreview.text='Auto preview';
       this.autoPreview.toolTip='Automatically update the preview and statistics 0.6 seconds after the last edit or slider release. With Screen stars off, select a mask to preview optimized starless color, then use Play or Step to compare. If the stretch is uncertain, use Refresh preview to confirm it.';
       this.autoPreview.onCheck=enabled=>{
+         endSlide();
          this.sync();
          if (this.review || this.running) return;
          this.invalidate(!enabled,false,enabled);
@@ -1519,24 +1527,26 @@ class SCMDialog extends Dialog {
          this.destination.inPlace=false;
          this.dispose(); // A different input can have different dimensions.
          this.references();
-         this.invalidate(true);
+         edited(true);
       };
       this.stars.onViewSelected=()=>{
          if (!scmRGB(this.stars.currentView)) this.screenStars.checked=false;
-         this.invalidate(false,true);
+         edited(false,true);
       };
       this.mode.onItemSelected=()=>{
          const changesROI=this.optimize.currentItem===0 && this.roi.currentItem!==0;
-         this.invalidate(changesROI,!changesROI);
+         edited(changesROI,!changesROI);
       };
       this.optimize.onItemSelected=()=>{
          if (this.presetMask) this.presetMask.optimize=this.optimize.currentItem;
-         this.invalidate(this.roi.currentItem!==0);
+         edited(this.roi.currentItem!==0);
       };
       this.detailScope.onItemSelected=()=>{
+         endSlide();
          if (scmFilters(this.options()).length) this.invalidate();
       };
       this.maskList.onViewSelected=()=>{
+         endSlide();
          // On removal, keep the old scopes long enough to invalidate a masked preview.
          const scopes=this.options();
          if (this.maskNotice && this.status.text.startsWith(this.maskNotice))
@@ -1550,7 +1560,7 @@ class SCMDialog extends Dialog {
          this.maskChoices(scopes);
          if (scmUsesMask(scopes)) this.invalidate();
       };
-      this.roi.onItemSelected=()=>this.invalidate(true);
+      this.roi.onItemSelected=()=>edited(true);
       this.onShow=()=>{ if (!this.review) this.invalidate(true); };
       this.onClose=()=>{
          if (this.running) { this.stopping=true; return false; }
