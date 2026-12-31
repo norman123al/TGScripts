@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.18.10 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.18.14 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.18.10';
+const SCM_VERSION = '0.18.14';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -503,6 +503,9 @@ function scmSolve(ref,field,floor,o,progress) {
       return scmQuantile(values,0.90);
    }
    if (o.auto) {
+      // Measuring the cleaned stars requires stellar samples, not a colorful
+      // reference. Keep this baseline even when matching falls back to unity.
+      if (stars.length>=24) result.cleaned=score(1);
       if (ref.count<24 || reference<0.015)
          result.note='Too little color in the star reference. Gain kept at 1.00. Try Manual.';
       else if (stars.length<24)
@@ -510,8 +513,7 @@ function scmSolve(ref,field,floor,o,progress) {
       else {
          // A colored background can cancel part of the star chroma. Search
          // the bounded interval without assuming the composite is monotonic.
-         const cleaned=score(1);
-         result.cleaned=cleaned;
+         const cleaned=result.cleaned;
          // Keep existing color after MTF and SCNR at the default setting.
          // A lower Target or Manual gain still permits deliberate reductions.
          const protect=o.optimize && o.relative>=1;
@@ -1259,7 +1261,7 @@ class SCMDialog extends Dialog {
       };
       this.base=viewList('Starless','Finished, stretched starless RGB image. An STF alone does not stretch the image data.');
       this.stars=viewList('Stars','Aligned stars on black, stretched for Screen combination. Both images must have the same dimensions.');
-      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. You can change them independently. Black protects and white allows the full change. The mask is read-only. Stars and Screen are never masked.',scmGray);
+      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. The first mask in a portable preset respects your saved choices and subsequent edits. Black protects and white allows the full change. The mask is read-only. Stars and Screen are never masked.',scmGray);
       this.settings=new TabBox(this.panel);
       this.panel.sizer.add(this.settings);
       // A TabBox reserves the tallest page by default. Measure the tab strip
@@ -1644,10 +1646,11 @@ class SCMDialog extends Dialog {
       // Make that visible and default to a new window for this restoration.
       this.maskNotice=scmUsesMask(saved) && !scmGray(this.maskList.currentView) ?
          'Saved mask unavailable. Enabled adjustments use the full starless image. ' : '';
-      if (saved.portable && (saved.optimize===2 || saved.detailMask)) {
-         this.presetMask={optimize:saved.optimize,detailMask:saved.detailMask};
+      // Even Off and Full image are explicit choices. Keep both scopes until
+      // the first mask is selected, including edits made in the meantime.
+      this.presetMask=saved.portable ? {optimize:saved.optimize,detailMask:saved.detailMask} : null;
+      if (saved.portable && (saved.optimize===2 || saved.detailMask))
          this.maskNotice='Portable preset uses the full image until you select a mask. ';
-      }
       this.loadAdjustments(saved);
       this.autoPreview.checked=saved.autoPreview!==false;
       this.screenStars.checked=saved.screenStars!==false && scmRGB(this.base.currentView) && scmRGB(this.stars.currentView);
@@ -1697,6 +1700,7 @@ class SCMDialog extends Dialog {
          this[key].setValue(o[key]);
    }
    resetOptions() {
+      this.heldSlider=null;
       this.setBlinking(false);
       this.split.checked=false;
       this.divider=0.5;
@@ -1762,6 +1766,9 @@ class SCMDialog extends Dialog {
       this.sigma.enabled=this.usmAmount.enabled=this.usm.checked;
       this.goal.enabled=optimize!==0;
       this.gain.enabled=screen && !auto;
+      // A disabled slider can no longer receive a release or a passive move.
+      // Let invalidate() schedule the latest valid settings after sync().
+      if (this.heldSlider && !this.heldSlider.enabled) this.heldSlider=null;
       this.create.enabled=ready && screen && !!this.review.output && !this.review.applied;
       this.frame.enabled=ready && this.indices.length>1;
       const next=ready ? this.partner() : null;
@@ -1812,16 +1819,32 @@ class SCMDialog extends Dialog {
       };
       // Only a left drag on the handle overrides ImageView's own navigation.
       const down=vp.onMousePress, move=vp.onMouseMove, up=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+      // ImageView scrolls to the release point. If capture was lost, end
+      // the pan at its last drag position before routing a hover or new press.
+      let pan=null;
+      const recoverPan=(buttons,mods)=>{
+         if (pan && !(buttons & pan.button)) {
+            if (view.scrolling) up.call(vp,pan.x,pan.y,pan.button,buttons,mods);
+            pan=null;
+         }
+      };
       vp.onMousePress=(x,y,button,buttons,mods)=>{
+         recoverPan(buttons & ~button,mods);
          const s=this.splitBounds();
          if (button===MouseButton.Left) this.drag=null;
          if (button===MouseButton.Left && !mods && !view.scrolling && hit(s,x,y)) {
             this.setBlinking(false);
             this.drag=x-s.x;
             this.hoverDivider(true);
-         } else { this.hoverDivider(false); down.call(vp,x,y,button,buttons,mods); }
+         } else {
+            this.hoverDivider(false);
+            down.call(vp,x,y,button,buttons,mods);
+            if (view.scrolling && !pan) pan={x,y,button};
+         }
       };
       vp.onMouseMove=(x,y,buttons,mods)=>{
+         recoverPan(buttons,mods);
+         if (pan) { pan.x=x; pan.y=y; }
          if (this.drag!==null) {
             if (buttons & MouseButton.Left) { slide(x); return; }
             this.drag=null; // Lost release. Resume normal hover without moving the divider.
@@ -1835,10 +1858,13 @@ class SCMDialog extends Dialog {
             slide(x);
             this.drag=null;
             this.hoverDivider(hit(this.splitBounds(),x,y));
-         } else up.call(vp,x,y,button,buttons,mods);
+         } else {
+            if (pan && button===pan.button) pan=null;
+            up.call(vp,x,y,button,buttons,mods);
+         }
       };
       vp.onLeave=()=>{ this.hoverDivider(false); if (leave) leave.call(vp); };
-      vp.onHide=()=>{ this.clearDivider(); if (hide) hide.call(vp); };
+      vp.onHide=()=>{ recoverPan(0,0); this.clearDivider(); if (hide) hide.call(vp); };
    }
    clearDivider() {
       this.drag=null;
