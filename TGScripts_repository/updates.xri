@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="10d1f788c8372d42e1e70058a4025bf2aff5f2b5" type="script" releaseDate="20261230225934">
+      <package fileName="TGScripts_repository.tar.gz" sha1="2c67b73fd5f3bed242018e8bc01be734654b883a" type="script" releaseDate="20261231165239">
          <title>
-            TGScripts - Star halos, LRGB and trail masks + Astro Bucket List 1.5.6
+            TGScripts - RGB star replacement and LRGB output
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,22 +39,16 @@
          </remove>
          <description>
             <p>
-               Star Spike Protection Mask 1.18.7 can include stellar halos in the mask and extract bright stars, halos and spikes onto a black background. Halo measurements now work in tight crops and when the star center lies outside the frame.
+               Star Spike Protection Mask 1.23.3 can replace bright stars in L with the luminance of matching stars in a registered RGB image. Use this when the two images have different diffraction spike angles. Replacement requires StarXTerminator. Single-image masking works without it.
             </p>
             <p>
-               Adjust the mask beside the live preview. Automatic updates wait for slider release and preserve zoom and position. The green checkmark opens the output dialog. New images remain open in PixInsight for you to save.
+               Adjust the L and RGB masks independently and switch between them without repeating the extraction. The RGB mask only includes stars selected in L. Saved RGB settings are preserved when you reselect a renamed L image.
             </p>
             <p>
-               LRGB Stretch Balance 0.9.1 lets you apply the protected LRGB combination or stretch L and RGB separately for later combination. You can switch outputs without rebuilding the preview.
+               Curvelet assist is on by default. Use Compare masks to blink between masks with and without assist and optionally highlight the differences. Automatic spike angle detection is more reliable in fields that also contain round stars.
             </p>
             <p>
-               After you build the first preview, Auto preview updates it 0.6 seconds after the last processing edit. Clear the checkbox to update manually. For the same image pair, returning from Measurements keeps your zoom, pan and split divider.
-            </p>
-            <p>
-               Subframe Quality Review 1.5.4 widens automatically measured satellite and hand-drawn trail masks by 30%, up to 200 pixels, to reduce residual trails in stacked images.
-            </p>
-            <p>
-               Astro Bucket List 1.5.6 labels the apparent size fields Major and Minor in the Add object and Edit object dialogs. You can enter the diameters in either order. The larger value is automatically assigned to Major and the smaller to Minor. The position angle stays unchanged.
+               LRGB Stretch Balance 0.9.2 moves the output choice to the dialog opened by the green check mark. Choose whether to combine L and RGB or stretch the two images separately.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -63,4 +57,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-30T23:03:33.289Z" encoding="Base64">jRB7etKLW83Hpjm/4CJxu/MiXvgsBkPl5Uwe7+AWJYFcCDuThR12ydvI2hxz4wD09uUDiGRTE0VUGOGDfJX+BA==</Signature>
+<Signature developerId="tglebe" timestamp="2026-12-31T16:54:03.166Z" encoding="Base64">0AuioRIq6cbKAnW3STIw+3RkjPMLhWUdSG+7jSnBZbvpE/cqX/0uCaqgUpXROWDEm0ReE1zS+b/+yKYUO3XVDA==</Signature>
