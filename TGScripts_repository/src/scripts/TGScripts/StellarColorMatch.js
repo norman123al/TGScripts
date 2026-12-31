@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.18.15 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.18.16 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.18.15';
+const SCM_VERSION = '0.18.16';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -1254,7 +1254,16 @@ class SCMDialog extends Dialog {
             return true;
          };
          slider.onHide=()=>{ if (this.heldSlider===slider) endSlide(); };
-         c.onValueUpdated=()=>edited(false,starOnly,slider);
+         // Enter and focus loss both call evaluate(). Only a validated
+         // change from the edit field can end a missed drag on this slider.
+         const evaluate=c.evaluate;
+         let evaluating=false;
+         c.evaluate=()=>{
+            evaluating=true;
+            try { return evaluate.call(c); }
+            finally { evaluating=false; }
+         };
+         c.onValueUpdated=()=>edited(false,starOnly,evaluating ? null : slider);
          return field(parent,label,c,tip);
       };
       let g=group('Nonlinear RGB inputs and mask');
