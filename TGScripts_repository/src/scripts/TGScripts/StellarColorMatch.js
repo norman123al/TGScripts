@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.17.6 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.18.10 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.17.6';
+const SCM_VERSION = '0.18.10';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -229,10 +229,18 @@ function scmStretchCheck(image,stars,progress,confirm) {
    const p99=levels[Math.floor((levels.length-1)*0.99)];
    const p999=levels[Math.floor((levels.length-1)*0.999)];
    const readings=stars ? 'P99.9 '+scmPrecise(p999) :
-      'median '+scmPrecise(median)+', P99 '+scmPrecise(p99);
+      'median '+scmPrecise(median)+', P99 '+scmPrecise(p99)+', P99.9 '+scmPrecise(p999);
+   // For a compact galaxy even P99 can measure mostly sky. Only reconsider
+   // low contrast, never a faint input. Require support beyond a few outliers
+   // on small grids, and reject a highlight percentile near clipping.
+   const faint=median<0.03 || p99<0.06;
+   const lowContrast=!stars && !faint && median<0.15 && p99<1.25*median;
+   const bright=Math.max(0.20,2*median);
+   const compact=lowContrast && p999>=bright && p999<0.98 &&
+      levels.length>=24 && levels[levels.length-24]>=bright;
    // A black background is normal in a stars layer. For sparse fields check
    // the true peak as well, since a grid can miss isolated bright stars.
-   const uncertain=stars ? p999<0.08 : median<0.03 || p99<0.06 || (median<0.15 && p99<1.25*median);
+   const uncertain=stars ? p999<0.08 : faint || (lowContrast && !compact);
    if (uncertain) {
       const dark=stars ? image.maximum(new Rect(0,0,image.width,image.height),0,2)<0.04 :
          median<0.015 && p99<0.06;
@@ -240,7 +248,7 @@ function scmStretchCheck(image,stars,progress,confirm) {
       const message=layer+' may still be linear ('+readings+').';
       scmCheck(confirm && confirm(message,stars),message+' Use a permanently stretched image.');
    }
-   return {median,p99,p999,confirmed:uncertain};
+   return {median,p99,p999,compact,confirmed:uncertain};
 }
 
 // Measure the background floor independently on each layer. When a reference
@@ -357,22 +365,14 @@ function scmDetail(view,source,o,progress) {
          p.minScale=o.minScale; p.maxScale=o.maxScale;
          p.midtonesProtection=o.midtones; p.highlightProtection=o.protect;
          p.noiseThreshold=o.noise;
-         if (o.halfScale) {
-            y.beginProcess(UndoFlag.NoSwapFile);
-            try {
-               y.image.localLaplacianFilter({amount:o.lctAmount,edgeThreshold:o.edge,
-                  minScale:o.minScale,maxScale:o.maxScale,scaleFactor:0.5,
-                  midtonesProtection:o.midtones,highlightProtection:o.protect,noiseThreshold:o.noise});
-            } finally { y.endProcess(); }
-         } else scmRun(p,y,'LocalContrastTransformation');
+         scmRun(p,y,'LocalContrastTransformation');
       }
       if (o.multiscale) {
          progress('Sharpening selected starless scales');
          const p=new MultiscaleLinearTransform;
          p.transform=o.transform===0 ? MultiscaleLinearTransform.SecondGenerationStarletTransform :
             MultiscaleLinearTransform.SecondGenerationMultiscaleLinearTransform;
-         const shift=o.halfScale ? 1 : 0;
-         const first=Math.max(1,o.firstLayer-shift), last=Math.max(1,o.lastLayer-shift);
+         const first=o.firstLayer, last=o.lastLayer;
          // Only bias selected detail bands. Always preserve the residual.
          p.layers=Array.from({length:last+1},(_,i)=>{
             const selected=i>=first-1 && i<last;
@@ -487,7 +487,10 @@ function scmScale(gain,room,peak,floor) {
 }
 function scmSolve(ref,field,floor,o,progress) {
    const stars=field.samples;
-   const target=!o.auto || ref.sat===null ? null : Math.min(1,ref.sat*o.relative);
+   // Match like percentiles on the optimized image. Its median can be
+   // dominated by nearly neutral sky even when the subject is colorful.
+   const reference=o.optimize ? ref.p90 : ref.sat;
+   const target=!o.auto || reference===null ? null : Math.min(1,reference*o.relative);
    const result={target,eligible:field.count,used:stars.length,gain:o.auto ? 1 : o.gain,note:''};
    const values=new Float64Array(stars.length);
    function score(gain) {
@@ -500,25 +503,35 @@ function scmSolve(ref,field,floor,o,progress) {
       return scmQuantile(values,0.90);
    }
    if (o.auto) {
-      if (ref.count<24 || ref.sat<0.015)
+      if (ref.count<24 || reference<0.015)
          result.note='Too little color in the star reference. Gain kept at 1.00. Try Manual.';
       else if (stars.length<24)
          result.note='Too few star-dominated pixels. Gain kept at 1.00. Try Manual.';
       else {
          // A colored background can cancel part of the star chroma. Search
          // the bounded interval without assuming the composite is monotonic.
-         let best=Math.abs(score(1)-target);
+         const cleaned=score(1);
+         result.cleaned=cleaned;
+         // Keep existing color after MTF and SCNR at the default setting.
+         // A lower Target or Manual gain still permits deliberate reductions.
+         const protect=o.optimize && o.relative>=1;
+         if (protect && cleaned>=target) {
+            result.note='Stars already meet the target after cleanup. Gain kept at 1.00.';
+            return result;
+         }
+         const minimum=protect ? 100 : 40;
+         let best=Math.abs(cleaned-target);
          const baseline=best;
          const consider=gain=>{
             const error=Math.abs(score(gain)-target);
             if (error<best) { best=error; result.gain=gain; }
          };
-         for (let j=8;j<=60;++j) {
+         for (let j=minimum/5;j<=60;++j) {
             if (j%10===0) progress();
             consider(j/20);
          }
          const center=Math.round(100*result.gain);
-         for (let j=Math.max(40,center-4);j<=Math.min(300,center+4);++j) consider(j/100);
+         for (let j=Math.max(minimum,center-4);j<=Math.min(300,center+4);++j) consider(j/100);
          if (baseline-best<0.003) result.gain=1;
          if (best>0.03) result.note='Target outside the useful range. Review the match or use Manual.';
       }
@@ -725,47 +738,11 @@ function scmInputKey(v,hash) {
    return JSON.stringify([v.id,v.uniqueId,im.width,im.height,im.bitsPerSample,im.isReal,hash,
       rgb.gamma,rgb.srgbGamma,...rgb.x,...rgb.y,...rgb.Y]);
 }
-// An optional half-size starless proof. Screen and Apply have no path to a
-// reduced working image. Use the original stretch check and display profile.
-function scmDraft(a,o,progress,confirm) {
-   const im=a.image, box=o.roi;
-   if (Math.min(im.width,im.height)<32 || (box && (box.width<16 || box.height<16)))
-      return scmBuild(a,null,o,progress,true,confirm);
-   scmValidate(a,null,o,true);
-   const stretch=scmStretchCheck(im,false,progress,confirm);
-   let sky,mask;
-   function reduced(view,color) {
-      const src=view.image, bits=scmWorkingBits(src);
-      const w=scmWindow(src,'ReducedPreview',bits,color);
-      try {
-         w.rgbWorkingSpace=view.window.rgbWorkingSpace;
-         const v=w.mainView;
-         v.beginProcess(UndoFlag.NoSwapFile);
-         try {
-            v.image.assign(src,new Rect(0,0,src.width,src.height),0,color ? 2 : 0);
-            v.image.integerResample(-2);
-         } finally { v.endProcess(); }
-         return w;
-      } catch(e) { scmClose(w); throw e; }
-   }
-   try {
-      progress('Preparing half-size starless draft');
-      sky=reduced(a,true);
-      if (scmUsesMask(o)) mask=reduced(o.mask,false);
-      const roi=box ? new Rect(Math.floor(box.x0/2),Math.floor(box.y0/2),
-         Math.floor(box.x1/2),Math.floor(box.y1/2)) : null;
-      const adjusted={...o,roi,mask:mask ? mask.mainView : null,
-         radius:Math.max(16,Math.round(o.radius/2)),sigma:Math.max(0.5,o.sigma/2)};
-      const r=scmBuild(sky.mainView,null,adjusted,progress,true,null,null,{stretch,display:a.window});
-      r.draft=true;
-      return r;
-   } finally { scmClose(sky); scmClose(mask); }
-}
-function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,cache=null,draft=null) {
+function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,cache=null) {
    o={background:false,...SCM_TONE,...o};
    if (!o.auto && !o.optimize) { o.roi=null; o.background=false; }
    scmValidate(a,s,o,starlessOnly);
-   const starlessCheck=draft ? draft.stretch : scmStretchCheck(a.image,false,progress,confirmStretch);
+   const starlessCheck=scmStretchCheck(a.image,false,progress,confirmStretch);
    const starsCheck=starlessOnly ? null : scmStretchCheck(s.image,true,progress,confirmStretch);
    if (o.background) {
       progress('Locating the background reference');
@@ -816,7 +793,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
                progress('Reusing starless luminance');
                luminance=filtered.luminance;
             } else if (detail) {
-               luminance=scmDetail(base,original,{...o,halfScale:!!draft},progress);
+               luminance=scmDetail(base,original,o,progress);
                if (cache && o.optimize) cache.put('detail',detailKey,sky,{luminance});
             }
             if (o.optimize) {
@@ -834,9 +811,8 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          masked:o.optimize===2,background:o.background,region:o.roi || null,luminance};
       if (starlessOnly) {
          progress('Rendering the starless preview');
-         const display=draft ? draft.display : a.window;
-         r.frames[SCM_BASE]=scmReference(a,o.roi,display);
-         if (r.optimized) r.frames[SCM_OPT]=scmReference(r.optimized.mainView,o.roi,display);
+         r.frames[SCM_BASE]=scmReference(a,o.roi);
+         if (r.optimized) r.frames[SCM_OPT]=scmReference(r.optimized.mainView,o.roi,a.window);
          progress();
          return r;
       }
@@ -852,6 +828,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          r.stats.starSource=o.optimize ? 'Optimized image' : o.background ? 'Background' :
             o.roi ? 'Selected preview' : detail ? 'Processed starless' : 'Starless image';
          r.stats.starMedian=starRef.sat;
+         r.stats.starP90=starRef.p90;
          r.stats.starRefCount=starRef.count;
       }
       const mtfKey=JSON.stringify([keyFor(s,1),bits,o.mtf]);
@@ -978,7 +955,7 @@ function scmHelp() {
       if (File.exists(file)) { Dialog.openBrowser(file,SCM_TITLE); return; }
    }
    if (!Dialog.browseScriptDocumentation('StellarColorMatch'))
-      new MessageBox('Select registered, stretched RGB images. Turn on Screen stars to compare the two Screen images. The green check mark creates a new image unless you select Apply result to starless image.',
+      new MessageBox('Select registered, stretched RGB images. Turn on Screen stars to compare the two Screen images. The green check mark opens Output. Choose a new image or apply to the starless image, then confirm.',
          SCM_TITLE,StdIcon.Information,StdButton.Ok).execute();
 }
 function scmRow(...items) {
@@ -1021,12 +998,6 @@ function scmSVG(control,w,h,body) {
    try {
       return Bitmap.fromSVGData(bytes,w,h,1,SVGRenderOption.Default|SVGRenderOption.LogicalPixels,control);
    } finally { bytes.clear(); }
-}
-function scmSplitIcon(control) {
-   return scmSVG(control,18,18,
-      '<rect x="1" y="3" width="6" height="12" rx="1" fill="#666"/>'+
-      '<rect x="11" y="3" width="6" height="12" rx="1" fill="#1674b7"/>'+
-      '<path stroke="#333" stroke-width="1.5" d="M9 1v16"/>');
 }
 function scmLibraryIcon(control) {
    return scmSVG(control,18,18,
@@ -1088,6 +1059,86 @@ function scmReadInstance() {
 const SCM_BASE=3, SCM_OPT=4, SCM_DIFF=5, SCM_RAW_STARS=6;
 const SCM_FRAMES=['Matched Screen','Original Screen','Adjusted stars','Original starless',
    'Optimized starless','Starless difference','Original stars'];
+// The dialog owns temporary choices. Only its confirmation can commit a result.
+class SCMOutputDialog extends Dialog {
+   constructor(owner) {
+      super();
+      this.windowTitle=SCM_TITLE+' — Output';
+      this.autoDefaultButton=false;
+      const saved=owner.destination, r=owner.review;
+      const id=r.inputs[0].id;
+      const target=scmLabel(this,'Starless image    '+(id.length>42 ? id.slice(0,20)+'…'+id.slice(-20) : id));
+      target.useRichText=false;
+      target.toolTip=id;
+      const group=title=>{
+         const g=new GroupBox(this);
+         g.title=title;
+         g.sizer=new VerticalSizer;
+         g.sizer.margin=8; g.sizer.spacing=6;
+         return g;
+      };
+      const result=group('Matched Screen result');
+      this.newImage=new RadioButton(result);
+      this.newImage.text='Create a new image';
+      this.newImage.toolTip='Open the full-resolution composite in a new window. Both inputs stay unchanged.';
+      this.inPlace=new RadioButton(result);
+      this.inPlace.text='Apply result to starless image';
+      this.inPlace.toolTip='Replace the pixels of '+id+' with the reviewed composite. One Undo restores the original.';
+      (saved.inPlace ? this.inPlace : this.newImage).checked=true;
+      result.sizer.add(this.newImage);
+      result.sizer.add(this.inPlace);
+      const note=scmLabel(result,'');
+      result.sizer.add(note);
+      const extra=group('Additional images');
+      this.keep=new CheckBox(extra);
+      this.keep.text='Also keep adjusted stars';
+      this.keep.checked=saved.keep;
+      this.keep.toolTip='Open a separate copy of the stars used for Screen.';
+      this.keepBase=new CheckBox(extra);
+      this.keepBase.text='Also keep optimized starless';
+      this.keepBase.enabled=!!r.optimized;
+      this.keepBase.checked=!!r.optimized && saved.keepBase;
+      this.keepBase.toolTip=r.optimized ? 'Open the processed starless layer before adding stars.' :
+         'Enable starless saturation optimization or a detail filter to keep this layer.';
+      extra.sizer.add(this.keep);
+      extra.sizer.add(this.keepBase);
+      owner.addPresetButtons(this,()=>this.options());
+      this.confirm=new PushButton(this);
+      this.confirm.icon=this.scaledResource(':/process-interface/execute.png');
+      this.confirm.onClick=()=>{ this.selection=this.options(); this.ok(); };
+      this.dismiss=new PushButton(this);
+      this.dismiss.icon=this.scaledResource(':/process-interface/cancel.png');
+      this.dismiss.toolTip='Return to the preview without creating or replacing any image.';
+      this.dismiss.escapeButton=true;
+      this.dismiss.onClick=()=>this.cancel();
+      const describe=direct=>{
+         note.text=direct ? 'One Undo restores the original starless image.' : 'Both input images remain unchanged.';
+         this.confirm.toolTip=direct ? 'Apply the matched Screen result to '+id+'.' : 'Create the selected images.';
+      };
+      describe(saved.inPlace);
+      // Refresh only the display transform, including the two sides of a split.
+      const select=direct=>{
+         describe(direct);
+         try { owner.renderDestination(direct); }
+         catch(e) { this.renderError=e; this.cancel(); }
+      };
+      this.newImage.onCheck=on=>{ if (on) select(false); };
+      this.inPlace.onCheck=on=>{ if (on) select(true); };
+      this.sizer=new VerticalSizer;
+      this.sizer.margin=10; this.sizer.spacing=8;
+      this.sizer.add(target);
+      this.sizer.add(result);
+      this.sizer.add(extra);
+      if (r.hasProfile) this.sizer.add(scmLabel(this,'New images omit embedded ICC profiles.'));
+      this.sizer.add(scmRow(this.instance,this.library,null,this.confirm,this.dismiss));
+      this.setScaledMinWidth(360);
+      this.adjustToContents();
+   }
+   options() {
+      return {inPlace:this.inPlace.checked,keep:this.keep.checked,keepBase:this.keepBase.checked};
+   }
+}
+
 class SCMDialog extends Dialog {
    constructor(saved=null) {
       super();
@@ -1100,10 +1151,11 @@ class SCMDialog extends Dialog {
       this.pending=null;
       this.cache=new SCMCache;
       this.confirmed={};
+      this.heldSlider=null;
       this.refreshTimer=new Timer(SCM_REFRESH_DELAY,false,this);
       this.refreshTimer.onTimeout=()=>{
          const job=this.pending;
-         if (!job || !this.visible || this.running || !this.autoPreview.checked) return;
+         if (!job || this.heldSlider || !this.visible || this.running || !this.autoPreview.checked) return;
          this.build(job.starlessOnly,job);
       };
       this.timer=new Timer(SCM_INTERVAL,false,this);
@@ -1131,21 +1183,33 @@ class SCMDialog extends Dialog {
          g.title=title;
          g.sizer=new VerticalSizer;
          g.sizer.margin=8; g.sizer.spacing=5;
-         if (section===this.panel) {
-            // Match the horizontal inset around the two tab pages.
-            const row=new HorizontalSizer;
-            row.addSpacing(8); row.add(g,100); row.addSpacing(8);
-            section.sizer.add(row);
-         } else section.sizer.add(g);
+         section.sizer.add(g);
          return g;
+      };
+      const addRow=(parent,row)=>{
+         // Align the outer frames with the tab box and the fields with its contents.
+         if (parent.parent===this.panel) {
+            const inset=new HorizontalSizer;
+            inset.addSpacing(8); inset.add(row,100); inset.addSpacing(8);
+            row=inset;
+         }
+         parent.sizer.add(row);
       };
       const field=(parent,label,control,tip)=>{
          const l=scmLabel(parent,label);
          l.setFixedWidth(labelWidth);
          control.setScaledMinWidth(100);
          l.toolTip=control.toolTip=tip;
-         parent.sizer.add(scmRow(l,[control,100]));
+         addRow(parent,scmRow(l,[control,100]));
          return control;
+      };
+      // A render disables the panel. Starting it during a drag can leave a
+      // native slider waiting for a release that went to a disabled control.
+      const endSlide=()=>{
+         if (!this.heldSlider) return;
+         this.heldSlider=null;
+         if (this.pending && this.autoPreview.checked && this.visible && !this.running)
+            this.refreshTimer.start();
       };
       const number=(parent,label,min,max,tip,starOnly=false,integer=false)=>{
          const c=new NumericControl(parent);
@@ -1155,9 +1219,32 @@ class SCMDialog extends Dialog {
          c.setReal(!integer);
          c.setRange(min,max);
          if (!integer) { c.setPrecision(2); c.enableFixedPrecision(true); }
-         c.slider.setRange(0,Math.round((max-min)*(integer ? 1 : 100)));
+         // NumericControl rounds slider input to tenths below 100 steps.
+         // Keep typed hundredths stable when the same position is selected.
+         c.slider.setRange(0,integer ? max-min : Math.max(100,Math.round((max-min)*100)));
          c.slider.setScaledMinWidth(60); c.edit.setScaledFixedWidth(58);
          c.edit.toolTip=c.slider.toolTip=tip;
+         const slider=c.slider;
+         slider.mouseTracking=true;
+         slider.onMousePress=(x,y,button)=>{
+            if (button===MouseButton.Left) {
+               this.heldSlider=slider;
+               this.refreshTimer.stop(); // Also defer a previously queued edit.
+            }
+            return false;
+         };
+         slider.onMouseRelease=(x,y,button)=>{
+            if (button===MouseButton.Left) endSlide();
+            return false;
+         };
+         slider.onMouseMove=(x,y,buttons)=>{
+            if (buttons & MouseButton.Left) return this.heldSlider!==slider;
+            // A passive move can be the first event after loss of capture.
+            // Resume pending work but never let the slider follow the pointer.
+            endSlide();
+            return true;
+         };
+         slider.onHide=()=>{ if (this.heldSlider===slider) endSlide(); };
          c.onValueUpdated=()=>this.invalidate(false,starOnly);
          return field(parent,label,c,tip);
       };
@@ -1172,9 +1259,22 @@ class SCMDialog extends Dialog {
       };
       this.base=viewList('Starless','Finished, stretched starless RGB image. An STF alone does not stretch the image data.');
       this.stars=viewList('Stars','Aligned stars on black, stretched for Screen combination. Both images must have the same dimensions.');
-      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless to enable masked choices under Optimize and Starless detail → Apply to. Clearing the mask returns enabled adjustments to Full image. Black protects, white allows the full change. The mask is read-only. Stars and Screen are never masked.',scmGray);
+      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. You can change them independently. Black protects and white allows the full change. The mask is read-only. Stars and Screen are never masked.',scmGray);
       this.settings=new TabBox(this.panel);
       this.panel.sizer.add(this.settings);
+      // A TabBox reserves the tallest page by default. Measure the tab strip
+      // at the actual display scale, then size the box to the visible page.
+      let tabInset=0;
+      const fitPage=p=>{
+         if (!p.smartMinHeight) return;
+         if (!tabInset) {
+            // Reserve enough height for every page below the statistics,
+            // so changing tabs never forces the preview to resize.
+            this.panel.setMinHeight(this.panel.smartMinHeight);
+            tabInset=this.settings.height-p.height;
+         }
+         this.settings.setFixedHeight(tabInset+p.smartMinHeight);
+      };
       const page=name=>{
          const p=new Control(this.settings);
          p.sizer=new VerticalSizer;
@@ -1183,30 +1283,23 @@ class SCMDialog extends Dialog {
          this.settings.addPage(p,name);
          return p;
       };
-      section=page('Color and stars');
+      this.starlessTab=0;
+      section=page('Starless color');
+      const color=section;
+      color.onShow=()=>{ this.starlessTab=0; fitPage(color); };
       g=group('Starless saturation');
       this.roi=field(g,'Reference',new ComboBox(g),
          'Automatic measures bright structure. Background finds a dark, even patch without a PixInsight preview. You can also choose a named preview. With Optimize off, this reference sets the automatic star target. With Optimize on, it guides starless saturation and the stars use the whole optimized image.');
       this.optimize=field(g,'Optimize',new ComboBox(g),
-         'Off leaves starless saturation unchanged. Full image adjusts the entire starless image. Select a grayscale Mask above to enable the masked option.');
+         'Selecting a mask turns on masked saturation optimization by default. Choose Off to leave saturation unchanged or Starless image without mask for full coverage.');
       this.goal=number(g,'P90 goal',0.15,0.95,'Desired 90th percentile of starless HSV saturation at full strength. Gain is limited to 0.65–1.45. A mask can reduce the change.');
-      g=group('Star brightness and saturation');
-      this.mtf=number(g,'MTF',0.01,0.99,
-         'Stars only. Below 0.50 brightens the stars, above 0.50 dims them. At 0.50 the midtones transfer is skipped. Runs before SCNR, saturation matching and Screen.',true);
-      this.mode=field(g,'Mode',scmChoice(g,['Automatic','Manual']),
-         'Automatic searches for a single color gain after accounting for Screen. Manual uses the gain below.');
-      this.relative=number(g,'Target ×',0.5,1.5,
-         'In Automatic mode, Target × multiplies the starless reference median to set the target. '+
-         'The script adjusts saturation only in the stars layer and measures stellar P90 saturation after screening the stars into the starless image.',true);
-      this.gain=number(g,'Gain',0,4,'Scale stellar chroma. A value of 1 keeps the cleaned star colors. Automatic fills in the selected gain.',true);
-      g=group('SCNR on stars');
-      this.green=number(g,'Green',0,1,'Reduce green above both red and blue. Zero disables this pass.',true);
-      this.magenta=number(g,'Magenta',0,1,'Invert, reduce excess green, then invert back. Zero disables this pass.',true);
       section.sizer.addStretch();
       section=page('Starless detail');
+      const detail=section;
+      detail.onShow=()=>{ this.starlessTab=1; fitPage(detail); };
       g=group('Starless luminance only');
       this.detailScope=field(g,'Apply to',new ComboBox(g),
-         'All detail filters adjust luminance across the full starless image by default. Select a grayscale Mask above to enable the masked option. Starless saturation has its own setting.');
+         'A selected mask limits starless luminance adjustments by default. Choose Starless image without mask for full coverage. Selecting a mask leaves the filter switches unchanged.');
       const toggle=(parent,label,tip)=>{
          const box=new CheckBox(parent);
          box.text=label;
@@ -1221,6 +1314,11 @@ class SCMDialog extends Dialog {
          const p=new Control(this.filters);
          p.sizer=new VerticalSizer;
          p.sizer.spacing=4;
+         p.onShow=()=>{
+            if (!tabInset || !p.smartMinHeight) return;
+            this.filters.setFixedHeight(tabInset+p.smartMinHeight);
+            fitPage(detail);
+         };
          this.filters.addPage(p,name);
          return p;
       };
@@ -1259,6 +1357,21 @@ class SCMDialog extends Dialog {
       this.bias=number(g,'Bias',0.01,0.50,'Positive bias applied only to the selected layers. Start with 0.10 and inspect at 1:1.');
       this.dering=toggle(g,'Reduce ringing','Enable native deringing to limit dark rings at high-contrast boundaries.');
       section.sizer.addStretch();
+      section=this.starsPage=page('Stars');
+      this.starsPage.onShow=()=>fitPage(this.starsPage);
+      g=group('Star brightness and saturation');
+      this.mtf=number(g,'MTF',0.01,0.99,
+         'Stars only. Below 0.50 brightens the stars, above 0.50 dims them. At 0.50 the midtones transfer is skipped. Runs before SCNR, saturation matching and Screen.',true);
+      this.mode=field(g,'Mode',scmChoice(g,['Automatic','Manual']),
+         'Automatic searches for a single color gain after accounting for Screen. Manual uses the gain below.');
+      this.relative=number(g,'Target ×',0.5,1.5,
+         'In Automatic mode, Target × scales the measured P90 saturation of the optimized starless image. With Optimize off it scales the reference median. At 1.00 or higher, optimization preserves or boosts the cleaned star colors. '+
+         'The script adjusts saturation only in the stars layer and measures stellar P90 saturation after screening the stars into the starless image.',true);
+      this.gain=number(g,'Gain',0,4,'Scale stellar chroma. A value of 1 keeps the cleaned star colors. Automatic fills in the selected gain.',true);
+      g=group('SCNR on stars');
+      this.green=number(g,'Green',0,1,'Reduce green above both red and blue. Zero disables this pass.',true);
+      this.magenta=number(g,'Magenta',0,1,'Invert, reduce excess green, then invert back. Zero disables this pass.',true);
+      section.sizer.addStretch();
       section=this.panel;
       g=group('Saturation before and after');
       this.readings=[];
@@ -1267,23 +1380,10 @@ class SCMDialog extends Dialog {
          value.textAlignment=TextAlignment.Right|TextAlignment.VertCenter;
          value.setFixedWidth(this.font.width('100.0% → 100.0%')+Math.round(6*scale));
          this.readings.push(value);
-         g.sizer.add(scmRow(scmLabel(g,label),null,value));
+         addRow(g,scmRow(scmLabel(g,label),null,value));
       }
-      g.toolTip='Reference statistics describe the selected area. With optimization on, the star target uses bright structure across the optimized image. P90 marks the most colorful tenth of sampled pixels.';
+      g.toolTip='Reference statistics describe the selected area. With optimization on, the star target uses the measured P90 of bright structure across the optimized image. P90 marks the most colorful tenth of sampled pixels.';
       this.panel.sizer.addStretch();
-      this.inPlace=new CheckBox(this.panel);
-      this.inPlace.text='Apply result to starless image';
-      this.inPlace.toolTip='The green check mark replaces the starless pixels with the matched Screen result in one undoable step. Leave unchecked to create a new image.';
-      this.inPlace.onCheck=()=>this.updateDestination();
-      this.panel.sizer.add(this.inPlace);
-      this.keep=new CheckBox(this.panel);
-      this.keep.text='Also keep adjusted stars';
-      this.keep.toolTip='Open the adjusted stars in a separate image.';
-      this.panel.sizer.add(this.keep);
-      this.keepBase=new CheckBox(this.panel);
-      this.keepBase.text='Also keep optimized starless';
-      this.keepBase.toolTip='Open the starless result in its own window before adding stars.';
-      this.panel.sizer.add(this.keepBase);
 
       this.tabs=new TabBox(this);
       const right=new Control(this.tabs);
@@ -1292,19 +1392,15 @@ class SCMDialog extends Dialog {
       this.viewer.setScaledMinSize(400,295);
       this.viewer.scrollbox.setScaledMinSize(100,80);
       this.viewer.statusMessage.wordWrapping=true;
-      this.split=this.viewer.customMode_Button;
-      this.split.icon=scmSplitIcon(this.split);
-      this.split.toolTip='Split comparison. Drag to move the divider between original (left) and processed (right). Use the wheel to zoom and Space + drag to pan. Play or Step returns to blinking.';
-      this.split.show();
+      this.split=scmIcon(right,':/real-time-preview/split-view.png',()=>{
+         if (!this.split.enabled) return;
+         this.setBlinking(false);
+         // The frame selector follows the left side, including after a swap.
+         this.display(this.split.checked ? this.splitFrames()[0] : this.current);
+      },'Split view. Drag the divider to compare original and processed images. Play or Step swaps sides. Turn off to show the left image alone.');
+      this.split.checkable=true;
       this.divider=0.5;
-      this.viewer.onModeChanged=mode=>{
-         if (mode===ImageView.CustomMode) this.setBlinking(false);
-         this.refreshSplit();
-      };
-      this.viewer.onCustomMousePress=p=>{ this.dragging=true; this.dragSplit(p); };
-      this.viewer.onCustomMouseMove=p=>{ if (this.dragging) this.dragSplit(p); };
-      this.viewer.onCustomMouseRelease=p=>{ if (this.dragging) this.dragSplit(p); this.dragging=false; };
-      this.viewer.onCustomPaint=g=>this.paintSplit(g);
+      this.installDivider();
       // PixInsight supplies the title-bar + only in contained window mode.
       if (!CoreApplication.isContainedMode) {
          this.expand=scmIcon(this.viewer,':/icons/add.png',()=>this.toggleSize(),
@@ -1321,7 +1417,7 @@ class SCMDialog extends Dialog {
          this.display(this.indices[i]);
          if (this.blinking) this.setBlinking(true);
       };
-      this.frame.toolTip='Change the displayed frame without stopping playback. Original starless and Starless difference each blink against Optimized starless.';
+      this.frame.toolTip='Choose the displayed frame or the left side of Split view. Original starless and Starless difference each blink against Optimized starless.';
       this.counterpart=scmLabel(right,'');
       this.counterpart.setFixedWidth(Math.max(...SCM_FRAMES.map(name=>this.font.width('↔ '+name)))+Math.ceil(8*scale));
       this.counterpart.toolTip='Play and Step switch between the selected image and this comparison image.';
@@ -1332,14 +1428,16 @@ class SCMDialog extends Dialog {
       this.blinkInterval.edit.setScaledFixedWidth(64);
       this.blinkInterval.toolTip='Time per frame, from 0.10 to 10 seconds.';
       this.blinkInterval.onValueUpdated=value=>this.setIntervalSeconds(value);
-      this.play=scmIcon(right,':/icons/play.png',()=>this.setBlinking(!this.blinking));
+      this.play=scmIcon(right,':/icons/play.png',()=>{
+         if (this.split.checked && !this.blinking) this.advance();
+         this.setBlinking(!this.blinking);
+      });
       this.step=scmIcon(right,':/icons/step-forward.png',()=>{
          if (!this.step.enabled) return;
          this.setBlinking(false);
-         this.exitSplit();
          this.advance();
       });
-      this.step.toolTip='Step. Pause blinking and switch to the other frame in this pair.';
+      this.step.toolTip='Step. Pause and show the other frame. In Split view, swap sides.';
       this.summary=scmLabel(right,'');
       this.summary.wordWrapping=true;
       this.summary.minHeight=Math.ceil(2.35*this.font.height);
@@ -1349,7 +1447,7 @@ class SCMDialog extends Dialog {
       playback.add(this.frame,0,Alignment.Center);
       playback.add(this.counterpart,0,Alignment.Center);
       playback.addStretch();
-      for (const c of [this.blinkInterval,this.play,this.step]) playback.add(c,0,Alignment.Center);
+      for (const c of [this.split,this.blinkInterval,this.play,this.step]) playback.add(c,0,Alignment.Center);
       right.sizer.add(playback);
       right.sizer.add(this.summary);
       this.tabs.addPage(right,'Preview');
@@ -1369,22 +1467,7 @@ class SCMDialog extends Dialog {
       this.status=scmLabel(this,'');
       this.status.wordWrapping=true;
       this.status.minHeight=Math.ceil(2.4*this.font.height);
-      this.instance=scmIcon(this,':/process-interface/new-instance.png',null,
-         'New Instance. Drag the triangle to the PixInsight desktop to save the settings as a process icon.');
-      this.library=scmIcon(this,scmLibraryIcon,null,
-         'Portable preset. Drag onto an open PixInsight library or the workspace to reuse settings on other images. Omits image IDs, named previews and direct application. Open the library images separately and select them in the script.');
-      const dragInstance=(source,portable,button)=>{
-         if (button!==MouseButton.Left || this.running) return;
-         source.hasFocus=true;
-         source.pushed=false;
-         try {
-            this.setBlinking(false);
-            this.exportInstance(portable);
-            this.newInstance();
-         } catch(e) { this.status.text='Could not create an icon. '+(e.message || String(e)); }
-      };
-      this.instance.onMousePress=(x,y,button)=>dragInstance(this.instance,false,button);
-      this.library.onMousePress=(x,y,button)=>dragInstance(this.library,true,button);
+      this.addPresetButtons(this,()=>this.destination);
       this.help=scmIcon(this,':/process-interface/browse-documentation.png',()=>{ this.setBlinking(false); scmHelp(); },
          'Help. Open the Stellar Color Match user guide.');
       this.reset=scmIcon(this,':/process-interface/reset.png',()=>this.resetOptions(),
@@ -1403,14 +1486,10 @@ class SCMDialog extends Dialog {
             this.screenStars.onClick();
          }
       };
-      this.screenLabel.toolTip=this.screenStars.toolTip='Off previews starless adjustments alone. On adds the selected stars with Screen and enables output after a fresh preview. The mask only affects starless processing.';
-      this.draft=new CheckBox(this);
-      this.draft.text='Draft 1:2';
-      this.draft.toolTip='Faster starless-only preview at half width and height. Measurements and mask edges are approximate. Turn off to check full resolution. Screen and Apply always use full resolution.';
-      this.draft.onCheck=()=>this.invalidate();
+      this.screenLabel.toolTip=this.screenStars.toolTip='Off previews starless adjustments alone. On opens the Stars tab for brightness, saturation and SCNR and adds the selected stars with Screen. Turning it off hides the tab and keeps its settings. A completed Screen preview enables the Output dialog. The mask only affects starless processing.';
       this.autoPreview=new CheckBox(this);
       this.autoPreview.text='Auto preview';
-      this.autoPreview.toolTip='Refresh the preview 0.6 seconds after the last processing change. Turn off to use the Refresh preview button instead.';
+      this.autoPreview.toolTip='Automatically update the preview and statistics 0.6 seconds after the last edit or slider release. With Screen stars off, select a mask to preview optimized starless color, then use Play or Step to compare. If the stretch is uncertain, use Refresh preview to confirm it.';
       this.autoPreview.onCheck=enabled=>{
          this.sync();
          if (this.review || this.running) return;
@@ -1429,15 +1508,13 @@ class SCMDialog extends Dialog {
       this.sizer.add(scmRow(this.busy,[this.status,100]));
       const actions=scmRow(this.instance,this.library,this.reset,null,this.screenLabel,this.screenStars);
       actions.addSpacing(10);
-      actions.add(this.draft);
-      actions.addSpacing(8);
       actions.add(this.autoPreview);
       actions.add(this.refresh);
       actions.addSpacing(10);
       actions.add(this.create); actions.add(this.dismiss); actions.add(this.help);
       this.sizer.add(actions);
       this.base.onViewSelected=()=>{
-         this.inPlace.checked=false;
+         this.destination.inPlace=false;
          this.dispose(); // A different input can have different dimensions.
          this.references();
          this.invalidate(true);
@@ -1458,16 +1535,18 @@ class SCMDialog extends Dialog {
          if (scmFilters(this.options()).length) this.invalidate();
       };
       this.maskList.onViewSelected=()=>{
-         // Read the previous scopes before removing the masked choices.
-         const previous=this.options();
+         // On removal, keep the old scopes long enough to invalidate a masked preview.
+         const scopes=this.options();
          if (this.maskNotice && this.status.text.startsWith(this.maskNotice))
             this.status.text=this.status.text.slice(this.maskNotice.length);
          this.maskNotice='';
-         const restore=this.presetMask && scmGray(this.maskList.currentView);
-         if (restore) Object.assign(previous,this.presetMask);
-         this.presetMask=null;
-         this.maskChoices(previous);
-         if (scmUsesMask(previous)) this.invalidate();
+         if (scmGray(scopes.mask)) {
+            // Explicit portable preset choices take precedence over the defaults.
+            Object.assign(scopes,this.presetMask || {optimize:2,detailMask:true});
+            this.presetMask=null;
+         }
+         this.maskChoices(scopes);
+         if (scmUsesMask(scopes)) this.invalidate();
       };
       this.roi.onItemSelected=()=>this.invalidate(true);
       this.onShow=()=>{ if (!this.review) this.invalidate(true); };
@@ -1495,12 +1574,34 @@ class SCMDialog extends Dialog {
          this.resize(screen.width-(frame.width-this.width),screen.height-(frame.height-this.height));
       }
    }
-   exportInstance(portable=false) {
+   addPresetButtons(dialog,choices) {
+      dialog.instance=scmIcon(dialog,':/process-interface/new-instance.png',null,
+         'New Instance. Drag onto the PixInsight desktop to save the settings and current output choices.');
+      dialog.library=scmIcon(dialog,scmLibraryIcon,null,
+         'Portable preset. Drag onto an open PixInsight library or the workspace. Omits image IDs, named previews and direct application.');
+      const drag=(source,portable,button)=>{
+         if (button!==MouseButton.Left || this.running) return;
+         source.hasFocus=true;
+         source.pushed=false;
+         try {
+            this.setBlinking(false);
+            this.exportInstance(portable,choices());
+            dialog.newInstance();
+         } catch(e) {
+            const message='Could not create an icon. '+(e.message || String(e));
+            if (dialog===this) this.status.text=message;
+            else new MessageBox(message,SCM_TITLE,StdIcon.Warning,StdButton.Ok).execute();
+         }
+      };
+      dialog.instance.onMousePress=(x,y,b)=>drag(dialog.instance,false,b);
+      dialog.library.onMousePress=(x,y,b)=>drag(dialog.library,true,b);
+   }
+   exportInstance(portable=false,output=this.destination) {
       const ref=v=>scmValid(v) ? {id:v.id,width:v.image.width,height:v.image.height} : null;
       const o=this.options(), r=this.regions[this.roi.currentItem];
       const saved={...o,schema:1,portable,base:ref(this.base.currentView),stars:ref(this.stars.currentView),
          interval:this.blinkInterval.value,autoPreview:this.autoPreview.checked,screenStars:this.screenStars.checked,
-         keep:this.keep.checked,keepBase:this.keepBase.checked,mask:ref(this.maskList.currentView),
+         ...output,mask:ref(this.maskList.currentView),
          background:this.roi.currentItem===SCM_BACKGROUND,
          roi:r ? {name:this.roi.itemText(this.roi.currentItem),
             x0:r.x0,y0:r.y0,x1:r.x1,y1:r.y1} : null};
@@ -1548,11 +1649,10 @@ class SCMDialog extends Dialog {
          this.maskNotice='Portable preset uses the full image until you select a mask. ';
       }
       this.loadAdjustments(saved);
-      this.keep.checked=saved.keep;
-      this.keepBase.checked=saved.keepBase;
       this.autoPreview.checked=saved.autoPreview!==false;
       this.screenStars.checked=saved.screenStars!==false && scmRGB(this.base.currentView) && scmRGB(this.stars.currentView);
-      this.inPlace.checked=!!(!this.maskNotice && saved.inPlace && saved.base && scmRGB(this.base.currentView) && this.base.currentView.id===saved.base.id);
+      this.destination={keep:saved.keep,keepBase:saved.keepBase,
+         inPlace:!!(!this.maskNotice && saved.inPlace && saved.base && scmRGB(this.base.currentView) && this.base.currentView.id===saved.base.id)};
       this.setIntervalSeconds(saved.interval===undefined ? SCM_INTERVAL : saved.interval);
       this.invalidate(true,false,false);
       if (missing.length) this.status.text='Saved input unavailable or changed. Select '+missing.join(' and ')+' and check the reference.';
@@ -1598,10 +1698,11 @@ class SCMDialog extends Dialog {
    }
    resetOptions() {
       this.setBlinking(false);
+      this.split.checked=false;
+      this.divider=0.5;
       this.confirmed={};
       this.screenStars.checked=scmRGB(this.stars.currentView) && scmRGB(this.base.currentView);
       this.autoPreview.checked=true;
-      this.draft.checked=false;
       this.cache.clear();
       this.setIntervalSeconds(SCM_INTERVAL);
       this.roi.currentItem=this.mode.currentItem=0;
@@ -1609,7 +1710,7 @@ class SCMDialog extends Dialog {
       this.presetMask=null;
       this.maskList.currentView=new View;
       this.loadAdjustments(scmDefaults());
-      this.inPlace.checked=this.keep.checked=this.keepBase.checked=false;
+      this.destination={inPlace:false,keep:false,keepBase:false};
       this.invalidate(true);
    }
    usesReference() {
@@ -1619,7 +1720,7 @@ class SCMDialog extends Dialog {
       return {auto:this.mode.currentItem===0,relative:this.relative.value,gain:this.gain.value,
          green:this.green.value,magenta:this.magenta.value,roi:this.usesReference() ? this.regions[this.roi.currentItem] : null,
          background:this.usesReference() && this.roi.currentItem===SCM_BACKGROUND,
-         inPlace:this.inPlace.checked,
+         inPlace:this.destination.inPlace,
          mtf:this.mtf.value,lhe:this.lhe.checked,usm:this.usm.checked,detailMask:this.detailScope.currentItem===1,
          radius:this.radius.value,contrast:this.contrast.value,lheAmount:this.lheAmount.value,
          lct:this.lct.checked,lctAmount:this.lctAmount.value,edge:this.edge.value,
@@ -1634,7 +1735,6 @@ class SCMDialog extends Dialog {
       const ready=!!this.review && !this.running, auto=this.mode.currentItem===0;
       this.autoPreview.enabled=!this.running;
       const base=scmRGB(this.base.currentView), screen=this.screenStars.checked;
-      this.draft.enabled=!screen && !this.running;
       this.screenStars.enabled=this.screenLabel.enabled=!this.running && base && scmRGB(this.stars.currentView);
       this.screenStars.icon=this.switchIcons[screen ? 1 : 0];
       this.refresh.visible=!this.autoPreview.checked || !!this.retryPreview;
@@ -1642,6 +1742,14 @@ class SCMDialog extends Dialog {
       this.panel.enabled=this.library.enabled=this.instance.enabled=this.reset.enabled=this.help.enabled=!this.running;
       const optimize=this.optimize.currentItem;
       this.roi.enabled=this.usesReference();
+      // Reuse the same page so edits survive toggles. A refresh must not steal focus.
+      if (screen && this.settings.numberOfPages===2) {
+         this.settings.addPage(this.starsPage,'Stars');
+         this.settings.currentPageIndex=2;
+      } else if (!screen && this.settings.numberOfPages===3) {
+         if (this.settings.currentPageIndex===2) this.settings.currentPageIndex=this.starlessTab;
+         this.settings.removePage(2);
+      }
       this.relative.enabled=screen && auto;
       this.mode.enabled=this.mtf.enabled=this.green.enabled=this.magenta.enabled=screen;
       const count=scmFilters(this.options()).length, detail=count>0;
@@ -1653,11 +1761,8 @@ class SCMDialog extends Dialog {
       this.radius.enabled=this.contrast.enabled=this.lheAmount.enabled=this.lhe.checked;
       this.sigma.enabled=this.usmAmount.enabled=this.usm.checked;
       this.goal.enabled=optimize!==0;
-      this.keepBase.enabled=optimize!==0 || detail;
       this.gain.enabled=screen && !auto;
-      this.keep.enabled=screen;
-      this.inPlace.enabled=screen && base;
-      this.create.enabled=ready && screen && !!this.review.output;
+      this.create.enabled=ready && screen && !!this.review.output && !this.review.applied;
       this.frame.enabled=ready && this.indices.length>1;
       const next=ready ? this.partner() : null;
       this.split.enabled=next!==null && this.current!==SCM_DIFF;
@@ -1674,34 +1779,91 @@ class SCMDialog extends Dialog {
       this.timer.interval=this.blinkInterval.value;
       if (this.blinking && !this.running) this.timer.start();
    }
-   exitSplit() {
-      if (this.viewer.mode===ImageView.CustomMode) this.viewer.mode=ImageView.PanMode;
+   splitFrames() {
+      const i=this.current;
+      return i===0 || i===1 ? [1,0] : i===2 || i===SCM_RAW_STARS ? [SCM_RAW_STARS,2] : [SCM_BASE,SCM_OPT];
    }
-   releaseSplit() {
-      this.dragging=false;
-      this.pair=null;
+   installDivider() {
+      const view=this.viewer, vp=view.scrollbox.viewport;
+      this.unit=vp.logicalPixelsToPhysical(1);
+      this.grip=vp.logicalPixelsToPhysical(7);
+      this.drag=null;
+      const resize=new Cursor(StdCursor.HorizontalSize);
+      let saved=null;
+      this.hoverDivider=on=>{
+         if (on && !saved) { saved=vp.cursor; vp.cursor=resize; }
+         if (!on && saved) { vp.cursor=saved; saved=null; }
+      };
+      view.onCustomPaint=g=>this.paintSplit(g);
+      view.onCursorBackground=(x,y)=>{
+         const s=this.splitBounds();
+         if (!s) return null;
+         const bmp=this.pair[0];
+         if (x<0 || y<0 || x>=bmp.width || y>=bmp.height) return null;
+         return (view.imageToViewport(x,y).x>=s.x)===this.reversed ?
+            bmp.pixel(Math.floor(x),Math.floor(y)) : null;
+      };
+      const hit=(s,x,y)=>s && y>=s.top && y<=s.bottom && Math.abs(x-s.x)<=this.grip;
+      const slide=x=>{
+         const s=this.splitBounds();
+         if (!s) return;
+         this.divider=scmClamp((x-this.drag-s.left)/(s.right-s.left));
+         vp.update();
+      };
+      // Only a left drag on the handle overrides ImageView's own navigation.
+      const down=vp.onMousePress, move=vp.onMouseMove, up=vp.onMouseRelease, leave=vp.onLeave, hide=vp.onHide;
+      vp.onMousePress=(x,y,button,buttons,mods)=>{
+         const s=this.splitBounds();
+         if (button===MouseButton.Left) this.drag=null;
+         if (button===MouseButton.Left && !mods && !view.scrolling && hit(s,x,y)) {
+            this.setBlinking(false);
+            this.drag=x-s.x;
+            this.hoverDivider(true);
+         } else { this.hoverDivider(false); down.call(vp,x,y,button,buttons,mods); }
+      };
+      vp.onMouseMove=(x,y,buttons,mods)=>{
+         if (this.drag!==null) {
+            if (buttons & MouseButton.Left) { slide(x); return; }
+            this.drag=null; // Lost release. Resume normal hover without moving the divider.
+         }
+         this.hoverDivider(false);
+         move.call(vp,x,y,buttons,mods);
+         if (!buttons && !mods && hit(this.splitBounds(),x,y)) this.hoverDivider(true);
+      };
+      vp.onMouseRelease=(x,y,button,buttons,mods)=>{
+         if (button===MouseButton.Left && this.drag!==null) {
+            slide(x);
+            this.drag=null;
+            this.hoverDivider(hit(this.splitBounds(),x,y));
+         } else up.call(vp,x,y,button,buttons,mods);
+      };
+      vp.onLeave=()=>{ this.hoverDivider(false); if (leave) leave.call(vp); };
+      vp.onHide=()=>{ this.clearDivider(); if (hide) hide.call(vp); };
+   }
+   clearDivider() {
+      this.drag=null;
+      this.hoverDivider(false);
       if (this.reduced) this.reduced.clear();
       this.reduced=null;
    }
+   releaseSplit() {
+      this.clearDivider();
+      this.pair=null;
+   }
    splitBounds() {
+      if (!this.pair || !this.viewer.isValid) return null;
       const port=this.viewer.scrollbox.viewport, bmp=this.pair[0];
       const a=this.viewer.imageToViewport(0,0), b=this.viewer.imageToViewport(bmp.width,bmp.height);
-      return {a,b,left:Math.max(0,a.x),right:Math.min(port.width,b.x),top:Math.max(0,a.y),bottom:Math.min(port.height,b.y)};
-   }
-   dragSplit(p) {
-      if (!this.pair) return;
-      const {left,right}=this.splitBounds();
-      if (right>left) {
-         const x=this.viewer.imageToViewport(p.x,p.y).x;
-         this.divider=Math.max(0.01,Math.min(0.99,(x-left)/(right-left)));
-         this.viewer.scrollbox.viewport.update();
-      }
+      const left=Math.max(0,a.x),right=Math.min(port.width,b.x),top=Math.max(0,a.y),bottom=Math.min(port.height,b.y);
+      if (right<=left || bottom<=top) return null;
+      const margin=Math.min(this.grip,(right-left)/4);
+      const x=Math.round(Math.max(left+margin,Math.min(right-margin,left+this.divider*(right-left))));
+      return {a,b,left,right,top,bottom,x};
    }
    paintSplit(g) {
-      if (!this.pair) return;
-      const {a,b,left,right,top,bottom}=this.splitBounds();
-      if (right<=left || bottom<=top) return;
-      const x=Math.round(left+this.divider*(right-left));
+      const s=this.splitBounds();
+      if (!s) return;
+      const {a,b,x,right,top,bottom}=s;
       const bmp=this.pair[0], scale=(b.x-a.x)/bmp.width;
       const zoom=scale<0.999 ? -Math.round(1/scale) : Math.round(scale);
       // Match ImageView's integer reduction and pixel geometry on both halves.
@@ -1716,81 +1878,61 @@ class SCMDialog extends Dialog {
          g.resetTransformation();
          g.pushState();
          try {
-            g.clipRect=new Rect(0,0,x,Math.ceil(bottom));
+            g.clipRect=this.reversed ? new Rect(x,0,Math.ceil(right),Math.ceil(bottom)) :
+               new Rect(0,0,x,Math.ceil(bottom));
             g.clipping=true;
             g.translateTransformation(a.x,a.y);
             if (zoom<0) g.drawBitmap(0,0,this.reduced);
             else g.drawScaledBitmap(0,0,b.x-a.x,b.y-a.y,bmp);
          } finally { g.popState(); }
-         const t=Math.max(1,Math.round(this.displayPixelRatio)), mid=Math.round((top+bottom)/2);
-         g.fillRect(x-t,top,x+2*t,bottom,new Brush(0x99111111));
-         g.fillRect(x,top,x+t,bottom,new Brush(0xffffffff));
-         g.fillRect(x-4*t,mid-10*t,x+5*t,mid+10*t,new Brush(0xff1674b7));
-         g.fillRect(x,mid-6*t,x+t,mid+6*t,new Brush(0xffffffff));
+         const t=this.unit, mid=Math.round((top+bottom)/2);
+         g.antialiasing=true;
+         for (const pen of [new Pen(0xd0111820,3*t),new Pen(0xfffafafa,t)]) {
+            g.pen=pen;
+            g.drawLine(x,top,x,bottom);
+            if (bottom-top>2*this.grip)
+               for (const dx of [-1,1]) for (const dy of [-1,1])
+                  g.drawLine(x+dx*this.grip,mid,x+dx*3*t,mid+dy*4*t);
+         }
       } finally { g.popState(); }
    }
-   showBitmap(bmp,draft=false) {
-      const view=this.viewer, scale=draft ? 0.5 : 1;
-      if (!view.isValid) {
-         view.setImage(bmp,null,scale);
-         view.zoomToFit();
-         return;
-      }
-      if (view.imageScale===scale) {
-         view.regenerate(bmp);
-         return;
-      }
-      // ImageView keeps bitmap coordinates. Convert the center and magnification
-      // before regenerate can clamp the scroll bars to the new bitmap.
-      const box=view.scrollbox, port=box.viewport;
-      const center=view.viewportToImage(port.width/2,port.height/2);
-      const ratio=scale/view.imageScale;
-      const magnification=(view.imageToViewport(100,0).x-view.imageToViewport(0,0).x)/100;
-      const desired=magnification/ratio;
-      // Available zoom levels are integer multiples or reciprocals. Remember
-      // the full-resolution zoom for an exact return from a rounded draft zoom.
-      let zoom=desired>=1 ? Math.round(desired) : -Math.round(1/desired);
-      if (draft) {
-         this.draftZoom={full:magnification>=1 ? Math.round(magnification) : -Math.round(1/magnification),
-            reduced:Math.min(100,zoom)};
-      } else if (this.draftZoom) {
-         const z=this.draftZoom.reduced;
-         if (Math.abs(magnification-(z>0 ? z : -1/z))<1e-8) zoom=this.draftZoom.full;
-         this.draftZoom=null;
-      }
-      view.imageScale=scale;
-      view.regenerate(bmp,zoom);
-      const p=view.imageToViewport(center.x*ratio,center.y*ratio);
-      box.horizontalScrollPosition=Math.max(0,Math.min(box.maxHorizontalScrollPosition,
-         Math.round(box.horizontalScrollPosition+p.x-port.width/2)));
-      box.verticalScrollPosition=Math.max(0,Math.min(box.maxVerticalScrollPosition,
-         Math.round(box.verticalScrollPosition+p.y-port.height/2)));
-      port.update();
+   showBitmap(bmp) {
+      if (this.viewer.isValid) this.viewer.regenerate(bmp);
+      else { this.viewer.setImage(bmp); this.viewer.zoomToFit(); }
    }
    refreshSplit() {
-      this.releaseSplit();
-      if (!this.review || !this.indices.includes(this.current)) return;
       const index=this.current, r=this.review;
-      let show=index, label=SCM_FRAMES[index];
-      if (this.viewer.mode===ImageView.CustomMode && this.partner()!==null && index!==SCM_DIFF) {
-         const pair=index===0 || index===1 ? [1,0] : index===2 || index===SCM_RAW_STARS ?
-            [SCM_RAW_STARS,2] : [SCM_BASE,SCM_OPT];
-         for (const i of pair) this.ensureFrame(i);
-         show=pair[1];
-         this.pair=pair.map(i=>r.frames[i]);
-         label=SCM_FRAMES[pair[0]]+'   |   '+SCM_FRAMES[show];
-      } else this.ensureFrame(show);
+      if (!r || !this.indices.includes(index)) return;
+      let show=index, label=SCM_FRAMES[index], reuse=false;
+      if (this.split.checked && this.partner()!==null && index!==SCM_DIFF) {
+         const [original,processed]=this.splitFrames();
+         this.ensureFrame(original);
+         this.ensureFrame(processed);
+         show=processed;
+         // Keep both bitmaps and the current reduction across side swaps.
+         reuse=this.pair && this.pair[0]===r.frames[original] && this.pair[1]===r.frames[processed];
+         if (!reuse) {
+            this.clearDivider();
+            this.pair=[r.frames[original],r.frames[processed]];
+         }
+         this.reversed=index===processed;
+         label+='   |   '+SCM_FRAMES[this.reversed ? original : processed];
+      } else {
+         this.split.checked=false;
+         this.releaseSplit();
+         this.ensureFrame(show);
+      }
       const bmp=r.frames[show];
-      this.showBitmap(bmp,r.draft);
-      this.viewer.setStatusMessage((r.draft ? 'Draft 1:2 · ' : '')+label+'    ·    '+bmp.width+' × '+bmp.height+' px');
+      if (reuse) this.viewer.scrollbox.viewport.update();
+      else this.showBitmap(bmp);
+      this.viewer.setStatusMessage(label+'    ·    '+bmp.width+' × '+bmp.height+' px');
    }
    setBlinking(active) {
-      if (active) this.exitSplit();
       this.timer.stop();
       this.blinking=active && !this.running && !!this.review && this.partner()!==null;
       this.play.icon=this.scaledResource(this.blinking ? ':/icons/media-stop.png' : ':/icons/play.png');
       this.play.toolTip=this.blinking ? 'Stop blinking on the current frame.' :
-         'Play. Alternate original and adjusted images. Select Starless difference to blink it with Optimized starless.';
+         'Play. Alternate images or swap sides in Split view. Select Starless difference to blink it with Optimized starless.';
       if (this.blinking) this.timer.start();
    }
    partner() {
@@ -1824,7 +1966,7 @@ class SCMDialog extends Dialog {
       this.cancelRefresh();
       this.setBlinking(false);
       this.releaseSplit();
-      if (!keepView) { this.viewer.clear(); this.draftZoom=null; }
+      if (!keepView) this.viewer.clear();
       if (this.referenceBitmap) this.referenceBitmap.clear();
       this.referenceBitmap=null;
       scmDispose(this.review); this.review=null;
@@ -1877,7 +2019,7 @@ class SCMDialog extends Dialog {
          const name=starlessOnly ? 'starless' : 'Screen';
          this.status.text='Waiting to update the '+name+' preview…';
          this.viewer.setStatusMessage('Previous preview · updating '+name+'…');
-         this.refreshTimer.start();
+         if (!this.heldSlider) this.refreshTimer.start();
          return;
       }
       if (refresh || this.review || this.pending) this.dispose(true,true);
@@ -1890,27 +2032,21 @@ class SCMDialog extends Dialog {
       if (this.refresh.enabled && this.maskNotice) this.status.text=this.maskNotice+this.status.text;
       this.updateDestination();
    }
+   renderDestination(direct) {
+      if (!this.review || !this.review.output || this.review.inPlace===direct) return;
+      scmScreenDestination(this.review,direct);
+      if (this.current===0 || this.current===1) this.display(this.current,true);
+   }
    updateDestination() {
-      const base=this.base.currentView, direct=this.inPlace.checked && scmRGB(base);
-      this.create.toolTip=direct ?
-         'Apply the matched Screen result to '+base.id+'. One Undo restores the original starless image.' :
-         'Create image. Open the matched Screen result in a new window from any comparison view.';
+      const base=this.base.currentView, direct=this.destination.inPlace && scmRGB(base);
+      this.create.toolTip='Output. Choose a new window or apply the matched Screen result to '+
+         (scmRGB(base) ? base.id : 'the starless image')+'. You can also keep either processed layer. Requires a complete Screen preview.';
       if (!this.review || !this.review.output) return;
-      if (this.review.inPlace!==direct) {
-         try {
-            scmScreenDestination(this.review,direct);
-            if (this.current===0 || this.current===1) this.display(this.current,true);
-         } catch(e) {
-            this.invalidate(true,false,false);
-            this.status.text='Could not refresh the Screen preview. '+(e.message || String(e));
-            return;
-         }
-      }
-      const action=direct ? 'The green check mark replaces '+base.id+' with the matched Screen result. Undo restores the original.' :
-         'Click the green check mark to create a new Screen image.';
+      this.renderDestination(direct);
       const note=this.review.stats.note;
-      this.status.text=this.maskNotice+(note ? note+' ' : '')+action;
-      if (this.review.hasProfile) this.status.text+=' Only new windows omit embedded ICC profiles.';
+      this.status.text=this.maskNotice+(note ? note+' ' : '')+
+         'Click the green check mark to choose output options.'+
+         (direct ? ' Saved destination is '+base.id+'. One Undo restores the original.' : '');
    }
    display(index,advancing=false) {
       const r=this.review;
@@ -1919,10 +2055,7 @@ class SCMDialog extends Dialog {
       this.current=index;
       const item=this.indices.indexOf(index);
       if (this.frame.currentItem!==item) this.frame.currentItem=item;
-      // Changing mode calls refreshSplit synchronously. Render the new selection once.
-      if (this.viewer.mode===ImageView.CustomMode &&
-          (index===SCM_DIFF || (index===SCM_BASE && !r.optimized))) this.exitSplit();
-      else this.refreshSplit();
+      this.refreshSplit();
       this.summarize(index,r);
    }
    ensureFrame(index) {
@@ -1962,7 +2095,6 @@ class SCMDialog extends Dialog {
          [name,before,after].forEach((v,i)=>node.setText(i,v===undefined ? '—' : String(v)));
       };
       this.report.clear();
-      if (r.draft) add('Half-size draft',undefined,'Approximate');
       if (m.background) {
          const box=m.region;
          add('Background reference',undefined,box.width+' × '+box.height+' at ('+box.x0+', '+box.y0+')');
@@ -1998,6 +2130,8 @@ class SCMDialog extends Dialog {
             add('Star target source',undefined,m.starSource);
             add('Star reference samples',undefined,m.starRefCount);
             add('Star reference median',undefined,scmPrecise(m.starMedian));
+            add('Star reference P90',undefined,scmPrecise(m.starP90));
+            if (m.cleaned!==undefined) add('Screen P90 at star gain 1.00',undefined,scmPrecise(m.cleaned));
             add('Screen target',undefined,scmPrecise(m.target));
          }
          add('Stellar midtones (MTF)','0.50',m.mtf.toFixed(2));
@@ -2008,8 +2142,10 @@ class SCMDialog extends Dialog {
       }
       add('Starless input brightness, median',scmPrecise(m.starlessCheck.median));
       add('Starless input brightness, P99',scmPrecise(m.starlessCheck.p99));
+      add('Starless input brightness, P99.9',scmPrecise(m.starlessCheck.p999));
       if (m.starsCheck) add('Stars input brightness, P99.9',scmPrecise(m.starsCheck.p999));
-      const decision=check=>check.confirmed ? 'User confirmed' : 'Plausible';
+      const decision=check=>check.confirmed ? 'User confirmed' :
+         check.compact ? 'Plausible (compact highlights)' : 'Plausible';
       add('Starless stretch',decision(m.starlessCheck));
       if (m.starsCheck) add('Stars stretch',decision(m.starsCheck));
       for (let i=0;i<3;++i) this.report.adjustColumnWidthToContents(i);
@@ -2057,8 +2193,7 @@ class SCMDialog extends Dialog {
             if (this.stopping || console.abortRequested) throw new Error('Stopped. Neither input was changed.');
          };
          const confirm=(message,stars)=>this.confirmStretch(message,stars,job);
-         this.review=starlessOnly && this.draft.checked ? scmDraft(a,o,progress,confirm) :
-            scmBuild(a,s,o,progress,starlessOnly,confirm,this.cache);
+         this.review=scmBuild(a,s,o,progress,starlessOnly,confirm,this.cache);
          const m=this.review.stats;
          if (!starlessOnly && o.auto) this.gain.setValue(m.gain);
          const indices=starlessOnly ? [SCM_BASE] : [0,1,2,SCM_BASE];
@@ -2079,7 +2214,7 @@ class SCMDialog extends Dialog {
          }
          this.display(frame,!!job);
          if (starlessOnly)
-            this.status.text=this.maskNotice+(this.review.draft ? 'Half-size draft. Measurements are approximate. ' : '')+(this.review.optimized ? 'Use Play or Step to compare starless images. ' :
+            this.status.text=this.maskNotice+(this.review.optimized ? 'Use Play or Step to compare starless images. ' :
                'Starless measurements are ready. ')+(scmRGB(s) ? 'Turn on Screen stars to preview the composite.' :
                'Select a stars image and turn on Screen stars to preview the composite.');
          else {
@@ -2097,19 +2232,35 @@ class SCMDialog extends Dialog {
          if (job && job.blink && this.review && this.tabs.currentPageIndex===0) this.setBlinking(true);
       }
    }
+   chooseOutput() {
+      const dialog=new SCMOutputDialog(this);
+      const accepted=dialog.execute();
+      if (dialog.renderError) throw dialog.renderError;
+      return accepted ? dialog.selection : null;
+   }
    acceptResult() {
-      if (this.running || !this.screenStars.checked || !this.review || !this.review.output || this.review.applied) return;
+      const review=this.review;
+      if (this.running || !this.screenStars.checked || !review || !review.output || review.applied) return;
+      const resume=this.blinking;
       this.setBlinking(false);
       this.create.enabled=false;
       try {
-         if (this.inPlace.checked)
-            scmApply(this.review,this.base.currentView,this.stars.currentView,this.maskList.currentView);
-         scmShow(this.review,this.keep.checked,this.keepBase.checked);
+         const options=this.chooseOutput();
+         if (this.review!==review) return;
+         if (!options) {
+            this.renderDestination(this.destination.inPlace);
+            this.sync();
+            if (resume) this.setBlinking(true);
+            return;
+         }
+         this.renderDestination(options.inPlace);
+         if (options.inPlace)
+            scmApply(review,this.base.currentView,this.stars.currentView,this.maskList.currentView);
+         scmShow(review,options.keep,options.keepBase);
          this.ok();
       } catch(e) {
-         const applied=this.review.applied;
          this.invalidate(true,false,false);
-         this.status.text=(applied ? 'Screen applied. ' : '')+(e.message || String(e));
+         this.status.text=(review.applied ? 'Screen applied. ' : '')+(e.message || String(e));
          console.warningln(SCM_TITLE+' — '+this.status.text);
       }
    }
