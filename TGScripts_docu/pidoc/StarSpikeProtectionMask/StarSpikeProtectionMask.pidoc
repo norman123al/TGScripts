@@ -2,16 +2,18 @@
 
 \script StarSpikeProtectionMask
 
-\brief {Protect, isolate or remove bright stars, halos and diffraction spikes.}
+\brief {Protect, isolate or remove bright stars and diffraction spikes, or replace bright L stars using RGB luminance.}
 
-\keywords {bright stars, stars only, unscreen, diffraction spikes, stellar halos, luminance, curvelets, mask, growth, preview, split view, local contrast}
+\keywords {bright stars, stars only, star replacement, LRGB, StarXTerminator, unscreen, diffraction spikes, stellar halos, luminance, curvelets, mask, growth, preview, split view, local contrast}
 
 \description {
 Star Spike Protection Mask creates a full-size grayscale mask that protects bright stars and their diffraction spikes. It uses luminance to follow the cores and spikes and can also include the faint halos around spiked stars. Use the same mask to extract the selected stars onto black or to remove them by blending their pixels toward the image median.
 
 \s{Black protects the target from processing; white allows processing; gray gives partial protection. Apply the result with masking enabled and Invert Mask OFF.}
 
-Star Spike Protection Mask 1.18.7 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.
+Star Spike Protection Mask 1.23.1 runs with the V8 scripting engine. Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727 or later. Use a linear or stretched RGB or grayscale image with roughly straight spikes on two perpendicular axes. The mask is a single-channel, 32-bit floating-point image with the source image's dimensions and orientation.
+
+When L and RGB come from telescopes with different spike angles, enable \s{RGB bright L stars} to substitute the luminance of the corresponding RGB stars. The switch is off by default. The single-image workflow measures the selected source directly. Star extraction runs only with replacement enabled and requires RC-Astro StarXTerminator.
 }
 
 \usage {
@@ -35,6 +37,40 @@ Launch the installed script from Script > TG Scripts > StarSpikeProtectionMask. 
 }
 
 
+\section {RGB bright L stars} {
+Use this workflow before combining L and RGB when a bright star would show two sets of diffraction spikes. Start with a stretched grayscale L image and a stretched RGB image containing their stars and background. They must be registered to the same pixel grid and have identical dimensions. Check star alignment at high zoom. The script checks dimensions but cannot verify registration or matching stretches.
+
+For best results, match star diameters before stretching with LRGB Deconvolution Match, then apply comparable initial stretches with LRGB Stretch Balance. Display STF alone leaves the underlying samples linear.
+
+1. Leave \s{RGB bright L stars} off. Select the original stretched grayscale L image as the source. Tune the first mask directly on L. Inspect the mask with Step or Split view. Start with the default Core luminance threshold of 0.60. The preview is sufficient. You do not need to create a separate mask window.
+
+2. Switch on \s{RGB bright L stars}. The script keeps your L mask and changes the source selector to \s{RGB source}. If one RGB image is open, extraction starts automatically. If several are open, select the registered RGB reference. The script checks dimensions before extracting stars.
+
+3. The script runs StarXTerminator on a copy of L. On a temporary RGB copy, it applies RGBWorkingSpace with all three luminance coefficients set to 1. PixInsight computes CIE L* directly in a hidden grayscale window with the original sample format and astrometric solution. Your active image stays in view during extraction. StarXTerminator then separates the RGB L* stars. Both extractions use Generate Star Image and Unscreen Stars with the other process defaults. Install and configure StarXTerminator in PixInsight before enabling replacement.
+
+4. Adjust the mask for RGB L*. The controls start with a copy of the L settings. The script measures the RGB L* stars separately and keeps only those whose centers match spiked stars selected in L. The RGB controls can narrow this selection. Each matched star keeps the angle, lengths and halo measured in RGB L*. For example, you can choose a different manual spike angle or halo radius for RGB. Switch off replacement to return to L and its settings. Switching on again restores the RGB settings for that L image.
+
+Under \s{Compare RGB L* with}, choose \s{Protection mask}, \s{Spike-removed image} or \s{Bright stars only}. Step, Play and Split view use the full RGB L* image as the reference. The spike-removed preview fills the selection with the median of that full image. Bright stars only shows the masked, unscreened RGB L* stars used in the blend.
+
+The count below the preview shows how many selected L stars have an RGB match. Each L star can match at most one RGB star. The script compares fitted centers within 60 percent of the smaller measured core radius, with a minimum tolerance of 2 pixels and a maximum of 5 pixels. A star in a halo or along a spike does not qualify from that overlap alone. A core without a measured L spike cannot supply a match, even with Required spike arms set to zero.
+
+If a matched spike or halo crosses another detected bright core, the script excludes that other core after growth and blur. This also protects nearby bright stars that have too few arms to pass the RGB spike test. The exclusion fades over one more core radius and stops before a matched core. Inspect close pairs for small gaps in the spike. A star selected in L without an RGB counterpart can disappear from the replacement. Check the registration and adjust the RGB detection settings before applying.
+
+Inspect each image at 1:1. If a spike remains, try increasing Grow protected area by 1 or 2 pixels on that image. If a nearby star disappears, reduce growth. For a lingering glow, check Halo radius and Halo fade.
+
+5. Click \s{Preview L with replaced stars} below \s{Mask settings}. The blue button becomes available when both masks are ready. Use Play or Step to blink it against the original L, or use Split view. Inspect the core for clipping and the spike edges for residual light. Click \s{Back to RGB L* mask} to return to the RGB L* comparisons. Editing the RGB mask also returns you to that step. The preview leaves both sources unchanged.
+
+6. Click the green checkmark to preview the result and open the Output dialog. The default \s{Create a new L image with replaced stars} opens a new view with \c{_replaced_stars} in its name. Choose \s{Replace stars in the L source image} to edit only the open L view in one undoable step. Cancel to continue adjusting the mask. RGB stays unchanged. Save any result separately in PixInsight.
+
+After the first extraction, switching between L and RGB L* reuses the measured masks, star layers and previews. Edits to the RGB mask leave L untouched. Changing the L star selection updates the RGB matches on the next visit to RGB L*. Adjusting only the L halo, growth or blur keeps the RGB mask. The script reuses the extracted stars for both kinds of edits. Changing Display STF or Local contrast only refreshes the display. With Auto preview off, use the magnifier to refresh the active mask.
+
+The script discards the starless copies. It keeps both star layers, the full RGB L* reference and preview data in memory while you work, even with the switch off. Changing the RGB source keeps the L mask and L stars. Selecting a different L image starts a new pair. Closing the dialog releases the cached images. This workflow launches no external program, makes no network requests and writes no image files. StarXTerminator is a separate, locally installed PixInsight process.
+
+\s{How the blend works}
+
+Each selected layer equals the corresponding unscreened stars multiplied by one minus its own mask. Call the selected L layer A and the selected RGB L* layer B. First unscreen A with \c{base = 1 - (1 - L)/(1 - A)}. Then screen B with \c{result = 1 - (1 - base)*(1 - B)}. Each step is bounded to the normal sample range. Pixels that are white in both masks keep their original L values. Where A reaches 1, the original background cannot be recovered. The script uses B directly there to avoid division by zero.
+}
+
 \section {Interface and symbol buttons} {
 The source selector, Star selection, Spike detection and Mask settings stay on the left. The preview occupies the right side and expands when you enlarge the window. Values in pixels refer to the full-resolution source at every preview zoom.
 
@@ -44,9 +80,9 @@ On the left, drag the triangle to the workspace to store the current settings.
 
 Click the magnifier to recalculate the preview and selected-star count, even when a preview is already available.
 
-The blue Reset button beside the magnifier restores the defaults and updates the preview for the selected source. Saved instance icons are unchanged.
+The blue Reset button beside the magnifier restores the current mask and shared preview settings to their defaults. The other mask keeps its settings. Saved instance icons are unchanged.
 
-On the right, the green checkmark opens the Output dialog. It preselects a new image matching the current comparison. Choose \s{Create a protection mask}, \s{Create a spike-removed image} or \s{Create an image with bright stars only} to open a separate window. Editing the source requires an explicit selection of \s{Apply spike removal to the source}.
+With replacement off, the green checkmark opens the Output dialog and preselects a new image matching the current comparison. Choose \s{Create a protection mask}, \s{Create a spike-removed image} or \s{Create an image with bright stars only} to open a separate window. Editing the source requires an explicit selection of \s{Apply spike removal to the source}.
 
 The red cross closes the main dialog. The documentation icon opens this guide.
 }
@@ -67,7 +103,7 @@ The main lower limit for choosing stars. It counts connected pixels above Core l
 \parameter {Core luminance threshold} {
 Group: Star selection. Default: 0.60. Range: 0.0001–0.9999.
 
-In adaptive mode this is a fraction of the measured bright-star signal above the sky, subject to a noise floor. In absolute mode this is a normalized luminance level. Lower it when the actual image samples are too dark for stars to qualify. Changing this threshold also changes measured core areas, so review the minimum-area setting afterward. ScreenTransferFunction (STF) is a display stretch and does not change these measurements.
+In adaptive mode this is a fraction of the measured bright-star signal above the sky, subject to a noise floor. A very bright star can have spikes above this threshold. When a round core still appears too wide after a second measurement at a local threshold, the detector checks for spikes on both perpendicular axes before accepting the star. In absolute mode this setting is a normalized luminance level. Lower it when the actual image samples are too dark for stars to qualify. Changing this threshold also changes measured core areas, so review the minimum-area setting afterward. ScreenTransferFunction (STF) is a display stretch and does not change these measurements.
 }
 
 \parameter {Required spike arms (0 = any)} {
@@ -91,13 +127,23 @@ For a star centered outside the image, the detector starts measuring each arm wh
 }
 
 \parameter {Curvelet assist} {
-Under Spike detection, enable Curvelet assist when the mask misses a faint extension of a visible spike. The option starts off. Compare the same star at 1:1 with the option off and on, updating the preview each time. Set growth and blur to zero to see the measured edges clearly.
+\s{Curvelet assist} is on by default in PixInsight 1.9.6 build 1727 or later. It checks for faint extensions of measured spikes. Clear the checkbox for faster processing. Reset restores the default for the active mask. Saved instances retain their own settings.
+
+Click \s{Compare masks} beside the Curvelet assist checkbox after calculating a preview. The preview starts blinking between two grayscale masks at the selected interval. The label above the preview identifies \s{Assist off} or \s{Assist on}. Both masks use the same source, star selection settings, growth and blur. Zoom and position stay fixed. Display STF and Local contrast are unavailable while comparing masks.
+
+Use Play to pause or resume and Step to switch manually. If Split view is active, the comparison opens with Assist off on the left and Assist on on the right. Drag the divider to inspect a tip, or use Step or Play to swap sides.
+
+\s{Highlight differences} starts unchecked. Turn it on to mark changes on the Assist on mask. Blue shows more protection and orange shows less. The Assist off mask remains grayscale. The status line counts pixels that change by at least one display level (1/255). If none reach this threshold, the preview reports no visible effect. To inspect the measured edges alone, set growth and blur to zero.
+
+Click \s{Back to preview} to return to the previous comparison. The first comparison takes an extra detection pass. You can reopen it without recalculating until the mask changes. In RGB bright L stars mode, both masks use the same extracted RGB L* stars and the same L star positions.
+
+Comparing masks leaves the Curvelet assist checkbox unchanged. Only that checkbox determines whether the output uses assist. Highlight colors appear only in the preview.
 
 The script applies a directional noise filter to small, temporary copies of the image around uncertain sections of an established arm. The filter can help confirm a faint ridge along the measured straight line. The original luminance determines the protection strength, width and endpoint.
 
 The detector samples the sky on both sides of the spike to account for a brightness gradient across it. A sustained gap of sky ends the search, even if another star lies on the same line farther out. When a bright star affects the sky estimate on one side, the clearer side helps the detector follow a continuous spike. Maximum spike length still limits the search. If the star itself is missing, adjust Star selection or Minimum luminance contrast first.
 
-This extra check takes time on images with many spikes. The triangle stores the choice with the other settings. PixInsight builds without curvelet support disable the checkbox and use standard detection.
+This extra check takes time on images with many spikes. The triangle stores the choice with the other settings. PixInsight builds without curvelet support disable the checkbox and the comparison button and use standard detection.
 }
 
 \parameter {Measure spike angle automatically} {
@@ -181,7 +227,7 @@ The new-instance triangle saves Auto preview, the comparison, interval, Display 
 
 The first preview fits the image to the window. Zoom in on a star and adjust the mask on the left. Automatic and manual updates keep the same zoom and position. Selecting a different source fits the new image to the window.
 
-Confirming an output calculates a fresh mask from the current source and settings. Split view, blinking, Display STF and Local contrast affect only the preview.
+For single-image outputs, confirmation calculates a fresh mask from the current source and settings. Replacement uses both full-resolution masks. The L selection determines which RGB stars are eligible, and each mask has its own settings. Split view, blinking, Display STF and Local contrast affect only the preview.
 }
 
 \section {Extract bright stars on black} {
@@ -189,7 +235,7 @@ Choose \s{Bright stars only} in Preview. For a star layer that includes the halo
 
 The script multiplies each source color or grayscale sample by one minus the finished mask value. Black mask pixels retain the original star signal. White mask pixels become zero. A mask value of 0.25 retains 75 percent of the source signal. Growth, blur and halo fade are included. Alpha channels and image alignment are preserved.
 
-This layer uses the inverse mask with a black background so unscreening leaves the rest of the source unchanged. The script does not perform unscreening. For a separate unscreen operation, use the aligned layer before any further stretch. Saturated samples cannot recover hidden detail. Median-filled removal and unscreening can give different results at partially selected pixels.
+This layer uses the inverse mask with a black background so unscreening leaves the rest of the source unchanged. For a separate unscreen operation, use the aligned layer before any further stretch. Saturated samples cannot recover hidden detail. Median-filled removal and unscreening can give different results at partially selected pixels.
 }
 
 \section {Create or apply a spike-removed image} {
@@ -224,7 +270,9 @@ Move the pointer over a growth value to compare these images in place.
 \section {Save and reuse settings} {
 Choose the source and settings, then drag the triangle onto an empty part of the workspace. Double-click the resulting process icon to open PixInsight's Script panel and click its blue Apply Global circle to reopen the mask dialog. Save the process icons or the project to retain them across sessions. Keep the script at its installed location. The icon stores the parameters and source view identifier, not source pixels or the preview bitmap.
 
-If the saved source is closed or renamed, select a source in the dialog. Dragging an instance onto a main image runs immediately on that image, using the stored settings and opening a separate mask in PixInsight. Apply instances to full images so the output covers the entire target.
+If the saved source is closed or renamed, select a source in the dialog. With replacement off, dragging an instance onto a main image runs immediately on that image, using the stored settings and opening a separate mask in PixInsight. Apply instances to full images so the output covers the entire target.
+
+A replacement instance remembers both image identifiers, the two sets of mask parameters and each image's comparison choice. Drag it onto a grayscale main image to choose that L target. With replacement enabled and both inputs available, the dialog automatically measures the L mask, extracts stars and measures the RGB L* mask. Check the RGB reference and review the result before choosing an output. Reset keeps the current mode and source selections.
 }
 
 
@@ -239,7 +287,7 @@ If the mask extends too far around a star, reduce Halo radius first. With halos 
 
 Cores and spikes need more protection: Increase Grow protected area, starting at 2 pixels. Refresh the preview at 1:1.
 
-If a spike tip looks cut short, compare the mask with the STF-enabled source preview at 1:1. When the console reports a length-limit warning, increase Maximum spike length and refresh the preview. For a faint extension within the limit, try Curvelet assist. Lower Minimum luminance contrast if the detector misses the entire arm. Faint tips can appear gray in the mask because they receive partial protection.
+If a spike tip looks cut short, compare the mask with the STF-enabled source preview at 1:1. When the console reports a length-limit warning, increase Maximum spike length and refresh the preview. For a faint extension within the limit, use Compare masks to check the effect of Curvelet assist. Lower Minimum luminance contrast if the detector misses the entire arm. Faint tips can appear gray in the mask because they receive partial protection.
 
 A control seems to do nothing: Area and arm count choose stars; they do not resize retained stars. Maximum length affects only spikes that reach the search limit. Manual angle is active only with automatic measurement off. Refresh the preview after any change.
 

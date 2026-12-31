@@ -1,21 +1,22 @@
 #engine v8
 
-/* Star Spike Protection Mask 1.18.7
+/* Star Spike Protection Mask 1.23.1
  * Curvelet assist and Local contrast require PixInsight 1.9.6 build 1727.
  * TG Scripts menu package. Runtime target: PixInsight with V8.
  * Pipeline: source -> connected cores -> measured spikes -> optional halos -> mask -> growth -> blur.
  * Works on actual image samples, not the ScreenTransferFunction display.
  * Outputs a Float32 protection mask, a median-filled image or selected stars
  * on black. Applying removal to the source is an explicit, undoable operation.
+ * Replacement unscreens L stars and screens RGB L* stars with independent masks.
  */
 #ifndef SPM_LIBRARY
 #feature-id StarSpikeProtectionMask : TG Scripts > StarSpikeProtectionMask
-#feature-info Protect, isolate or remove bright stars and their diffraction spikes.
+#feature-info Protect, isolate, remove or replace bright stars and their diffraction spikes.
 #endif
 #include <pjsr/controls/ImageView.js>
 
 var SPM_SCRIPT_FILE = #__FILE__;
-var SPM_VERSION = "1.18.7";
+var SPM_VERSION = "1.23.1";
 
 /** Locate the help page in the deployment tree or a portable script folder. */
 function SPMDocumentationPath() {
@@ -86,12 +87,21 @@ function SPMChannelMedians(image) {
  * Restore the view's selections and any attached mask on success or failure. */
 function SPMMaskedOutput(source,mask,kind,inPlace=false) {
    if(inPlace && kind!=="removed")throw new Error("Bright stars require a new image.");
-   const im=source.image,sourceWindow=source.window;
+   const im=source.image;
    if(im.width!==mask.width || im.height!==mask.height || mask.numberOfChannels!==1)
       throw new Error("The protection mask does not match the source image.");
+   return SPMWriteOutput(source,kind==="stars"?"_bright_stars":"_spikes_removed",inPlace,image=>{
+      SPMApplyMaskSamples(image,mask,kind,kind==="removed"?SPMChannelMedians(image):null,SPMCheckAbort);
+   });
+}
+
+/** Make an aligned copy with its metadata, or do one undoable pixel edit.
+ * All producers share the same selection, mask and rollback handling. */
+function SPMWriteOutput(source,suffix,inPlace,processPixels) {
+   const im=source.image,sourceWindow=source.window;
    let win=sourceWindow;
    if(!inPlace) {
-      const base=source.id+(kind==="stars"?"_bright_stars":"_spikes_removed");
+      const base=source.id+suffix;
       let id=base,n=1;
       while(!ImageWindow.windowById(id).isNull)id=base+"_"+n++;
       win=new ImageWindow(im.width,im.height,im.numberOfChannels,im.bitsPerSample,im.isReal,im.isColor,id);
@@ -112,7 +122,7 @@ function SPMMaskedOutput(source,mask,kind,inPlace=false) {
       const image=target.image;
       image.resetSelections();
       if(!inPlace)image.assign(im,new Rect(0,0,im.width,im.height),0,im.numberOfChannels-1);
-      SPMApplyMaskSamples(image,mask,kind,kind==="removed"?SPMChannelMedians(image):null,SPMCheckAbort);
+      processPixels(image);
       SPMCheckAbort();
       target.endProcess();processing=false;
       if(!inPlace) {
@@ -145,43 +155,294 @@ function SPMRemoveSpikes(source,mask,inPlace) {
    return SPMMaskedOutput(source,mask,"removed",inPlace);
 }
 
-/** Cache the mask and one pair of source-derived frames for the current
- * display settings. Blink, pan and divider movement reuse these bitmaps.
- * The removal uses the finished mask and the original channel medians. */
+/** Validate registration geometry before allocating any copies. Coincident
+ * stars and comparable nonlinear stretches are prerequisites supplied by the user. */
+function SPMCheckPair(l,rgb) {
+   if(!l || l.isNull || !l.isMainView || l.image.isColor || l.image.isComplex)
+      throw new Error("Select a stretched grayscale L main image.");
+   if(!rgb || rgb.isNull || !rgb.isMainView || !rgb.image.isColor || rgb.image.isComplex)
+      throw new Error("Select a registered, stretched RGB main image.");
+   if(l.image.width!==rgb.image.width || l.image.height!==rgb.image.height)
+      throw new Error("L and RGB must be registered and have identical dimensions.");
+}
+
+/** Extract CIE L* directly into a hidden grayscale window. ChannelExtraction
+ * shows its output before returning, so hiding that output afterward would
+ * still briefly activate it. Use the same RGB working space, sample format
+ * and astrometric solution on the private working images. */
+function SPMHiddenLightness(copy,id) {
+   const source=copy.mainView;
+   const ws=new RGBWorkingSpace;
+   ws.channels=ws.channels.map(row=>[1,row[1],row[2]]);
+   ws.applyGlobalRGBWS=false;
+   if(!ws.executeOn(source,false))throw new Error("RGBWorkingSpace failed on the RGB copy.");
+   const im=source.image;
+   const light=new ImageWindow(im.width,im.height,1,im.bitsPerSample,im.isReal,false,id);
+   try {
+      const target=light.mainView;
+      target.beginProcess(UndoFlag.NoSwapFile);
+      try {source.image.getLightness(target.image,new Rect(0,0,im.width,im.height));}
+      finally {target.endProcess();}
+      if(copy.hasAstrometricSolution)light.copyAstrometricSolution(copy);
+      return light;
+   } catch(err) {
+      light.forceClose();
+      throw err;
+   }
+}
+
+/** Reserve private identifiers, including the stars output generated by
+ * StarXTerminator. With a hidden input, the stars window stays hidden too. */
+function SPMExtractStars(view) {
+   const im=view.image,color=im.isColor;
+   let id="SPM_work",n=1;
+   while(["","_L","_stars","_L_stars"].some(s=>!ImageWindow.windowById(id+s).isNull))
+      id="SPM_work_"+n++;
+   const targetId=color?id+"_L":id,starsId=targetId+"_stars";
+   let copy=null,light=null,separating=false,luminance=null;
+   try {
+      copy=new ImageWindow(im.width,im.height,im.numberOfNominalChannels,im.bitsPerSample,im.isReal,color,id);
+      const target=copy.mainView;
+      target.beginProcess(UndoFlag.NoSwapFile);
+      try {target.image.assign(im,new Rect(0,0,im.width,im.height),0,im.numberOfNominalChannels-1);}
+      finally {target.endProcess();}
+      if(view.window.hasAstrometricSolution)copy.copyAstrometricSolution(view.window);
+      if(color) {
+         light=SPMHiddenLightness(copy,targetId);
+         copy.forceClose();copy=null;
+         luminance=new Image;
+         luminance.assign(light.mainView.image,new Rect(0,0,im.width,im.height),0,0);
+      }
+      SPMCheckAbort();
+      const xt=new StarXTerminator;
+      xt.output_stars=true;xt.unscreen=true;
+      separating=true;
+      if(!xt.executeOn((light||copy).mainView,false))
+         throw new Error("StarXTerminator failed on "+view.id+". Check the model, license and Process Console.");
+      const generated=ImageWindow.windowById(starsId);
+      if(generated.isNull)throw new Error("StarXTerminator did not create the expected stars image.");
+      const stars=generated.mainView.image;
+      if(stars.isColor || stars.width!==im.width || stars.height!==im.height)
+         throw new Error("Unexpected StarXTerminator output geometry.");
+      return {stars:new Image(stars),luminance};
+   } catch(err) {
+      if(luminance)luminance.free();
+      throw err;
+   } finally {
+      if(separating) {
+         const w=ImageWindow.windowById(starsId);
+         if(!w.isNull)w.forceClose();
+      }
+      if(light && !light.isNull)light.forceClose();
+      if(copy && !copy.isNull)copy.forceClose();
+   }
+}
+
+/** Keep the unscreened layers separate from the masks. An RGB change can
+ * reuse the original L extraction. Neither extraction depends on the sliders. */
+class SPMPreparedPair {
+   constructor(l,progress) {
+      if(typeof StarXTerminator==="undefined")
+         throw new Error("Bright star replacement requires RC-Astro StarXTerminator. The single-image tools remain available.");
+      this.l=l;this.lHistory=l.historyIndex;
+      progress("Separating stars on a copy of L…");
+      this.lStars=SPMExtractStars(l).stars;
+   }
+   matchesL(l) {
+      return this.lStars && l && !l.isNull && !this.l.isNull &&
+         l.id===this.l.id && l.historyIndex===this.lHistory;
+   }
+   matchesRGB(rgb) {
+      return this.rgbStars && rgb && !rgb.isNull && !this.rgb.isNull &&
+         rgb.id===this.rgb.id && rgb.historyIndex===this.rgbHistory;
+   }
+   freeRGB() {
+      if(this.rgbStars)this.rgbStars.free();
+      if(this.rgbSource)this.rgbSource.free();
+      this.rgbStars=this.rgbSource=null;
+   }
+   loadRGB(rgb,progress) {
+      if(this.matchesRGB(rgb))return;
+      this.freeRGB();
+      this.rgb=rgb;this.rgbHistory=rgb.historyIndex;
+      progress("Extracting RGB L* and separating its stars…");
+      const extraction=SPMExtractStars(rgb);
+      this.rgbStars=extraction.stars;
+      this.rgbSource=extraction.luminance;
+   }
+   check(l,rgb) {
+      if(!this.matchesL(l) || !this.matchesRGB(rgb))
+         throw new Error("An input changed. Refresh the preview with the magnifier.");
+   }
+   free() {
+      if(this.lStars)this.lStars.free();
+      this.lStars=null;
+      this.freeRGB();
+   }
+}
+
+
+/** Independent masks allow the two sets of spike axes to differ.
+ * Fuse isolation and the two PixelMath steps in bounded strips so two extra
+ * full-size bright-star images are unnecessary. Leave unselected pixels
+ * (including out-of-range data) and all alpha channels bit-for-bit alone. */
+function SPMReplaceStars(image,lMask,rgbMask,pair,checkAbort) {
+   const w=image.width,h=image.height;
+   if(image.isColor || [lMask,rgbMask,pair.lStars,pair.rgbStars].some(im=>!im || im.width!==w || im.height!==h || im.isColor))
+      throw new Error("The L image, star layers and both masks must have matching grayscale geometry.");
+   const rows=Math.min(h,Math.max(1,Math.floor(262144/w)));
+   const lWeights=new Float32Array(w*rows),rgbWeights=new Float32Array(w*rows);
+   const samples=new Float64Array(w*rows);
+   const from=new Float64Array(w*rows),to=new Float64Array(w*rows);
+   for(let y=0;y<h;y+=rows) {
+      if(checkAbort)checkAbort();
+      const bottom=Math.min(h,y+rows),rect=new Rect(0,y,w,bottom),n=w*(bottom-y);
+      lMask.getSamples(lWeights,rect,0);
+      rgbMask.getSamples(rgbWeights,rect,0);
+      let i=0;
+      while(i<n && lWeights[i]>=1 && rgbWeights[i]>=1)++i;
+      if(i===n)continue;
+      image.getSamples(samples,rect,0);
+      pair.lStars.getSamples(from,rect,0);
+      pair.rgbStars.getSamples(to,rect,0);
+      for(;i<n;++i) {
+         const a=(1-lWeights[i])*from[i],b=(1-rgbWeights[i])*to[i];
+         if(a===0 && b===0)continue;
+         // Unscreen: 1 - (1-L)/(1-a). At a fully saturated star the
+         // underlying sky is unknowable. Use black so RGB L* sets that pixel.
+         const sky=a>=1?0:Math.min(1,Math.max(0,(samples[i]-a)/(1-a)));
+         // Screen: 1 - (1-sky)*(1-b). Truncate, never rescale the image.
+         const value=sky+(1-sky)*b;
+         if(!Number.isFinite(value))throw new Error("Non-finite sample in star replacement.");
+         samples[i]=Math.min(1,Math.max(0,value));
+      }
+      image.setSamples(samples,rect,0);
+   }
+}
+
+
+/** Keep one set of preview data per luminance image for this dialog.
+ * The frame owns both masks and the original source. The extraction pair
+ * owns the full RGB L* reference and the two unscreened star layers.
+ * Changing the visible side only selects a cache, without allocating images. */
 class SPMPreviewFrames {
-   constructor(view,mask) {
+   constructor(view,mask,count=0,lStars=[]) {
       const source=view.image;
       this.sourceId=view.id;
+      this.history=view.historyIndex;
+      this.pair=null;
+      this.rgbMask=null;
       source.pushSelections();
       try {source.resetSelections();this.source=new Image(source);}
       finally {source.popSelections();}
+      const neutral=[.5,0,1,0,1],stf=view.stf;
+      this.lDisplay={cache:{},stretch:stf.some(row=>row.some((v,i)=>v!==neutral[i]))?stf:null};
+      this.rgbDisplay={cache:{}};
+      this.selectSource(false);
+      this.setLMask(mask,count,lStars);
+   }
+   setLMask(mask,count,lStars) {
+      // Only the list of measured L cores constrains RGB. Preserve the RGB
+      // mask across changes to the L halo, growth, blur or rendered radius.
+      const centers=SPMSpikeCenters(lStars);
+      if(this.rgbMask && (this.lCenters.length!==centers.length ||
+         centers.some((s,i)=>s.x!==this.lCenters[i].x || s.y!==this.lCenters[i].y ||
+                             s.radius!==this.lCenters[i].radius)))
+         this.invalidateMask(true);
+      this.lCenters=centers;
       this.mask=new Image(mask);
       this.maskBitmap=SPMPreviewBitmap(mask);
-      const neutral=[.5,0,1,0,1],stf=view.stf;
-      this.stretch=stf.some(row=>row.some((v,i)=>v!==neutral[i]))?stf:null;
-      this.medians=null;
-      this.cache={};
+      this.count=count;
+   }
+   attachRGB(pair,mask,count) {
+      this.rgbMask=new Image(mask);
+      this.rgbCount=count;
+      this.pair=pair;
+   }
+   /** Invalidate the affected mask and its products. The final blend
+    * depends on both masks, but a source bitmap and median depend on neither. */
+   invalidateMask(rgb) {
+      const display=rgb?this.rgbDisplay:this.lDisplay;
+      delete display.effect;
+      delete display.cache.stars;
+      delete display.cache.removed;
+      delete this.lDisplay.cache.result;
+      if(rgb) {
+         if(this.rgbMask)this.rgbMask.free();
+         this.rgbMask=this.rgbMaskBitmap=null;
+         this.rgbCount=0;
+      } else {
+         if(this.mask)this.mask.free();
+         this.mask=this.maskBitmap=null;
+         this.count=0;
+      }
+   }
+   detachRGB() {
+      this.selectSource(false);
+      this.invalidateMask(true);
+      this.rgbDisplay={cache:{}};
+      this.pair=null;
+   }
+   selectSource(rgb) {
+      this.rgbActive=rgb;
+      this.display=rgb?this.rgbDisplay:this.lDisplay;
+   }
+   get displaySource(){return this.rgbActive?this.pair.rgbSource:this.source;}
+   get displayMask(){return this.rgbActive?this.rgbMask:this.mask;}
+   get cache(){return this.display.cache;}
+   get medians(){return this.display.medians;}
+   /** Compare two finished Float32 masks, including growth, blur and RGB
+    * exclusions. Use the same input and change just one option. The second
+    * render exists only on request. Reuse both frames until this mask changes. */
+   curveletEffect(settings,rgb) {
+      const side=rgb?this.rgbDisplay:this.lDisplay;
+      if(side.effect)return side.effect;
+      const alternate=SPMCopyMaskOptions(settings);
+      alternate.curveletAssist=!settings.curveletAssist;
+      const input=rgb?this.pair.rgbStars:this.source;
+      const id=rgb?this.pair.rgb.id+"_L_stars":this.sourceId;
+      console.writeln("Comparing masks. Measuring "+id+" with Curvelet assist "+(alternate.curveletAssist?"on.":"off."));
+      const engine=new SPMEngine({id:id,image:input},alternate,rgb?this.lCenters:null);
+      engine.analyze();
+      const other=engine.stars.length?engine.render():null;
+      try {
+         const current=rgb?this.rgbMask:this.mask;
+         const second=other?other.mainView.image:null;
+         const off=settings.curveletAssist?second:current;
+         const on=settings.curveletAssist?current:second;
+         const cached=this.maskPreview(rgb);
+         return side.effect=SPMCompareCurveletMasks(off,on,current,cached);
+      } finally {if(other)other.forceClose();}
+   }
+   maskPreview(rgb) {
+      if(!rgb)return this.maskBitmap;
+      if(!this.rgbMaskBitmap)this.rgbMaskBitmap=SPMPreviewBitmap(this.rgbMask);
+      return this.rgbMaskBitmap;
    }
    bitmap(kind,useSTF,localContrast=false) {
-      if(kind==="mask")return this.maskBitmap;
+      if(kind==="mask")return this.maskPreview(this.rgbActive);
       if(this.cache.stf!==useSTF || this.cache.contrast!==localContrast)
-         this.cache={stf:useSTF,contrast:localContrast};
+         this.display.cache={stf:useSTF,contrast:localContrast};
       if(this.cache[kind])return this.cache[kind];
       if(kind==="source" && !useSTF && !localContrast)
-         return this.cache.source=SPMPreviewBitmap(this.source);
+         return this.cache.source=SPMPreviewBitmap(this.displaySource);
       const display=new Image;
       try {
-         const src=this.source,rect=new Rect(0,0,src.width,src.height);
-         display.assign(src,rect,0,src.numberOfChannels-1);
-         if(kind==="removed" || kind==="stars") {
+         const src=this.displaySource,rect=new Rect(0,0,src.width,src.height);
+         // Even with a cached extraction, standard L isolation uses the
+         // original image. Only the RGB step isolates unscreened RGB stars.
+         const input=kind==="stars" && this.rgbActive?this.pair.rgbStars:src;
+         display.assign(input,rect,0,input.numberOfChannels-1);
+         if(kind==="result")SPMReplaceStars(display,this.mask,this.rgbMask,this.pair);
+         else if(kind==="removed" || kind==="stars") {
             // A large RGB preview needs just one processed comparison at a time.
             delete this.cache[kind==="stars"?"removed":"stars"];
-            if(kind==="removed" && !this.medians)this.medians=SPMChannelMedians(src);
-            SPMApplyMaskSamples(display,this.mask,kind,this.medians);
+            if(kind==="removed" && !this.medians)this.display.medians=SPMChannelMedians(src);
+            SPMApplyMaskSamples(display,this.displayMask,kind,this.medians);
          }
          if(useSTF) {
-            if(!this.stretch)this.stretch=src.computeAutoStretch();
-            display.applyDisplayFunction(this.stretch);
+            if(!this.display.stretch)this.display.stretch=src.computeAutoStretch();
+            display.applyDisplayFunction(this.display.stretch);
          }
          // Work in display space, after any stretch and before 8-bit rendering.
          // Favor extended bright detail, suppress pixel noise and protect cores.
@@ -197,8 +458,50 @@ class SPMPreviewFrames {
       } finally {display.free();}
    }
    free() {
-      this.source.free();this.mask.free();this.maskBitmap=null;this.cache={};
+      this.detachRGB();this.invalidateMask(false);
+      this.source.free();
+      this.lCenters=this.source=this.lDisplay=this.rgbDisplay=this.display=null;
    }
+}
+
+/** Retain the two true grayscale previews and the coordinates of changes.
+ * Off minus on is the increase in protection since black protects. Paint
+ * colors only on a separate assisted frame, built on first request.
+ * No selections in one pass means a completely white mask for that pass. */
+function SPMCompareCurveletMasks(off,on,current,cached) {
+   const w=current.width,h=current.height,rows=Math.min(h,Math.max(1,Math.floor(262144/w)));
+   const frame=mask=>{
+      if(mask===current && cached)return cached;
+      if(mask)return SPMPreviewBitmap(mask);
+      const white=new Bitmap(w,h);white.fill(0xffffffff);return white;
+   };
+   const a=new Float32Array(w*rows),b=new Float32Array(w*rows);
+   if(!off)a.fill(1);
+   if(!on)b.fill(1);
+   const more=[],less=[];
+   for(let y=0;y<h;y+=rows) {
+      SPMCheckAbort();
+      const bottom=Math.min(h,y+rows),rect=new Rect(0,y,w,bottom);
+      if(off)off.getSamples(a,rect,0);
+      if(on)on.getSamples(b,rect,0);
+      for(let i=0,n=w*(bottom-y);i<n;++i) {
+         const delta=a[i]-b[i];
+         if(Math.abs(delta)>=1/255)(delta>0?more:less).push(y*w+i);
+      }
+   }
+   return {
+      off:frame(off),on:frame(on),more:more.length,less:less.length,
+      get highlighted() {
+         if(!this.more && !this.less)return this.on;
+         if(!this.overlay) {
+            const bitmap=new Bitmap(this.on);
+            for(const i of more)bitmap.setPixel(i%w,Math.floor(i/w),0xff006aff);
+            for(const i of less)bitmap.setPixel(i%w,Math.floor(i/w),0xffe25800);
+            this.overlay=bitmap;
+         }
+         return this.overlay;
+      }
+   };
 }
 
 /** User settings. Lengths/areas are in original-image pixels; intensities are
@@ -213,7 +516,7 @@ function SPMOptions() {
    this.adaptThresholds = true;
    this.minArms = 2;
    this.spikeContrast = 0.025;
-   this.curveletAssist = false;
+   this.curveletAssist = SPMHasCurvelets();
    this.autoAngle = true;
    this.angleDegrees = 0;
    this.maxLength = 600;
@@ -230,29 +533,49 @@ function SPMOptions() {
    this.splitView = false;
    this.splitPosition = .5;
    this.sourceId = "";
+   this.replaceStars = false;
+   this.lId = "";
+   this.rgbId = "";
+   this.rgbSettings = null; // Initialized from L on the first RGB edit.
 }
 
 /** Explicit instance schema: exclude caches, native views and pixel data.
  * Typed getters preserve booleans and numerical precision across icon saves.
  * Missing keys retain defaults, allowing older instances to load new options.
  */
-var SPM_PARAMETER_TYPES = {
+const SPM_MASK_TYPES = {
    minArea:"number",coreThreshold:"number",adaptThresholds:"boolean",
    minArms:"number",spikeContrast:"number",curveletAssist:"boolean",autoAngle:"boolean",angleDegrees:"number",
    maxLength:"number",
    coreRadiusPercent:"number",haloRadiusPercent:"number",haloFadePercent:"number",
-   growRadius:"number",blurSigma:"number",
-   autoPreview:"boolean",sourceSTF:"boolean",localContrast:"boolean",blinkInterval:"number",previewComparison:"string",
-   splitView:"boolean",splitPosition:"number",sourceId:"string"
+   growRadius:"number",blurSigma:"number"
 };
+var SPM_PARAMETER_TYPES = {
+   ...SPM_MASK_TYPES,
+   autoPreview:"boolean",sourceSTF:"boolean",localContrast:"boolean",blinkInterval:"number",previewComparison:"string",
+   splitView:"boolean",splitPosition:"number",sourceId:"string",
+   replaceStars:"boolean",lId:"string",rgbId:"string"
+};
+// Both stages use the same controls. Only detection and mask parameters
+// and the selected comparison are independent. Viewer settings are shared.
+function SPMCopyMaskOptions(from) {
+   const settings=new SPMOptions;
+   for(const key in SPM_MASK_TYPES)settings[key]=from[key];
+   settings.previewComparison=from.previewComparison;
+   return settings;
+}
 SPMOptions.prototype.exportParameters=function() {
    SPMValidate(this);
    Parameters.clear();
-   Parameters.set("spmSchemaVersion",15);
+   Parameters.set("spmSchemaVersion",17);
    for(var key in SPM_PARAMETER_TYPES)Parameters.set(key,this[key]);
+   if(this.rgbSettings) {
+      for(const k in SPM_MASK_TYPES)Parameters.set("rgb_"+k,this.rgbSettings[k]);
+      Parameters.set("rgbComparison",this.rgbSettings.previewComparison);
+   }
 };
 SPMOptions.prototype.importParameters=function() {
-   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>15)
+   if(Parameters.has("spmSchemaVersion")&&Parameters.getInteger("spmSchemaVersion")>17)
       throw new Error("This instance requires a newer version of Star Spike Protection Mask.");
    for(var key in SPM_PARAMETER_TYPES)if(Parameters.has(key)) {
       var type=SPM_PARAMETER_TYPES[key];
@@ -275,6 +598,17 @@ SPMOptions.prototype.importParameters=function() {
    if(this.haloRadiusPercent>0 && !Parameters.has("haloFadePercent"))this.haloFadePercent=0;
    if(!Parameters.has("previewComparison") && Parameters.has("compareRemoval"))
       this.previewComparison=Parameters.getBoolean("compareRemoval")?"removed":"mask";
+   if(this.replaceStars || Parameters.has("rgbComparison")) {
+      const rgb=this.rgbSettings=SPMCopyMaskOptions(this);
+      for(const k in SPM_MASK_TYPES)if(Parameters.has("rgb_"+k))
+         rgb[k]=SPM_MASK_TYPES[k]==="boolean"?Parameters.getBoolean("rgb_"+k):Parameters.getReal("rgb_"+k);
+      if(Parameters.has("rgbComparison"))rgb.previewComparison=Parameters.getString("rgbComparison");
+      else if(Parameters.has("replacementComparison")) {
+         // Older instances used a single menu for both images and the result.
+         const key=Parameters.getString("replacementComparison");
+         rgb.previewComparison=key.endsWith("Removed")?"removed":key.endsWith("Bright")?"stars":"mask";
+      }
+   }
    SPMValidate(this);
 };
 
@@ -328,6 +662,7 @@ const SPM_COMPARISONS=[
 ];
 /** Reject invalid settings before allocating image-sized buffers. */
 function SPMValidate(o) {
+   if(o.rgbSettings)SPMValidate(o.rgbSettings);
    if(!SPM_COMPARISONS.some(item=>item.kind===o.previewComparison))
       throw new Error("Invalid preview comparison.");
    function range(k,lo,hi) {
@@ -351,7 +686,8 @@ function SPMValidate(o) {
  * saved selections ignore any ROI and leave the source and its STF untouched.
  * Native temporary luminance storage is released even on extraction failure.
  */
-function SPMEngine(view, options) {
+function SPMEngine(view, options, lCenters=null) {
+   this.lCenters=lCenters; // Only the RGB L* replacement mask has a reference.
    SPMValidate(options);this.o=options;
    var im=view.image;
    if(im.isComplex)throw new Error("Complex images are not supported.");
@@ -482,10 +818,14 @@ SPMEngine.prototype.findCores=function() {
          var thinExtent=Math.max(x1-x0,y1-y0)>4*radius;
          // Elongated galaxy nuclei can mimic a pair of collinear arms.
          // Keep clipped stars and honor explicit core-only selection.
-         var elongated=o.adaptThresholds&&o.minArms>0&&!edge&&
-                       (vx+vy+spread>3*(vx+vy-spread) || thinExtent);
+         const asymmetric=vx+vy+spread>3*(vx+vy-spread);
+         var elongated=o.adaptThresholds&&o.minArms>0&&!edge&&(asymmetric || thinExtent);
          var oversized=area>100000 || x1-x0>=Math.max(512,w*.15) || y1-y0>=Math.max(512,h*.15);
-         if(elongated || oversized) {
+         // Even at the local cutoff a bright cross can extend well outside
+         // a round core. Only reconsider a second-pass rejection due solely
+         // to its span. Require measured ridges on both axes below.
+         const checkCross=level===2 && elongated && !asymmetric && !oversized;
+         if(!checkCross && (elongated || oversized)) {
             // In a sparse field, a bright core and its dimmer arms can all
             // exceed the sky-based cutoff. Re-segment just this component at
             // the requested fraction of its resolved peak. Other stars keep
@@ -509,7 +849,7 @@ SPMEngine.prototype.findCores=function() {
             }
             if(total>0){cx=bx/total;cy=by/total;}
          }
-         found.push({x:cx,y:cy,area:area,peak:peak,radius:radius,edge:edge});
+         found.push({x:cx,y:cy,area:area,peak:peak,radius:radius,edge:edge,checkCross:checkCross});
       }
    }
    this.candidates=found.sort(function(a,b){return b.area-a.area;});
@@ -555,8 +895,12 @@ SPMEngine.prototype.angleScore=function(star,angle) {
  */
 SPMEngine.prototype.findAngle=function() {
    if (!this.o.autoAngle) return this.angle=this.o.angleDegrees*Math.PI/180;
-   var stars=this.candidates.filter(function(s){return !s.edge;}).slice(0,10);
-   if(!stars.length)stars=this.candidates.slice(0,10);
+   // Preserve the angle measured for existing candidates. Provisional
+   // crosses supply an angle only when the field has no other candidates.
+   const ordinary=this.candidates.filter(s=>!s.checkCross);
+   const pool=ordinary.length?ordinary:this.candidates;
+   var stars=pool.filter(function(s){return !s.edge;}).slice(0,10);
+   if(!stars.length)stars=pool.slice(0,10);
    var best=0,bestScore=-1;
    for(var deg=0;deg<90;deg+=2) {
       var score=0;
@@ -713,6 +1057,10 @@ SPMEngine.prototype.measureStar=function(star) {
          star.maskRadius=r+1;break;
       }
    this.measureProfiles(star);
+   // A pair of opposite arms alone can be a bright linear feature.
+   // Check the final lengths so a rejected tip cannot supply the second axis.
+   if(star.checkCross && !((star.lengths[0] || star.lengths[2]) &&
+                           (star.lengths[1] || star.lengths[3])))return false;
    // Tip tracing can shorten an arm at a gap or extend it into faint light.
    // Apply the one-pixel warning tolerance to all four final lengths.
    star.truncated=star.lengths.some(length=>length>0 && length>=o.maxLength-1);
@@ -1222,9 +1570,88 @@ function SPMBorrowsSpike(star,owners) {
    }
    return false;
 }
+/** Store only the fitted centers and unscaled radii, never the large
+ * profiles or a thresholded mask. A core-only L detection has no spikes. */
+function SPMSpikeCenters(stars) {
+   return stars.filter(s=>s.lengths.some(length=>length>0))
+               .map(s=>({x:s.x,y:s.y,radius:s.radius}));
+}
+
+/** Match registered cores before drawing any RGB halos, spikes or growth.
+ * A modest centroid offset is normal across different point spread functions.
+ * Limit it to 60% of the smaller measured radius, with 2 and 5 px bounds.
+ * Index L in cells as wide as the largest tolerance. Only nine cells can
+ * contain a match. Keep the nearest RGB detection per L star and preserve
+ * the original RGB order, angles, profiles and photometry. */
+function SPMMatchRGBStars(stars,centers) {
+   const limit=5,grid=new Map;
+   for(const c of centers) {
+      const key=Math.floor(c.x/limit)+","+Math.floor(c.y/limit);
+      if(!grid.has(key))grid.set(key,[]);
+      grid.get(key).push(c);
+   }
+   const matches=new Map;
+   for(const star of stars) {
+      const x=Math.floor(star.x/limit),y=Math.floor(star.y/limit);
+      let nearest=null,best=Infinity;
+      for(let j=y-1;j<=y+1;++j)for(let i=x-1;i<=x+1;++i) {
+         const cell=grid.get(i+","+j);
+         if(!cell)continue;
+         for(const c of cell) {
+            const dx=star.x-c.x,dy=star.y-c.y,d2=dx*dx+dy*dy;
+            const tolerance=Math.min(limit,Math.max(2,.6*Math.min(c.radius,star.radius)));
+            if(d2<=tolerance*tolerance && d2<best){nearest=c;best=d2;}
+         }
+      }
+      if(nearest && (!matches.has(nearest) || best<matches.get(nearest).distance))
+         matches.set(nearest,{star,distance:best});
+   }
+   const selected=new Set;
+   for(const match of matches.values())selected.add(match.star);
+   return stars.filter(s=>selected.has(s));
+}
+
+/** A rejected RGB star can still lie under the spike or halo of a real
+ * match. Restore white over its core after growth and blur, tapering back
+ * to the measured mask over one more radius. Never cut into a matched core.
+ * Work only on small neighborhoods, with no second full-size mask. */
+function SPMExcludeRGBNeighbors(win,rejected,matched) {
+   const view=win.mainView;
+   view.beginProcess(UndoFlag.NoSwapFile);
+   try {
+      const im=view.image;
+      for(let k=0;k<rejected.length;++k) {
+         if((k&63)===0)SPMCheckAbort();
+         const s=rejected[k];
+         let outer=2*s.radius;
+         // An edge fit can put the whole core outside the frame. Check
+         // intersection before Rect normalizes inverted coordinates.
+         if(s.x+outer<0 || s.y+outer<0 || s.x-outer>=im.width || s.y-outer>=im.height)continue;
+         const box=new Rect(Math.max(0,Math.floor(s.x-outer)),Math.max(0,Math.floor(s.y-outer)),
+                            Math.min(im.width,Math.ceil(s.x+outer+1)),Math.min(im.height,Math.ceil(s.y+outer+1)));
+         if(box.width<=0 || box.height<=0 || im.minimum(box,0,0)>=1)continue;
+         for(const owner of matched) {
+            const dx=owner.x-s.x,dy=owner.y-s.y;
+            if(Math.abs(dx)<outer+owner.radius && Math.abs(dy)<outer+owner.radius)
+               outer=Math.min(outer,Math.sqrt(dx*dx+dy*dy)-owner.radius);
+         }
+         if(outer<=0)continue;
+         const pixels=new Float32Array(box.width*box.height),inner=outer/2;
+         im.getSamples(pixels,box,0);
+         let changed=false,i=0;
+         for(let y=box.y0;y<box.y1;++y)for(let x=box.x0;x<box.x1;++x,++i) {
+            if(pixels[i]>=1)continue;
+            const dx=x-s.x,dy=y-s.y,white=SPMFade(Math.sqrt(dx*dx+dy*dy)-inner,inner);
+            if(white>pixels[i]){pixels[i]=white;changed=true;}
+         }
+         if(changed)im.setSamples(pixels,box,0);
+      }
+   } finally {view.endProcess();}
+}
+
 /** Populate candidates and selected stars; report counts and length-limit hits. */
 SPMEngine.prototype.analyze=function() {
-   this.findCores();this.stars=[];
+   this.findCores();this.stars=[];this.unmatched=[];
    if(!this.candidates.length)return this.stars;
    this.findAngle();
    console.writeln("Measuring diffraction spikes...");
@@ -1238,6 +1665,15 @@ SPMEngine.prototype.analyze=function() {
       if(measured%25==0||measured==this.candidates.length)
          console.writeln("Measured "+measured+" / "+this.candidates.length);
       if((i%25)==0)SPMCheckAbort();
+   }
+   if(this.lCenters!==null) {
+      const detected=this.stars;
+      this.stars=SPMMatchRGBStars(this.stars,this.lCenters);
+      const selected=new Set(this.stars);
+      // Other bright cores can lie beneath a real arm even when they
+      // fail the RGB arm count. Exclude their centers there as well.
+      this.unmatched=this.candidates.filter(s=>!selected.has(s));
+      console.writeln("Matched "+this.stars.length+" of "+detected.length+" RGB L* detections to spiked stars in L.");
    }
    console.writeln("Selected "+this.stars.length+" stars.");
    var capped=this.stars.filter(function(s){return s.truncated;}).length;
@@ -1489,6 +1925,8 @@ SPMEngine.prototype.render=function() {
          try{win.mainView.image.truncate(0,1);}finally{win.mainView.endProcess();}
          SPMCheckAbort();
       }
+      if(this.unmatched && this.unmatched.length)
+         SPMExcludeRGBNeighbors(win,this.unmatched,this.stars);
       win.keywords=[new FITSKeyword("COMMENT","","StarSpikeProtectionMask "+SPM_VERSION+": black protects; use without mask inversion."),
          new FITSKeyword("COMMENT","","Source: "+this.sourceId+"; selected stars: "+this.stars.length),
          new FITSKeyword("COMMENT","","Core area >= "+o.minArea+" px; core level "+this.coreLevel.toFixed(6)),
@@ -1612,16 +2050,20 @@ function SPMInstallSplit(page,o) {
    return clear;
 }
 
-/** One viewport and timer compare the source with any of the three results. */
+/** One viewport and timer handle normal comparisons and temporary diagnostics. */
 class SPMPreviewPanel extends Control {
  constructor(owner,o) {
    super(owner);
    this.comparison=o.previewComparison;
-   // In Split view, frame names the left side. The source stays in ImageView
+   // "source" denotes the reference frame, which is the unassisted mask
+   // while comparing Curvelet masks. In Split view, frame names the left
+   // side. The reference stays in ImageView
    // when the sides swap, so blinking only changes the overlay's clip region.
    this.frame=o.splitView?"source":this.comparison;
    this.viewer=new ImageView(this);
-   this.viewer.setScaledMinSize(400,295);
+   // Leave the toolbar room for its labels even when the comparison
+   // selector is hidden by the effect or replacement preview.
+   this.viewer.setScaledMinSize(540,295);
    this.viewer.scrollbox.setScaledMinSize(100,80);
    this.viewer.statusMessage.wordWrapping=true;
    this.viewer.statusMessage.minWidth=this.font.width("Spike removal  |  Source")+Math.ceil(8*this.displayPixelRatio);
@@ -1646,7 +2088,7 @@ class SPMPreviewPanel extends Control {
    this.split.icon=this.scaledResource(CoreApplication.versionBuild>=1727?
       ":/real-time-preview/split-view.png":":/icons/window-split.png");
    this.split.checkable=true;this.split.checked=o.splitView;
-   this.split.toolTip="Split view. Drag the divider to compare the source with the selected result. Play or Step swaps sides. Turn off to show the left image alone.";
+   const splitTip="Split view. Drag the divider to compare the source with the selected result. Play or Step swaps sides. Turn off to show the left image alone.";
    this.clearSplit=SPMInstallSplit(this,o);
    this.interval=new NumericEdit(this);
    this.interval.label.text="Interval (s)";
@@ -1656,8 +2098,75 @@ class SPMPreviewPanel extends Control {
    const label=new Label(this);label.text="Compare source with";
    this.compare=new ComboBox(this);
    for(const item of SPM_COMPARISONS)this.compare.addItem(item.label);
-   this.compare.currentItem=SPM_COMPARISONS.findIndex(item=>item.kind===this.comparison);
-   this.compare.toolTip="Choose a comparison. The green checkmark opens the output dialog with this result selected.";
+   this.compare.setFixedWidth(Math.max(...SPM_COMPARISONS.map(item=>this.compare.font.width(item.label)))+
+                              Math.ceil(40*this.displayPixelRatio));
+   this.compare.toolTip="Choose a comparison for the current source.";
+   // The settings column owns the button. The preview controls its action
+   // and availability so it always reflects the currently displayed image.
+   this.resultButton=new PushButton(owner.parameters);
+   const previewText="Preview L with replaced stars",backText="Back to RGB L* mask";
+   // Keep the native button border. A style-sheet border makes the
+   // PixInsight default-button indicator stipple the entire colored face.
+   this.resultButton.styleSheet=
+      "QPushButton { background-color: #1668a9; color: white; font-weight: bold; }"+
+      "QPushButton:focus { background-color: #14568d; }"+
+      "QPushButton:hover { background-color: #1976bc; }"+
+      "QPushButton:pressed { background-color: #104c7b; }"+
+      "QPushButton:disabled { background-color: #c9cdd2; color: #555b61; }";
+   const buttonFont=this.resultButton.font,scale=this.displayPixelRatio;
+   buttonFont.bold=true;
+   const resultWidth=Math.ceil(Math.max(buttonFont.width(previewText),buttonFont.width(backText))+32*scale);
+   const resultHeight=Math.ceil(Math.max(32*scale,buttonFont.height+12*scale));
+   this.resultButton.onClick=()=>owner.toggleResult(!this.showingResult);
+   // This is a temporary view, never an output or saved comparison.
+   this.effectButton=new PushButton(owner.spikesGroup);
+   this.effectButton.text="Compare masks";
+   this.effectButton.defaultButton=false;
+   this.effectButton.toolTip="Blink the masks with Curvelet assist off and on, or compare them side by side in Split view. This leaves the checkbox unchanged.";
+   this.effectButton.onClick=()=>owner.toggleEffect();
+   this.highlight=new CheckBox(this);
+   this.highlight.text="Highlight differences";
+   this.highlight.checked=false;
+   this.highlight.toolTip="Color differences on the Assist on mask. Blue means more protection and orange means less. The Assist off mask stays grayscale.";
+   this.effectStatus=()=>{
+      const pair=owner.frames.display.effect;
+      if(!pair.more && !pair.less)return "No visible effect. Protection changed by less than 1/255 at every pixel.";
+      const color=this.highlight.checked;
+      return "Curvelet assist   ·   "+(color?"Blue: more":"More")+" protection ("+pair.more+" px)   ·   "+
+         (color?"Orange: less":"Less")+" protection ("+pair.less+" px)";
+   };
+   this.highlight.onCheck=checked=>{
+      if(this.comparison!=="effect" || !owner.frames)return;
+      // When paused, show the frame carrying the colors immediately.
+      const showOn=checked && !this.timer.isRunning && !this.split.checked;
+      this.showFrame(showOn?"effect":this.frame);
+      owner.status.text=this.effectStatus();
+   };
+   this.configureComparisons=(paired=false,result=false,effect=false)=>{
+      const settings=paired?o.rgbSettings:o;
+      const comparison=result?"result":effect?"effect":settings.previewComparison;
+      // Preserve the visible side across ordinary mask recalculations.
+      if(this.paired===paired && this.showingResult===result && this.comparison===comparison)return;
+      this.paired=paired;
+      this.showingResult=paired&&result;
+      this.resultButton.visible=paired;
+      this.resultButton.text=this.showingResult?backText:previewText;
+      this.resultButton.defaultButton=false;
+      this.resultButton.setFixedSize(resultWidth,resultHeight);
+      this.resultButton.toolTip=this.showingResult?"Return to the RGB L* mask previews.":
+         "Preview the L image with bright stars replaced. Blink with original L. Click again to return to RGB L*.";
+      this.effectButton.text=effect?"Back to preview":"Compare masks";
+      this.highlight.visible=effect;
+      this.compare.visible=!this.showingResult && !effect;
+      label.visible=!effect;
+      label.text=this.showingResult?"Original L and replaced L":paired?"Compare RGB L* with":"Compare source with";
+      this.split.toolTip=effect?"Split view. Drag to compare the two masks. Play or Step swaps sides.":splitTip;
+      const index=SPM_COMPARISONS.findIndex(item=>item.kind===settings.previewComparison);
+      this.compare.currentItem=index;
+      this.comparison=comparison;
+      this.frame=o.splitView?"source":this.comparison;
+   };
+   this.configureComparisons(o.replaceStars);
    const playIcon=this.scaledResource(":/icons/play.png"),stopIcon=this.scaledResource(":/icons/media-stop.png");
    this.play=new ToolButton(this);this.play.setScaledFixedSize(24,24);
    this.step=new ToolButton(this);this.step.setScaledFixedSize(24,24);
@@ -1669,11 +2178,20 @@ class SPMPreviewPanel extends Control {
       this.timer.stop();this.play.icon=playIcon;this.play.toolTip="Start blinking. In Split view, swap sides at each interval.";
    };
    this.showFrame=kind=>{
-      if(!owner.frames)return false;
+      if(!owner.frames || !owner.frames.mask || (this.paired&&!owner.frames.rgbMask))return false;
       try {
          const split=this.split.checked,contrast=this.contrast.checked;
-         const base=owner.frames.bitmap(split?"source":kind,o.sourceSTF,contrast);
-         const overlay=split?owner.frames.bitmap(this.comparison,o.sourceSTF,contrast):null;
+         owner.frames.selectSource(this.paired && !this.showingResult);
+         // Keep both masks in the same display space. Source STF and
+         // Local contrast apply only to ordinary image comparisons.
+         const pair=this.comparison==="effect"?owner.frames.display.effect:null;
+         const bitmap=frame=>{
+            if(!pair)return owner.frames.bitmap(frame,o.sourceSTF,contrast);
+            if(frame==="source")return pair.off;
+            return this.highlight.checked?pair.highlighted:pair.on;
+         };
+         const base=bitmap(split?"source":kind);
+         const overlay=split?bitmap(this.comparison):null;
          if(overlay!==this.overlay)this.clearSplit();
          this.overlay=overlay;
          this.frame=kind;this.displayedSTF=o.sourceSTF;this.displayedContrast=contrast;
@@ -1694,14 +2212,12 @@ class SPMPreviewPanel extends Control {
          this.savedView=null;
          this.baseBitmap=base;
          // Keep both side labels visible at the minimum dialog width.
-         const item=SPM_COMPARISONS[this.compare.currentItem];
-         if(split) {
-            const comparison=item.short;
-            const left=kind==="source"?"Source":comparison;
-            const right=kind==="source"?comparison:"Source";
-            this.viewer.setStatusMessage(left+"  |  "+right);
-         } else this.viewer.setStatusMessage(kind==="mask"?maskStatus:
-            (kind==="source"?"Source":item.short)+(o.sourceSTF?" · STF on":" · STF off"));
+         const reference=pair?"Assist off":this.showingResult?"Original L":this.paired?"RGB L*":"Source";
+         const comparison=pair?"Assist on":this.showingResult?"Replaced L":SPM_COMPARISONS[this.compare.currentItem].short;
+         const current=kind==="source"?reference:comparison;
+         if(split)this.viewer.setStatusMessage(current+"  |  "+(kind==="source"?comparison:reference));
+         else this.viewer.setStatusMessage(pair?current:kind==="mask"?maskStatus:
+            current+(o.sourceSTF?" · STF on":" · STF off"));
          return true;
       } catch(err) {
          this.stop();this.viewer.setStatusMessage("Cannot display the preview: "+String(err));return false;
@@ -1709,9 +2225,12 @@ class SPMPreviewPanel extends Control {
    };
    const advance=()=>this.showFrame(this.frame==="source"?this.comparison:"source");
    this.step.onClick=()=>{this.stop();advance();};
+   this.startBlink=()=>{
+      this.play.icon=stopIcon;this.play.toolTip="Stop blinking and hold this frame.";this.timer.start();
+   };
    this.play.onClick=()=>{
       if(this.timer.isRunning){this.stop();return;}
-      if(advance()){this.play.icon=stopIcon;this.play.toolTip="Stop blinking and hold this frame.";this.timer.start();}
+      if(advance())this.startBlink();
    };
    this.timer.onTimeout=()=>{if(this.timer.isRunning)advance();};
    this.interval.onValueUpdated=v=>{
@@ -1734,20 +2253,23 @@ class SPMPreviewPanel extends Control {
       this.showFrame(o.splitView?"source":this.frame);
    };
    this.compare.onItemSelected=index=>{
-      this.comparison=o.previewComparison=SPM_COMPARISONS[index].kind;
+      if(index<0 || this.showingResult || this.comparison==="effect")return;
+      const settings=this.paired?o.rgbSettings:o;
+      this.comparison=settings.previewComparison=SPM_COMPARISONS[index].kind;
       const kind=this.split.checked && this.frame==="source"?"source":this.comparison;
-      if(!owner.frames){this.frame=kind;return;}
+      if(!owner.frames || !owner.frames.mask || (this.paired&&!owner.frames.rgbMask)){this.frame=kind;return;}
       if(this.showFrame(kind) && this.timer.isRunning)this.timer.start();
    };
    this.refresh=()=>{
       if(!owner.frames)return;
-      const showsImage=this.split.checked || this.frame!=="mask";
+      const showsImage=this.comparison!=="effect" && (this.split.checked || this.frame!=="mask");
       const changed=this.displayedSTF!==o.sourceSTF || this.displayedContrast!==this.contrast.checked;
       if(!this.baseBitmap || !this.viewer.isValid || (showsImage && changed))this.showFrame(this.frame);
    };
    this.onHide=()=>{this.stop();this.clearSplit();};
    const row=new HorizontalSizer;row.spacing=8;
    row.add(label,0,Alignment.Center);row.add(this.compare,0,Alignment.Center);
+   row.add(this.highlight,0,Alignment.Center);
    row.addStretch();
    for(const c of [this.split,this.interval,this.play,this.step])row.add(c,0,Alignment.Center);
    this.sizer=new VerticalSizer;this.sizer.spacing=8;
@@ -1755,8 +2277,12 @@ class SPMPreviewPanel extends Control {
    this.clear();
  }
  setReady(ready) {
-   this.play.enabled=ready;this.step.enabled=ready;this.stf.enabled=ready;this.split.enabled=ready;
-   this.contrast.enabled=ready && this.hasLocalContrast;
+   this.effectButton.enabled=ready && !this.showingResult && SPMHasCurvelets();
+   this.resultButton.enabled=ready && this.paired;
+   this.resultButton.defaultButton=false;
+   this.play.enabled=ready;this.step.enabled=ready;this.split.enabled=ready;
+   this.stf.enabled=ready && this.comparison!=="effect";
+   this.contrast.enabled=ready && this.comparison!=="effect" && this.hasLocalContrast;
  }
  clear(frames,keepDisplay=false) {
    // Remember only the transform before freeing the pixels. Several settings
@@ -1768,6 +2294,7 @@ class SPMPreviewPanel extends Control {
          zoom:scale>=1?Math.round(scale):-Math.round(1/scale),
          x:box.horizontalScrollPosition,y:box.verticalScrollPosition};
    }
+   if(this.comparison==="effect")this.configureComparisons(this.paired);
    this.stop();this.setReady(false);this.baseBitmap=null;
    // ImageView owns the displayed copy. Keep the viewport and any split
    // overlay steady while settings change, without retaining full image data.
@@ -1784,11 +2311,12 @@ class SPMPreviewPanel extends Control {
 /** Choose an action before starting an expensive render. A preview or a saved
  * comparison can preselect a new image, never an edit to the source. */
 class SPMOutputDialog extends Dialog {
- constructor(sourceId,comparison) {
+ constructor(sourceId,comparison,rgbId=null) {
    super();
    this.windowTitle="Star Spike Protection Mask — Output";
    const source=new Label(this);
-   source.useRichText=true;source.text="Source image  <b>"+sourceId+"</b>";
+   source.useRichText=true;
+   source.text=rgbId?"L target  <b>"+sourceId+"</b><br/>RGB reference  <b>"+rgbId+"</b>":"Source image  <b>"+sourceId+"</b>";
    const group=new GroupBox(this);group.title="Choose a result";
    group.sizer=new VerticalSizer;group.sizer.margin=8;group.sizer.spacing=6;
    this.options={};
@@ -1797,11 +2325,17 @@ class SPMOutputDialog extends Dialog {
       radio.text=label;radio.toolTip=tip;
       this.options[action]=radio;group.sizer.add(radio);
    };
-   add("mask","Create a protection mask","Open a grayscale mask. Black protects the selected stars.");
-   add("new","Create a spike-removed image","Replace the selected stars and spikes with the channel medians in a new image.");
-   add("stars","Create an image with bright stars only","Keep the selected stars, spikes and enabled halos on black in a new image.");
-   add("apply","Apply spike removal to the source","Edit the source image. PixInsight Undo restores its previous pixels.");
-   this.options[comparison==="removed"?"new":comparison].checked=true;
+   if(rgbId) {
+      add("new","Create a new L image with replaced stars","Keep both source images unchanged.");
+      add("apply","Replace stars in the L source image","Only L is edited. Use PixInsight Undo to restore it.");
+      this.options.new.checked=true;
+   } else {
+      add("mask","Create a protection mask","Open a grayscale mask. Black protects the selected stars.");
+      add("new","Create a spike-removed image","Replace the selected stars and spikes with the channel medians in a new image.");
+      add("stars","Create an image with bright stars only","Keep the selected stars, spikes and enabled halos on black in a new image.");
+      add("apply","Apply spike removal to the source","Edit the source image. PixInsight Undo restores its previous pixels.");
+      this.options[comparison==="removed"?"new":comparison].checked=true;
+   }
    const confirm=new PushButton(this),cancel=new PushButton(this);
    confirm.icon=this.scaledResource(":/process-interface/execute.png");
    confirm.toolTip="Run the selected action.";confirm.defaultButton=true;
@@ -1818,6 +2352,31 @@ class SPMOutputDialog extends Dialog {
    return Object.keys(this.options).find(key=>this.options[key].checked);
  }
 }
+
+/** A resolution-independent switch matching the one in Stellar Color Match. */
+function SPMSwitchIcon(control,on) {
+   const bytes=ByteArray.stringToUTF8('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 34 18">'+
+      '<rect width="34" height="18" rx="9" fill="'+(on?'#1872b7':'#74787c')+'"/>'+
+      '<circle cx="'+(on?25:9)+'" cy="9" r="7" fill="white"/></svg>');
+   try {return Bitmap.fromSVGData(bytes,34,18,1,SVGRenderOption.Default|SVGRenderOption.LogicalPixels,control);}
+   finally {bytes.clear();}
+}
+
+/** Only registered color images can serve as the RGB reference. */
+function SPMRGBSelector(parent,id,initial) {
+   const list=new ViewList(parent),valid=[];
+   list.getMainViews();
+   for(const win of ImageWindow.windows) {
+      const v=win.mainView;
+      if(!v.image.isComplex && v.image.isColor)valid.push(v);
+      else list.remove(v);
+   }
+   const match=id?valid.find(v=>v.id===id):
+      valid.find(v=>initial && v.id===initial.id)||(valid.length===1?valid[0]:null);
+   list.currentView=match||new View;
+   return list;
+}
+
 
 /** Modal settings/preview controller. Native ImageView provides pan/zoom/1:1.
  * Preview uses the exact render path, including blur, then an 8-bit display copy.
@@ -1845,18 +2404,50 @@ class SPMDialog extends Dialog {
    const sourceLabel=new Label(this.parameters);
    sourceLabel.text="Source image";
    this.views=new ViewList(this.parameters);this.views.getMainViews();
+   // The original selector remains the L target while hidden. A missing
+   // saved target must send the user back to L selection, never to another L.
+   if(o.replaceStars && o.lId)o.sourceId=o.lId;
    var initialView=SPMResolveSource(o,null);
-   if(initialView)this.views.currentView=initialView;
+   this.views.currentView=initialView||new View;
+   if(o.replaceStars && (!initialView || initialView.image.isColor || initialView.image.isComplex))
+      o.replaceStars=false;
+   if(o.replaceStars && !o.rgbSettings)o.rgbSettings=SPMCopyMaskOptions(o);
+   const maskOptions=()=>o.replaceStars?o.rgbSettings:o;
+   this.replaceStars=new ToolButton(this.parameters);
+   this.replaceStars.setScaledFixedSize(40,24);this.replaceStars.checkable=true;
+   this.replaceStars.checked=o.replaceStars;
+   const icons=[SPMSwitchIcon(this.replaceStars,false),SPMSwitchIcon(this.replaceStars,true)];
+   this.replaceStars.iconWidth=icons[0].width;this.replaceStars.iconHeight=icons[0].height;
+   const modeLabel=new Label(this.parameters);
+   modeLabel.text="RGB bright L stars";
+   modeLabel.toolTip=this.replaceStars.toolTip="Define a mask on the original stretched L image first. Switch on to choose RGB and tune an independent RGB L* mask. Switch off to edit L again.";
+   modeLabel.onMousePress=(x,y,b)=>{
+      if(b===MouseButton.Left && this.replaceStars.enabled) {
+         this.replaceStars.checked=!this.replaceStars.checked;this.replaceStars.onClick();
+      }
+   };
+   this.rgbViews=SPMRGBSelector(this.parameters,o.rgbId,initialView);
+   const activeSource=()=>self.views.currentView;
+   this.pair=null;
+   this.releasePair=()=>{
+      if(this.pair)this.pair.free();
+      this.pair=null;
+   };
+   this.requirePair=()=>{
+      if(!o.replaceStars || !this.pair)throw new Error("Select registered L and RGB images and refresh the preview.");
+      this.pair.check(this.views.currentView,this.rgbViews.currentView);
+      return this.pair;
+   };
    this.numericControls={};
    function numeric(label,key,lo,hi,precision,tip,parent) {
       var c=new NumericControl(parent||self.parameters);c.label.text=label;c.autoEditWidth=false;
       c.real=precision!=0;
-      c.setRange(lo,hi);c.slider.setRange(0,1000);c.setPrecision(precision);c.setValue(o[key]);
+      c.setRange(lo,hi);c.slider.setRange(0,1000);c.setPrecision(precision);c.setValue(maskOptions()[key]);
       c.edit.setScaledFixedWidth(60);c.slider.setScaledMinWidth(72);
       c.toolTip=tip;
       c.onValueUpdated=function(v){
-         if(v===o[key])return;
-         o[key]=v;
+         if(v===maskOptions()[key])return;
+         maskOptions()[key]=v;
          if(key==="haloRadiusPercent")self.haloFade.enabled=v>0;
          self.invalidate();
       };
@@ -1867,8 +2458,8 @@ class SPMDialog extends Dialog {
    this.adaptive=new CheckBox(this.selectionGroup);
    this.adaptive.text="Adapt thresholds to image brightness";
    this.adaptive.toolTip="Scale the core and spike cutoffs to the measured sky, noise and bright stars. Useful on linear images. Switch off for absolute luminance cutoffs.";
-   this.adaptive.checked=o.adaptThresholds;
-   this.adaptive.onCheck=function(v){o.adaptThresholds=v;self.invalidate();};
+   this.adaptive.checked=maskOptions().adaptThresholds;
+   this.adaptive.onCheck=function(v){maskOptions().adaptThresholds=v;self.invalidate();};
    this.core=numeric("Core luminance threshold",'coreThreshold',.0001,.9999,4,
       "With adaptive thresholds this is a fraction of the bright-star signal above sky. Otherwise it is absolute normalized luminance. Lower it to admit fainter cores.",this.selectionGroup);
    this.arms=numeric("Required spike arms (0 = any)",'minArms',0,4,0,
@@ -1878,15 +2469,15 @@ class SPMDialog extends Dialog {
    this.curvelet=new CheckBox(this.spikesGroup);
    this.curvelet.text="Curvelet assist";
    this.curvelet.enabled=SPMHasCurvelets();
-   this.curvelet.checked=this.curvelet.enabled && o.curveletAssist;
+   this.curvelet.checked=this.curvelet.enabled && maskOptions().curveletAssist;
    this.curvelet.toolTip=this.curvelet.enabled?
-      "Check faint extensions of measured spikes with a directional filter. Mask widths and endpoints come from the original luminance. Adds processing time.":
+      "Check faint extensions of measured spikes with a directional filter. The original luminance sets the width and endpoint. Use Compare masks to blink between assist off and on.":
       "Curvelet assist requires PixInsight 1.9.6 build 1727 or later.";
-   this.curvelet.onCheck=function(v){o.curveletAssist=v;self.invalidate();};
-   this.auto=new CheckBox(this.spikesGroup);this.auto.text="Measure spike angle automatically";this.auto.checked=o.autoAngle;
-   this.auto.onCheck=function(v){o.autoAngle=v;self.angle.enabled=!v;self.invalidate();};
+   this.curvelet.onCheck=function(v){maskOptions().curveletAssist=v;self.invalidate();};
+   this.auto=new CheckBox(this.spikesGroup);this.auto.text="Measure spike angle automatically";this.auto.checked=maskOptions().autoAngle;
+   this.auto.onCheck=function(v){maskOptions().autoAngle=v;self.angle.enabled=!v;self.invalidate();};
    this.angle=numeric("Spike-axis angle (degrees)",'angleDegrees',0,90,2,
-      "One of the two perpendicular spike axes, clockwise from the image's horizontal axis. Only used when automatic measurement is off.",this.spikesGroup);this.angle.enabled=!o.autoAngle;
+      "One of the two perpendicular spike axes, clockwise from the image's horizontal axis. Only used when automatic measurement is off.",this.spikesGroup);this.angle.enabled=!maskOptions().autoAngle;
    this.length=numeric("Maximum spike length (px)",'maxLength',30,3000,0,"Upper search limit for each independently measured spike. No extra tip margin or opposite-arm extension is added. This is a search cap, not a growth control.",this.spikesGroup);
    this.coreRadius=numeric("Core radius (%)",'coreRadiusPercent',10,200,1,
       "Scales the luminance-shaped core profile. 100% uses its measured extent; try 60% for tighter cores. Does not change star selection or spike geometry. Optional blur is applied afterward.",this.maskGroup);
@@ -1894,7 +2485,7 @@ class SPMDialog extends Dialog {
       "Include the faint halo of each selected star with spikes. Start at 100% on a stars-only image. The script measures the halo separately from the core and tapers its outer edge. Check nearby stars and sky in the removal preview. Zero disables halo masking.",this.maskGroup);
    this.haloFade=numeric("Halo fade (%)",'haloFadePercent',0,100,1,
       "Fade only the halo toward its outer edge. At 100% the fade starts at the bright core. At 0% the halo stays fully protected up to its radius, with a soft outer rim. Lower this value if removal leaves a glow. Spike profiles and whole-mask blur are independent.",this.maskGroup);
-   this.haloFade.enabled=o.haloRadiusPercent>0;
+   this.haloFade.enabled=maskOptions().haloRadiusPercent>0;
    this.grow=numeric("Grow protected area (px)",'growRadius',0,12,0,
       "Expand all protected cores and spikes by this many pixels using a circular morphological filter. Zero leaves the measured mask unchanged. Try 2 or 3. Growth runs before whole-mask blur and does not select additional stars.",this.maskGroup);
    this.blurSigma=numeric("Whole-mask blur sigma (0 = off)",'blurSigma',0,25,1,
@@ -1914,14 +2505,32 @@ class SPMDialog extends Dialog {
       this.previewPage.clear(this.frames,keepDisplay);
       if(this.frames){this.frames.free();this.frames=null;}
    };
+   const ready=()=>!!(self.frames && self.frames.mask && (!o.replaceStars || self.frames.rgbMask));
+   const matchesL=view=>self.frames && view && !view.isNull &&
+      self.frames.sourceId===view.id && self.frames.history===view.historyIndex &&
+      (!self.pair || self.pair.matchesL(view));
+   // Before replacement is first used, keep the low-memory single-image path.
+   // Thereafter preserve both extractions and the other side's mask.
+   const invalidateMask=(keepDisplay=true)=>{
+      if(!o.replaceStars && !self.pair){self.clearPreview(keepDisplay);return;}
+      self.refreshTimer.stop();
+      self.previewPage.clear(self.frames,keepDisplay && !self.previewPage.showingResult);
+      if(self.frames)self.frames.invalidateMask(o.replaceStars);
+      self.previewPage.configureComparisons(o.replaceStars);
+      if(o.replaceStars)self.create.enabled=false;
+   };
    // Debounce full-resolution analysis. The timer never captures a source
    // or settings snapshot, so only the most recent selection is processed.
    const schedulePreview=()=>{
       self.refreshTimer.stop();
-      if(processing || !self.visible || self.frames)return;
-      const view=self.views.currentView;
+      if(processing || !self.visible || ready())return;
+      const view=activeSource();
       if(!view||view.isNull) {
          self.status.text="Select an open source image.";
+         return;
+      }
+      if(o.replaceStars && self.rgbViews.currentView.isNull) {
+         self.status.text="Select a registered RGB source. Switch off to return to L.";
          return;
       }
       if(o.autoPreview) {
@@ -1956,32 +2565,40 @@ class SPMDialog extends Dialog {
    }
    this.invalidate=function(){
       if(processing)return;
-      self.clearPreview(true);schedulePreview();
+      invalidateMask();schedulePreview();
    };
    this.autoPreview.onCheck=enabled=>{o.autoPreview=enabled;schedulePreview();};
-   /** Restore processing and preview defaults from the same source as a fresh
-    * launch. Preserve the selected image and the options object captured by
-    * control callbacks. All reset notifications share a single refresh.
-    */
+   // Restore only the active set of mask values when swapping stages.
+   const syncMaskControls=()=>{
+      const settings=maskOptions();
+      for(const key in self.numericControls)self.numericControls[key].setValue(settings[key]);
+      self.haloFade.enabled=settings.haloRadiusPercent>0;
+      self.adaptive.checked=settings.adaptThresholds;
+      // The settings panel is temporarily disabled during an L/RGB switch.
+      self.curvelet.checked=SPMHasCurvelets() && settings.curveletAssist;
+      self.auto.checked=settings.autoAngle;self.angle.enabled=!settings.autoAngle;
+   };
    this.resetDefaults=function() {
-      var defaults=new SPMOptions;
-      for(var key in SPM_PARAMETER_TYPES)if(key!="sourceId")o[key]=defaults[key];
-      for(var key in self.numericControls)self.numericControls[key].setValue(o[key]);
-      self.haloFade.enabled=o.haloRadiusPercent>0;
-      self.adaptive.checked=o.adaptThresholds;
-      self.curvelet.checked=o.curveletAssist;
-      self.auto.checked=o.autoAngle;self.angle.enabled=!o.autoAngle;
+      const defaults=new SPMOptions;
+      const settings=maskOptions();
+      for(const key in SPM_MASK_TYPES)settings[key]=defaults[key];
+      settings.previewComparison=defaults.previewComparison;
+      for(const key of ["autoPreview","sourceSTF","localContrast","splitView","splitPosition","blinkInterval"])
+         o[key]=defaults[key];
+      syncMaskControls();
       self.autoPreview.checked=o.autoPreview;
-      self.sourceView=null;self.clearPreview();
+      invalidateMask(false);
       const page=self.previewPage;
       page.interval.setValue(o.blinkInterval);page.timer.interval=o.blinkInterval;
       page.stf.checked=o.sourceSTF;page.contrast.checked=o.localContrast;page.split.checked=o.splitView;
-      page.compare.currentItem=0;page.compare.onItemSelected(0);
+      page.configureComparisons(o.replaceStars);
       schedulePreview();
    };
    this.views.onViewSelected=function(){
+      if(processing || o.replaceStars)return;
       fitSourceSelector();
-      self.clearPreview();
+      o.rgbSettings=null;
+      self.clearPreview();self.releasePair();
       // ImageView.clear() leaves the previous scroll ranges in place. Free
       // the space taken by those bars before fitting a different source.
       const box=self.previewPage.viewer.scrollbox;
@@ -1990,9 +2607,11 @@ class SPMDialog extends Dialog {
       schedulePreview();
    };
    this.runAnalysis=function() {
-      var view=self.views.currentView;
+      const view=activeSource();
       if(!view||view.isNull)throw new Error("Open and select a source image first.");
-      var e=new SPMEngine(view,o);e.analyze();self.sourceView=view;
+      // The first mask always comes from the original view, also on refresh.
+      var e=new SPMEngine(view,o);
+      e.analyze();self.sourceView=view;
       self.status.text=e.stars.length+" stars selected from "+e.candidates.length+" qualifying cores. "+
          (e.stars.length?"Create mask, or adjust settings and update the preview.":"Lower the cutoffs to include more stars.");
       return e;
@@ -2008,7 +2627,7 @@ class SPMDialog extends Dialog {
    this.resetButton=new ToolButton(this);
    this.resetButton.icon=this.scaledResource(":/process-interface/reset.png");
    this.resetButton.setScaledFixedSize(24,24);
-   this.resetButton.toolTip="Reset parameters to defaults. Keep the selected source image and clear the preview.";
+   this.resetButton.toolTip="Reset the current mask and shared preview settings. Keep the other mask settings and the selected images.";
    this.resetButton.onClick=function(){self.resetDefaults();};
    this.helpButton=new ToolButton(this);
    this.helpButton.icon=this.scaledResource(":/process-interface/browse-documentation.png");
@@ -2024,10 +2643,13 @@ class SPMDialog extends Dialog {
    this.closeButton=new ToolButton(this);
    this.closeButton.icon=this.scaledResource(":/process-interface/cancel.png");
    this.closeButton.setScaledFixedSize(24,24);this.closeButton.toolTip="Close: dismiss the script.";
-   this.closeButton.onClick=function(){self.clearPreview();self.cancel();};
+   this.closeButton.onClick=function(){self.clearPreview();self.releasePair();self.cancel();};
    this.exportInstance=function() {
-      var view=self.views.currentView;
+      var view=activeSource();
       o.sourceId=!view||view.isNull?"":view.id;
+      const rgb=self.rgbViews.currentView;
+      o.lId=o.replaceStars?o.sourceId:"";
+      o.rgbId=o.rgbSettings && rgb && !rgb.isNull?rgb.id:"";
       o.exportParameters();
    };
    this.newInstanceButton.onMousePress=function() {
@@ -2042,50 +2664,167 @@ class SPMDialog extends Dialog {
       for(const control of [self.parameters,self.previewPage,self.autoPreview,
          self.newInstanceButton,self.previewButton,self.resetButton,self.helpButton,self.create,self.closeButton])
          control.enabled=!b;
+      if(!b && o.replaceStars)self.create.enabled=ready();
    };
-   /** Compute the same full-resolution mask as Create, then display an 8-bit
-    * snapshot. No preview window survives this call, including on error/abort.
-    * Automatic refresh and the magnifier use this calculation.
-    */
-   this.updatePreview=function() {
-      self.clearPreview(true);
-      var temporary=null;
-      try {
-         var e=self.runAnalysis();temporary=e.render();
-         self.frames=new SPMPreviewFrames(self.sourceView,temporary.mainView.image);
-         self.previewPage.setReady(true);
-         self.ensureLayoutUpdated();
-         self.previewPage.refresh();
-         self.status.text=(e.stars.length===1?"1 star":e.stars.length+" stars")+
-            " selected. Create a mask, isolate the bright stars or remove them.";
-      }catch(err){self.clearPreview();throw err;}
-      finally{if(temporary)temporary.forceClose();}
-   };
-   const calculatePreview=(automatic=false)=>{
-      // Analysis pumps UI events. A queued timer must not nest a render.
-      if(processing)return;
-      self.refreshTimer.stop();
-      const view=self.views.currentView;
-      if(!view || view.isNull) {
-         self.clearPreview();self.status.text="Select an open source image.";
+   const progress=msg=>{self.status.text=msg;console.writeln(msg);SPMCheckAbort();};
+   // L stays frozen during RGB work. The two engines use independent
+   // options, automatic thresholds, measured spike angles and spatial weights.
+   const addRGBMask=()=>{
+      const l=self.views.currentView,rgb=self.rgbViews.currentView;
+      if(!rgb || rgb.isNull) {
+         self.status.text="L mask ready. Select a registered, stretched RGB image to extract the stars.";
          return;
       }
+      SPMCheckPair(l,rgb);
+      if(self.pair && !self.pair.matchesRGB(rgb))self.frames.detachRGB();
+      if(!self.pair)self.pair=new SPMPreparedPair(l,progress);
+      self.pair.loadRGB(rgb,progress);
+      self.requirePair();
+      progress("Matching RGB L* stars to the L selection…");
+      const engine=new SPMEngine({id:rgb.id+"_L_stars",image:self.pair.rgbStars},o.rgbSettings,self.frames.lCenters);
+      engine.analyze();
+      if(!engine.stars.length)
+         throw new Error("No RGB L* detections match spiked stars in L. Check registration and the two masks.");
+      const temporary=engine.render();
+      try {
+         self.frames.attachRGB(self.requirePair(),temporary.mainView.image,engine.stars.length);
+      } finally {temporary.forceClose();}
+      showCounts();
+   };
+   const showCounts=()=>{
+      self.status.text="Matched "+self.frames.rgbCount+" of "+self.frames.count+" selected L stars in RGB L*. "+
+         (self.frames.count===self.frames.rgbCount?"":"Check unmatched L stars. ")+
+         "Use Play or Step to check the RGB L* mask.";
+   };
+   const showPreview=()=>{
+      const page=self.previewPage;
+      page.configureComparisons(o.replaceStars);
+      page.setReady(ready());
+      self.ensureLayoutUpdated();
+      if(ready())page.refresh();
+   };
+   /** A manual refresh measures the active mask. A changed L source
+    * invalidates the pair. An L settings edit preserves the RGB data. */
+   this.updatePreview=function() {
+      const view=activeSource();
+      if(!matchesL(view)) {
+         self.clearPreview(true);self.releasePair();
+      } else invalidateMask();
+      if(!self.frames || !self.frames.mask) {
+         const history=view.historyIndex;
+         const e=self.runAnalysis(),temporary=e.render();
+         try {
+            if(view.isNull || view.historyIndex!==history)throw new Error("Source changed. Refresh the preview.");
+            if(self.frames)self.frames.setLMask(temporary.mainView.image,e.stars.length,e.stars);
+            else self.frames=new SPMPreviewFrames(view,temporary.mainView.image,e.stars.length,e.stars);
+         } finally {temporary.forceClose();}
+      }
+      if(o.replaceStars) {
+         if(!self.frames.count)throw new Error("No stars selected in L. Switch off replacement to adjust L.");
+         addRGBMask();
+      } else self.status.text=(self.frames.count===1?"1 star":self.frames.count+" stars")+
+         " selected. Create a mask, isolate the bright stars or remove them.";
+      showPreview();
+   };
+   const calculatePreview=(automatic=false)=>{
+      if(processing)return;
+      self.refreshTimer.stop();
+      const view=activeSource();
+      if(!view || view.isNull) {
+         self.clearPreview();self.status.text=o.replaceStars?"Switch off replacement to choose L.":"Select an open source image.";
+         self.busy(false);return;
+      }
+      const previousAbort=console.abortEnabled;
       self.busy(true);if(!automatic)console.show();console.abortEnabled=true;
       self.status.text="Calculating preview...";
-      try{self.updatePreview();}catch(err){self.status.text=String(err);console.warningln(String(err));}
-      finally{console.abortEnabled=false;self.busy(false);}
+      try{self.updatePreview();}catch(err){
+         if(!ready())self.previewPage.clear(self.frames);
+         self.status.text=String(err);console.warningln(String(err));
+      }
+      finally{console.abortEnabled=previousAbort;self.busy(false);}
    };
    this.previewButton.onClick=()=>calculatePreview();
    this.refreshTimer.onTimeout=()=>{
-      if(!sliderHeld && self.visible && o.autoPreview && !self.frames)calculatePreview(true);
+      if(!sliderHeld && self.visible && !ready() && (o.autoPreview || (o.replaceStars && !self.pair)))
+         calculatePreview(true);
    };
-   this.onShow=schedulePreview;
+   this.onShow=()=>{
+      // A replacement icon can launch directly with both identifiers saved.
+      if(o.replaceStars && !self.frames)self.refreshTimer.start();
+      else schedulePreview();
+   };
    this.onHide=()=>{sliderHeld=false;self.refreshTimer.stop();self.previewPage.stop();};
-   this.onClose=()=>{if(processing)return false;self.refreshTimer.stop();self.previewPage.stop();return true;};
+   this.onClose=()=>{if(processing)return false;self.clearPreview();self.releasePair();return true;};
+   // The preview and output consume exactly the same two masks and layers.
+   const setResultPreview=show=>{
+      const pair=self.requirePair(),page=self.previewPage;
+      if(!ready() || self.frames.pair!==pair)throw new Error("Refresh the RGB L* mask first.");
+      page.stop();
+      page.configureComparisons(true,show);
+      page.setReady(true);
+      if(!page.showFrame(show?"result":page.frame))
+         throw new Error("Unable to display the comparison.");
+      self.ensureLayoutUpdated();
+      if(show)self.status.text="Comparing "+pair.l.id+" with replaced L. Use Play or Step to blink the two images.";
+      else showCounts();
+      return pair;
+   };
+   // Compare on demand, even with assist unchecked. Neither mask settings
+   // nor the reference for the replacement preview are changed by this view.
+   this.toggleEffect=()=>{
+      const page=self.previewPage,rgb=o.replaceStars;
+      if(processing || !ready() || page.showingResult || !SPMHasCurvelets())return;
+      const show=page.comparison!=="effect",previousAbort=console.abortEnabled;
+      self.busy(true);
+      try {
+         if(show) {
+            if(!matchesL(activeSource()))throw new Error("Source changed. Refresh the preview.");
+            if(rgb)self.requirePair();
+            self.normalStatus=self.status.text;
+            console.abortEnabled=true;
+            self.status.text="Comparing masks with Curvelet assist on and off…";
+            SPMCheckAbort();
+            self.frames.curveletEffect(maskOptions(),rgb);
+         }
+         page.configureComparisons(rgb,false,show);
+         page.setReady(true);
+         self.ensureLayoutUpdated();
+         if(!page.showFrame(page.frame))throw new Error("Unable to display the comparison.");
+         self.status.text=show?page.effectStatus():self.normalStatus;
+         if(show && !page.split.checked)page.startBlink();
+      } catch(err) {
+         if(page.comparison==="effect") {
+            page.configureComparisons(rgb);
+            page.setReady(true);
+            page.showFrame(page.frame);
+         }
+         self.status.text=String(err);console.warningln(String(err));
+      } finally {console.abortEnabled=previousAbort;self.busy(false);}
+   };
+   this.toggleResult=show=>{
+      if(processing)return;
+      self.busy(true);
+      try {setResultPreview(show);}
+      catch(err) {
+         invalidateMask(false);
+         self.status.text=String(err);console.warningln(String(err));
+      } finally {self.busy(false);}
+   };
+   this.replaceOutput=action=>{
+      if(action!=="new" && action!=="apply")throw new Error("Choose a new L image or apply to L.");
+      const pair=self.requirePair();
+      if(!ready() || self.frames.pair!==pair)throw new Error("Refresh the replacement preview first.");
+      self.outputWindow=SPMWriteOutput(pair.l,"_replaced_stars",action==="apply",image=>{
+         SPMReplaceStars(image,self.frames.mask,self.frames.rgbMask,pair,SPMCheckAbort);
+      });
+      self.outputAction=action;
+      self.ok();
+   };
    this.executeOutput=function(action){
       self.busy(true);console.show();console.abortEnabled=true;
       let mask=null;
       try {
+         if(o.replaceStars){self.replaceOutput(action);return;}
          // All outputs reread the source and use a newly rendered full-precision mask.
          self.clearPreview();
          const view=self.views.currentView;
@@ -2104,6 +2843,17 @@ class SPMDialog extends Dialog {
    };
    this.create.onClick=function(){
       if(processing)return;
+      if(o.replaceStars) {
+         self.busy(true);
+         let choice;
+         try {
+            const pair=setResultPreview(true);
+            choice=new SPMOutputDialog(pair.l.id,"result",pair.rgb.id);
+         } catch(err){self.status.text=String(err);console.warningln(String(err));return;}
+         finally{self.busy(false);}
+         if(choice.execute() && choice.action)self.executeOutput(choice.action);
+         return;
+      }
       const view=self.views.currentView;
       if(!view||view.isNull){self.status.text="Select an open source image.";return;}
       const pending=self.refreshTimer.isRunning;
@@ -2119,7 +2869,11 @@ class SPMDialog extends Dialog {
       group.sizer.margin=6;group.sizer.spacing=4;
    });
    [this.adaptive,this.area,this.core,this.arms].forEach(function(c){self.selectionGroup.sizer.add(c);});
-   [this.contrast,this.curvelet,this.auto,this.angle,this.length].forEach(function(c){self.spikesGroup.sizer.add(c);});
+   const assistRow=new HorizontalSizer;assistRow.spacing=6;
+   assistRow.add(this.curvelet,0,Alignment.Center);
+   assistRow.add(this.previewPage.effectButton);
+   assistRow.addStretch();
+   [this.contrast,assistRow,this.auto,this.angle,this.length].forEach(function(c){self.spikesGroup.sizer.add(c);});
    [this.coreRadius,this.haloRadius,this.haloFade,this.grow,this.blurSigma].forEach(function(c){self.maskGroup.sizer.add(c);});
    // Keep the numeric fields aligned for the current font and display scale.
    const fields=Object.values(this.numericControls);
@@ -2128,24 +2882,96 @@ class SPMDialog extends Dialog {
    const panelWidth=labelWidth+Math.round(210*scale);
    this.parameters.setFixedWidth(panelWidth);
    const sourceRow=new HorizontalSizer;sourceRow.spacing=6;
-   sourceRow.add(sourceLabel);sourceRow.add(this.views);sourceRow.addStretch();
+   sourceRow.add(sourceLabel);sourceRow.add(this.views);sourceRow.add(this.rgbViews);sourceRow.addStretch();
    // Size the closed ViewList to its current name, icon and arrow. Even a
    // very long identifier must leave the settings and preview widths alone.
-   function fitSourceSelector() {
-      const list=self.views,view=list.currentView;
+   function selectorWidth(list,tip) {
+      const view=list.currentView;
       const id=view&&!view.isNull?view.id:"";
-      const available=panelWidth-sourceLabel.font.width(sourceLabel.text)-Math.ceil(8*scale);
       // PixInsight reserves a trailing inset as well as the visible arrow.
       // An empty selector shows a placeholder without the image icon.
-      const needed=list.font.width(id||"<No View Available>")+Math.ceil((id?66:38)*scale);
-      list.setFixedWidth(Math.min(available,needed));
-      list.toolTip=(id?id+"\n":"")+"Select a luminance, RGB or stars-only image.";
+      list.toolTip=(id?id+"\n":"")+tip;
+      return list.font.width(id||"<No View Available>")+Math.ceil((id?66:38)*scale);
    }
-   fitSourceSelector();
+   function fitSourceSelector() {
+      const available=panelWidth-sourceLabel.font.width(sourceLabel.text)-Math.ceil(8*scale);
+      self.views.setFixedWidth(Math.min(available,selectorWidth(self.views,"Select a luminance, RGB or stars-only image.")));
+   }
+   const modeRow=new HorizontalSizer;modeRow.spacing=6;
+   modeRow.add(this.replaceStars);modeRow.add(modeLabel,0,Alignment.Center);
+   modeRow.addStretch();
+   const fitRGBSelector=()=>{
+      const available=panelWidth-sourceLabel.font.width("RGB source")-Math.ceil(8*scale);
+      self.rgbViews.setFixedWidth(Math.min(available,selectorWidth(self.rgbViews,
+         "Registered, stretched RGB reference. Its pixels and working space stay unchanged.")));
+   };
+   this.rgbViews.onViewSelected=()=>{
+      fitRGBSelector();
+      if(processing || !o.replaceStars)return;
+      if(self.pair && self.pair.matchesRGB(self.rgbViews.currentView) && ready())return;
+      invalidateMask(false);
+      if(self.frames)self.frames.detachRGB();
+      if(self.pair)self.pair.freeRGB();
+      calculatePreview(true);
+   };
+   const standardTip=this.create.toolTip;
+   const showMode=()=>{
+      self.replaceStars.icon=icons[o.replaceStars?1:0];
+      sourceLabel.text=o.replaceStars?"RGB source":"Source image";
+      self.views.visible=!o.replaceStars;
+      self.rgbViews.visible=o.replaceStars;
+      if(o.replaceStars)fitRGBSelector();else fitSourceSelector();
+      self.create.toolTip=o.replaceStars?"Preview replacement, then choose a new image or replace the stars in L.":standardTip;
+      self.previewPage.configureComparisons(o.replaceStars);
+      syncMaskControls();
+      self.busy(false);
+   };
+   this.replaceStars.onClick=()=>{
+      if(processing)return;
+      const view=activeSource();
+      if(self.replaceStars.checked) {
+         if(!view || view.isNull || view.image.isColor || view.image.isComplex) {
+            self.replaceStars.checked=false;
+            self.status.text="Select the original stretched grayscale L image first.";
+            return;
+         }
+         if(!ready() || !matchesL(view))calculatePreview(true);
+         if(!self.frames || !self.frames.count) {
+            self.replaceStars.checked=false;
+            if(self.frames)self.status.text="Select bright stars on L before enabling replacement.";
+            return;
+         }
+         self.busy(true);
+         if(!o.rgbSettings)o.rgbSettings=SPMCopyMaskOptions(o);
+         o.replaceStars=true;
+         const reuse=ready() && self.frames.pair===self.pair && self.pair &&
+            self.pair.matchesRGB(self.rgbViews.currentView);
+         self.previewPage.clear(self.frames,!!reuse);
+         showMode();
+         if(reuse) {showCounts();showPreview();}
+         else calculatePreview(true);
+      } else {
+         self.busy(true);
+         self.previewPage.clear(self.frames,true);
+         o.replaceStars=false;
+         showMode();
+         if(!matchesL(view)) {
+            self.clearPreview();self.releasePair();
+            schedulePreview();
+         } else if(ready()) {
+            showPreview();
+            self.status.text="L mask ready. Adjust the settings or choose an output.";
+         } else schedulePreview();
+      }
+   };
+   showMode();
    this.parameters.sizer=new VerticalSizer;
    this.parameters.sizer.spacing=6;
+   this.parameters.sizer.add(modeRow);
    this.parameters.sizer.add(sourceRow);
    [this.selectionGroup,this.spikesGroup,this.maskGroup].forEach(function(c){self.parameters.sizer.add(c);});
+   this.parameters.sizer.addSpacing(10);
+   this.parameters.sizer.add(this.previewPage.resultButton,0,Alignment.Center);
    this.parameters.sizer.addStretch();
    const body=new HorizontalSizer;body.spacing=12;
    body.add(this.parameters);body.add(this.previewPage,100);
@@ -2190,7 +3016,11 @@ class SPMDialog extends Dialog {
 function SPMMain() {
    var o=new SPMOptions;o.importParameters();
    // Dragging an icon onto an image creates a mask for that main view immediately.
-   if(Parameters.isViewTarget) {
+   if(Parameters.isViewTarget && o.replaceStars) {
+      const target=SPMResolveSource(o,Parameters.targetView);
+      if(!target || target.image.isColor)throw new Error("Apply the replacement instance to a grayscale L main image.");
+      o.lId=target.id;
+   } else if(Parameters.isViewTarget) {
       if(!Parameters.targetView||Parameters.targetView.isNull)
          throw new Error("The instance target image is no longer available.");
       var target=SPMResolveSource(o,Parameters.targetView);
@@ -2206,9 +3036,14 @@ function SPMMain() {
    }
    var dialog=new SPMDialog(o);
    var accepted=false;
-   try{accepted=dialog.execute();}finally{dialog.clearPreview();}
+   try{accepted=dialog.execute();}finally{dialog.clearPreview();dialog.releasePair();}
    if(!accepted||!dialog.outputWindow)return;
    var win=dialog.outputWindow;win.show();
+   if(o.replaceStars) {
+      if(dialog.outputAction==="apply")console.writeln("Bright stars replaced in "+win.mainView.id+". Use Undo to restore L.");
+      else {win.zoomToFit();console.writeln("L with replaced stars ready: "+win.mainView.id+".");}
+      return;
+   }
    if(dialog.outputAction==="apply"){console.writeln("Spike removal applied to "+win.mainView.id+". Use Undo to restore the source.");return;}
    win.zoomToFit();
    if(dialog.outputAction==="stars"){console.writeln("Bright stars ready: "+win.mainView.id+".");return;}
