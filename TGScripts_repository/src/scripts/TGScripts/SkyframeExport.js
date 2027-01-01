@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin with optional annotations and matching plate-solved views.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "0.23.0"
+#define VERSION "1.0.0"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 0.23.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 1.0.0 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '0.23.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '1.0.0', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  Choose whether to open matching views in Save JPEG.';
 const SF_RAD = Math.PI / 180;

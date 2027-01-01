@@ -6,7 +6,7 @@
 \brief{Frame a finished image for AstroBin and save size-limited JPEGs with optional annotations and matching plate-solved views.}
 
 \description{
-Skyframe Export 0.23.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves a clean JPEG and, optionally, an annotated JPEG. You can also open the matching views in PixInsight.
+Skyframe Export 1.0.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves a clean JPEG and, optionally, an annotated JPEG. You can also open the matching views in PixInsight.
 
 The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.
 }
