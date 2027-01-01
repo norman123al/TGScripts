@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="a3b4eb5a396f1500dad56095cbd63e1f44efa076" type="script" releaseDate="20270101132707">
+      <package fileName="TGScripts_repository.tar.gz" sha1="27331e37300b2db9f8b6b0175681ba0e550213ec" type="script" releaseDate="20270101162217">
          <title>
-            TGScripts - Stellar Color Match 1.0.5
+            TGScripts - Skyframe Export 1.0.8
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,16 +39,16 @@
          </remove>
          <description>
             <p>
-               Stellar Color Match 1.0.5 warns when the starless image appears to contain the selected stars. Check the matching peaks in Statistics before combining the layers with Screen.
+               Skyframe Export 1.0.8 adds zoom and pan while framing images for AstroBin. Scroll to zoom, hold Shift and drag to pan, or use Ctrl and the mouse wheel to resize the crop.
             </p>
             <p>
-               Use a luminance mask and Desaturate background to soften a color cast. The default reduction is 40% in black mask areas. Automatic protection limits the loss of mean foreground saturation to 0.5% by default.
+               In the output preview, click the blue tag to add annotations. Drag individual catalog labels away from objects or Ctrl-click to reset them. Use the split view or press Space to compare the images.
             </p>
             <p>
-               Set Max gain to cap starless saturation and enable Noise-adaptive saturation to limit the boost in noisy areas. The difference previews show signed RGB and saturation changes at the cursor. Background difference isolates the effect of desaturation.
+               Open the gear to set the JPEG size limit, choose the current year or observation year, and configure annotation layers. Changing the limit keeps your zoom, position and split preview.
             </p>
             <p>
-               Switch Screen stars off and on to compare completed previews without repeating processing. The script checks for changed input pixels before reuse and output. Presets keep their settings until you select a compatible mask.
+               In Save JPEG, choose the folder and whether to save an annotated JPEG. Clear Open matching views in PixInsight to export files only. Drag the New Instance triangle to reuse these choices.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -57,4 +57,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2027-01-01T13:29:24.063Z" encoding="Base64">+ysEcXaK7JF58FxiVsgdwu0fT8iOk2WdmqUi1fYBw3LFAHk2JnWCOBUr4sBtaLcn2EFid2vYK2tPYyADFRtFCQ==</Signature>
+<Signature developerId="tglebe" timestamp="2027-01-01T16:24:54.659Z" encoding="Base64">imC1ZbYSYqScOQg8wwh6n6ihcT+eBv3x8GLaMbji0kwlga4V5Va1v3Ncamzq/E9a0AIWvDSl1hhdZaliGeLHDQ==</Signature>
