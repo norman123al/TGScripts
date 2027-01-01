@@ -5,16 +5,18 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.25.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.25.1 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.25.0';
+const SCM_VERSION = '0.25.1';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
-const SCM_REFRESH_DELAY = 0.60;
+const SCM_INPUT_DELAY = 0.60;
+const SCM_REFRESH_DELAY = 2;
+const SCM_FILTER_DELAY = 3;
 const SCM_WITH_MASK='Starless image with mask';
 const SCM_WITHOUT_MASK='Starless image without mask';
 const SCM_BACKGROUND=1; // Reference list starts with Automatic and Background.
@@ -1628,7 +1630,7 @@ class SCMDialog extends Dialog {
       this.refreshTimer=new Timer(SCM_REFRESH_DELAY,false,this);
       this.refreshTimer.onTimeout=()=>{
          const job=this.pending;
-         if (!job || this.heldSlider || !this.visible || this.running || !this.autoPreview.checked) return;
+         if (!job || job.edit || this.heldSlider || !this.visible || this.running || !this.autoPreview.checked) return;
          this.build(job.starlessOnly,job);
       };
       this.timer=new Timer(SCM_INTERVAL,false,this);
@@ -1682,14 +1684,14 @@ class SCMDialog extends Dialog {
          if (!this.heldSlider) return;
          this.heldSlider=null;
          if (this.pending && this.autoPreview.checked && this.visible && !this.running)
-            this.refreshTimer.start();
+            this.queueRefresh();
       };
       // A new edit elsewhere ends a missed drag even if the old slider
       // stays enabled. Keep updates from the drag itself deferred. A plain
       // sync or internal invalidation is not evidence of a mouse release.
-      const edited=(refresh=false,starOnly=false,slider=null,goalEdit=false)=>{
+      const edited=(refresh=false,starOnly=false,slider=null,change)=>{
          if (this.heldSlider!==slider) endSlide();
-         this.invalidate(refresh,starOnly,true,false,goalEdit);
+         this.invalidate(refresh,starOnly,true,false,{delay:SCM_REFRESH_DELAY,...change});
       };
       const number=(parent,label,min,max,tip,starOnly=false,integer=false)=>{
          const c=new NumericControl(parent);
@@ -1725,16 +1727,35 @@ class SCMDialog extends Dialog {
             return true;
          };
          slider.onHide=()=>{ if (this.heldSlider===slider) endSlide(); };
-         // Enter and focus loss both call evaluate(). Only a validated
-         // change from the edit field can end a missed drag on this slider.
-         const evaluate=c.evaluate;
+         // A second field can be in use before the previous edit renders.
+         // Enter leaves the field focused, so also catch another edit there.
+         const evaluate=c.evaluate, getFocus=c.edit.onGetFocus;
          let evaluating=false;
+         const pauseEdit=()=>{
+            if (this.pending && !this.heldSlider && !evaluating && this.pending.edit!==c) {
+               this.refreshTimer.stop();
+               this.pending.edit=c;
+               this.status.text='Press Enter or leave the field to update the preview.';
+            }
+         };
+         const finishEdit=()=>{
+            if (this.pending && this.pending.edit===c) this.queueRefresh();
+         };
+         c.edit.onGetFocus=()=>{ if (getFocus) getFocus.call(c.edit); pauseEdit(); };
+         c.edit.onMousePress=(x,y,b)=>{ if (b===MouseButton.Left) pauseEdit(); return false; };
+         c.edit.onTextUpdated=()=>{ if (c.edit.hasFocus) pauseEdit(); };
+         c.edit.onHide=finishEdit;
+         // Enter and focus loss evaluate even if the value is unchanged.
+         // A validated change can also end a missed drag on this slider.
          c.evaluate=()=>{
             evaluating=true;
             try { return evaluate.call(c); }
-            finally { evaluating=false; }
+            finally {
+               evaluating=false;
+               finishEdit();
+            }
          };
-         c.onValueUpdated=()=>edited(false,starOnly,evaluating ? null : slider,c===this.goal || c===this.maxGain);
+         c.onValueUpdated=()=>edited(false,starOnly,evaluating ? null : slider,{goalEdit:c===this.goal || c===this.maxGain});
          return field(parent,label,c,tip);
       };
       let g=group('Nonlinear RGB inputs and mask');
@@ -1828,22 +1849,27 @@ class SCMDialog extends Dialog {
          this.filters.addPage(p,name);
          return p;
       };
+      const filterToggle=(parent,label,tip)=>{
+         const box=toggle(parent,label,tip+' Auto preview waits '+SCM_FILTER_DELAY+' seconds after enabling this filter so you can adjust its settings.');
+         box.onCheck=()=>edited(false,false,null,{delay:box.checked ? SCM_FILTER_DELAY : SCM_REFRESH_DELAY});
+         return box;
+      };
       section=filterPage('LHE / USM');
       g=group('Local contrast');
-      this.lhe=toggle(g,'LocalHistogramEqualization (LHE)',
+      this.lhe=filterToggle(g,'LocalHistogramEqualization (LHE)',
          'Enhance local contrast on starless luminance before sharpening and saturation optimization.');
       this.radius=number(g,'Radius',16,512,'Circular neighborhood radius in pixels. Start at 64. Smaller radii emphasize finer structures and noise.',false,true);
       this.contrast=number(g,'Contrast',1,8,'Limit the slope of the local histogram transfer. Start at 2. Higher values can enhance noise.');
       this.lheAmount=number(g,'Amount',0.01,1,'Fraction of the LHE result to blend with the original luminance.');
       g=group('Sharpening');
-      this.usm=toggle(g,'UnsharpMask',
+      this.usm=filterToggle(g,'UnsharpMask',
          'Sharpen starless luminance after any local contrast adjustment and before saturation optimization.');
       this.sigma=number(g,'Sigma',0.5,20,'Gaussian standard deviation in pixels. Smaller values sharpen finer details.');
       this.usmAmount=number(g,'Amount',0.01,0.95,'Sharpening strength. Start low and inspect edges and noise at 1:1.');
       section.sizer.addStretch();
       section=filterPage('Laplacian');
       g=group('Edge-aware contrast');
-      this.lct=toggle(g,'LocalContrastTransformation','Enhance or soften structures in nonlinear starless luminance after LHE and before sharpening. The combined result is masked once.');
+      this.lct=filterToggle(g,'LocalContrastTransformation','Enhance or soften structures in nonlinear starless luminance after LHE and before sharpening. The combined result is masked once.');
       this.lctAmount=number(g,'Amount',-1,1,'Increase contrast above zero or soften below zero. Start at 0.25.');
       this.edge=number(g,'Edge limit',0.01,1,'Smaller differences are treated as detail. Lower this threshold to protect stronger edges.');
       this.minScale=number(g,'Min scale',1,512,'Smallest detail size in pixels. Raise it to avoid emphasizing fine noise.',false,true);
@@ -1854,7 +1880,7 @@ class SCMDialog extends Dialog {
       section.sizer.addStretch();
       section=filterPage('Multiscale');
       g=group('Second-generation sharpening');
-      this.multiscale=toggle(g,'MultiscaleLinearTransform','Sharpen selected bands of starless CIE Y after local contrast and before UnsharpMask. Start with one sharpening method.');
+      this.multiscale=filterToggle(g,'MultiscaleLinearTransform','Sharpen selected bands of starless CIE Y after local contrast and before UnsharpMask. Start with one sharpening method.');
       this.transform=field(g,'Transform',scmChoice(g,['Starlet','Multiscale linear']),
          'Choose a second-generation transform. Both preserve the residual and use positive reconstruction.');
       this.transform.onItemSelected=()=>edited();
@@ -1999,7 +2025,7 @@ class SCMDialog extends Dialog {
       this.screenLabel.toolTip=this.screenStars.toolTip='Off previews starless adjustments alone. On opens the Stars tab for brightness, saturation and SCNR and adds the selected stars with Screen. Turning it off hides the tab and keeps its settings. Once Screen is ready, switch between both previews without processing unchanged inputs again. A completed Screen preview enables the Output dialog. The mask only affects starless processing.';
       this.autoPreview=new CheckBox(this);
       this.autoPreview.text='Auto preview';
-      this.autoPreview.toolTip='Automatically update the preview and statistics 0.6 seconds after the last edit or slider release. With Screen stars off, select a mask to preview optimized starless color, then use Play or Step to compare. If the stretch is uncertain, use Refresh preview to confirm it.';
+      this.autoPreview.toolTip='Automatically update the preview and statistics '+SCM_REFRESH_DELAY+' seconds after the last parameter edit or slider release. Each change restarts the delay. Enabling a starless detail filter gives you '+SCM_FILTER_DELAY+' seconds to start adjusting it. Press Enter or leave the field to finish typing. With Screen stars off, select a mask to preview optimized starless color, then use Play or Step to compare. If the stretch is uncertain, use Refresh preview to confirm it.';
       this.autoPreview.onCheck=enabled=>{
          endSlide();
          this.sync();
@@ -2029,12 +2055,14 @@ class SCMDialog extends Dialog {
          this.dispose(); // A different input can have different dimensions.
          this.references();
          this.checkLayers();
-         edited(true);
+         endSlide();
+         this.invalidate(true);
       };
       this.stars.onViewSelected=()=>{
          if (!scmRGB(this.stars.currentView)) this.screenStars.checked=false;
          this.checkLayers();
-         edited(false,true);
+         endSlide();
+         this.invalidate(false,true);
          if (this.review && this.review.starlessOnly) this.statistics();
       };
       this.mode.onItemSelected=()=>{
@@ -2046,8 +2074,8 @@ class SCMDialog extends Dialog {
          edited(this.roi.currentItem!==0);
       };
       this.detailScope.onItemSelected=()=>{
-         endSlide();
-         if (scmFilters(this.options()).length) this.invalidate();
+         if (scmFilters(this.options()).length) edited();
+         else endSlide();
       };
       this.maskList.onViewSelected=()=>{
          endSlide();
@@ -2642,7 +2670,17 @@ class SCMDialog extends Dialog {
       this.viewer.refreshPixelReadout();
       this.viewer.setStatusMessage('Original starless    ·    '+this.base.currentView.id);
    }
-   invalidate(refresh=false,starOnly=false,schedule=true,promote=false,goalEdit=false) {
+   queueRefresh(delay=SCM_REFRESH_DELAY) {
+      // Only enabling a detail filter gets the longer delay. Any subsequent
+      // edit replaces that request and uses the ordinary preview timer.
+      const job=this.pending, name=job.starlessOnly ? 'starless' : 'Screen';
+      job.edit=null;
+      this.status.text=delay===SCM_FILTER_DELAY ? 'Adjust filter settings now. Auto preview starts in '+delay+' seconds.' :
+         'Waiting to update the '+name+' preview…';
+      this.refreshTimer.interval=delay;
+      if (!this.heldSlider) this.refreshTimer.start();
+   }
+   invalidate(refresh=false,starOnly=false,schedule=true,promote=false,{goalEdit=false,delay=SCM_INPUT_DELAY}={}) {
       if (this.running) return;
       const base=this.base.currentView, stars=this.stars.currentView;
       const starlessOnly=!this.screenStars.checked;
@@ -2669,9 +2707,8 @@ class SCMDialog extends Dialog {
          }
          this.pending=job;
          const name=starlessOnly ? 'starless' : 'Screen';
-         this.status.text='Waiting to update the '+name+' preview…';
          this.viewer.setStatusMessage('Previous preview · updating '+name+'…');
-         if (!this.heldSlider) this.refreshTimer.start();
+         this.queueRefresh(delay);
          return;
       }
       if (refresh || this.review || this.pending || this.prepared) this.dispose(true,true,promote);
