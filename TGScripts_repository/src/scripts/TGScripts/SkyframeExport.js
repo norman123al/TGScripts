@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin with optional annotations and matching plate-solved views.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "1.0.5"
+#define VERSION "1.0.8"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 1.0.5 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 1.0.8 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '1.0.5', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '1.0.8', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  Choose whether to open matching views in Save JPEG.';
 const SF_RAD = Math.PI / 180;
@@ -566,6 +566,7 @@ class SkyframeCatalogLayer extends CatalogLayer {
    Draw(g,metadata,bounds,win,engine,entities) {
       this.pixelsPerDegree = metadata.scalingFactor/metadata.resolution;
       this.smallMarker = engine.smallSizeThreshold;
+      this.drawingShadow = engine.shadowPass;
       super.Draw(g,metadata,bounds,win,engine,entities);
       // Apply manual positions after optimization, before the engine draws
       // leader lines, text and shadows. Only record labels that survived.
@@ -588,16 +589,23 @@ class SkyframeCatalogLayer extends CatalogLayer {
       for (let i=first;i<entities.length;++i) {
          const label = entities[i];
          if (ellipse && this.outside) label.objectRadius = radius;
+         // Shadows repeat the same records in a separate entity array.
+         // Count each candidate only in the main placement pass.
+         if (this.drawingShadow) continue;
          const key = [this.catalogId,object.posRD.x.toFixed(7),object.posRD.y.toFixed(7),field,align,i-first].join('|');
-         // Catalog aliases can share the same position. Use the record's
-         // original designation, independent of the displayed field.
-         label.skyKey = key+'|'+(object.name || label.text);
-         if (this.placement.moves.has(key)) {
-            // Older instances omitted the designation. Only apply an old
-            // offset if exactly one candidate can claim it.
-            label.legacyKey = key;
-            const legacy = this.placement.legacy;
-            legacy.set(key,legacy.has(key) ? null : label.skyKey);
+         const nameKey = key+'|'+(object.name || label.text);
+         // Named stars can share both the designation and coordinates.
+         // Use the catalog numbers even when a different field is shown.
+         label.skyKey = this.catalogId==='stars' ? [nameKey,object.HD,object.HIP].join('|') : nameKey;
+         const {moves,legacy} = this.placement;
+         if (moves.size) {
+            // Older instances used coordinates, then coordinates and name.
+            // Only apply an old offset if a single record can claim it.
+            for (const old of [key,nameKey])
+               if (old!==label.skyKey && moves.has(old)) {
+                  label.legacyKey = old;
+                  legacy.set(old,legacy.has(old) ? null : label.skyKey);
+               }
          }
       }
    }
@@ -1087,14 +1095,18 @@ function sfExport(source,ref,f,options,status,preview=null,confirmOverwrite=null
    const pair = preview || sfPrepare(source,ref,f,limit,status,out.dir,false);
    try {
       sfRequire(pair.key===sfPreviewKey(f,limit),'The frame or JPEG limit changed. Preview again.');
-      // A clean JPEG alone needs no overlay. Leave an existing comparison
-      // intact and skip rendering annotations for direct clean exports.
-      if (openViews || saveAnnotated || pair.annotatedFile)
-         sfSetAnnotation(pair,options.annotate && (openViews || saveAnnotated),ref,f,status,false,options.annotation,saveAnnotated);
+      const cleanOnly = !openViews && !saveAnnotated;
+      if (!cleanOnly)
+         sfSetAnnotation(pair,options.annotate,ref,f,status,false,options.annotation,saveAnnotated);
+      // The canvas can repaint while the completion dialog is open. Publish
+      // the original clean trial without changing the displayed pair's size.
+      const files = cleanOnly ? {...pair.originalClean,win:pair.baseWin,limit} : pair;
       status(saveAnnotated ? 'Saving both JPEGs…' : 'Saving the clean JPEG…');
-      const {win,annotated,width,height,bytes,pixelBytes,pass} = pair;
-      const error = sfCheckView(win,pair,ref,f);
-      if (annotated && (openViews || saveAnnotated)) sfCheckView(annotated,pair,ref,f);
+      const {win,annotated,width,height,bytes,pass} = files;
+      const error = sfCheckView(win,files,ref,f);
+      if (annotated) sfCheckView(annotated,files,ref,f);
+      const image = win.mainView.image;
+      const pixelBytes = image.numberOfSamples*image.bitsPerSample/8;
       if (openViews) {
          win.mainView.id = out.viewId;
          if (annotated) annotated.mainView.id = win.mainView.id+'_annotated';
@@ -1102,10 +1114,12 @@ function sfExport(source,ref,f,options,status,preview=null,confirmOverwrite=null
          if (annotated) annotated.show();
          (annotated || win).bringToFront();
       }
-      sfPublish(pair,out,existing,source.filePath);
-      const annotatedFile = pair.annotatedFile ? {...pair.annotatedFile,jpg:out.annotatedJpg} : null;
-      if (pair.originalClean.jpg===pair.jpg) pair.originalClean = null;
-      pair.jpg = pair.annotatedFile = null;
+      sfPublish(files,out,existing,source.filePath);
+      const annotatedFile = files.annotatedFile ? {...files.annotatedFile,jpg:out.annotatedJpg} : null;
+      // Detach only published files. The preview still owns unused trials.
+      if (pair.originalClean.jpg===files.jpg) pair.originalClean = null;
+      if (pair.jpg===files.jpg) pair.jpg = null;
+      if (annotatedFile) pair.annotatedFile = null;
       const result = {...out,annotatedFile,width,height,bytes,pixelBytes,pass,error};
       if (!openViews) return {...result,viewId:null,win:null,annotated:null};
       // Only visible results belong to the user.
