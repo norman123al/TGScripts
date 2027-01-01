@@ -10,6 +10,11 @@ Use this guide for changes to TGScripts code, documentation, dependencies, and u
 - Use secure network protocols and verify the integrity of downloaded data before use. For each connection, document the trigger, destination, and transmitted fields. Document external programs and file locations outside the installation, including temporary and recovery locations. Obtain explicit, informed consent for personal data collection or transmission, subject to the narrow licensing exception in rule 6.2. Telemetry requires explicit opt-in. Keep ads out of distributed interfaces and documentation. Never obtain unauthorized access, circumvent license protections, or include material from reverse engineering PixInsight. See rules 4.6 and 6.
 - Record the source, version or retrieval date, license, and applicable redistribution terms for each bundled or downloaded third-party component or dataset. Include required notices in the shipped files. Include PCL acknowledgments where applicable. See rules 3.4 and 7.3.
 
+## Reuse of processing results
+
+- Reuse completed results across all scripts in this project. A display change, comparison or toggle between current previews should not repeat image processing. When inputs or settings change, recompute only the steps that depend on the change.
+- Keep reuse safe and memory bounded. Invalidate outdated results, release unused resources, and preserve input validation and output safeguards. When changing a preview or processing pipeline, test repeat interactions and verify that changed inputs and settings still produce fresh results.
+
 ## Update packages
 
 1. Use standard PixInsight installation and update paths. Stage only files owned by TGScripts. Keep package entries in permitted deployment directories. TGScripts uses `src/scripts/TGScripts/` for scripts, libraries, and their signatures and `doc/scripts/<script-id>/` for compiled help. Review every `<remove>` path against files deployed by this repository. See rules 4.1–4.5 and PixInsight’s *Update Repository Reference*.
