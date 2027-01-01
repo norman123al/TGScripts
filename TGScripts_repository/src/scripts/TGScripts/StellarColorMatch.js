@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.19.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.24.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.19.0';
+const SCM_VERSION = '0.24.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -19,7 +19,8 @@ const SCM_WITH_MASK='Starless image with mask';
 const SCM_WITHOUT_MASK='Starless image without mask';
 const SCM_BACKGROUND=1; // Reference list starts with Automatic and Background.
 
-const SCM_TONE={mtf:0.50,detailMask:false,lhe:false,radius:64,contrast:2,lheAmount:0.30,
+const SCM_TONE={maxGain:1.45,desaturate:false,skyAmount:40,lossLimit:0.50,
+   mtf:0.50,detailMask:false,lhe:false,radius:64,contrast:2,lheAmount:0.30,
    usm:false,sigma:2,usmAmount:0.35,
    lct:false,lctAmount:0.25,edge:0.15,minScale:2,maxScale:64,midtones:0.50,noise:0,protect:true,
    multiscale:false,transform:0,firstLayer:2,lastLayer:3,bias:0.10,dering:true};
@@ -30,7 +31,7 @@ function scmDefaults() {
    return { auto:true, relative:1, gain:1, green:0.80, magenta:0.80, roi:null, background:false, optimize:0, goal:0.70, mask:null,
       ...SCM_TONE };
 }
-function scmUsesMask(o) { return o.optimize===2 || (scmFilters(o).length>0 && o.detailMask); }
+function scmUsesMask(o) { return o.desaturate || o.optimize===2 || (scmFilters(o).length>0 && o.detailMask); }
 function scmCheck(ok,message) { if (!ok) throw new Error(message); }
 function scmValid(v) { return v && !v.isNull; }
 function scmClose(w) { if (scmValid(w)) w.forceClose(); }
@@ -49,8 +50,9 @@ function scmSettingsIssue(o,activeOnly=false) {
    if ((!activeOnly || o.lct) && o.minScale>o.maxScale)
       return 'The minimum Laplacian scale must be at most the maximum scale.';
    const valid=(x,low,high)=>Number.isFinite(x) && x>=low && x<=high;
-   const ok=[o.auto,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.multiscale,o.dering,o.background].every(x=>typeof x==='boolean') &&
+   const ok=[o.auto,o.desaturate,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.multiscale,o.dering,o.background].every(x=>typeof x==='boolean') &&
       !(o.background && o.roi) &&
+      valid(o.maxGain,1,3) && valid(o.skyAmount,0,100) && valid(o.lossLimit,0,10) &&
       valid(o.mtf,0.01,0.99) && Number.isInteger(o.radius) && valid(o.radius,16,512) &&
       [0,1].includes(o.transform) && valid(o.bias,0.01,0.50) &&
       [o.firstLayer,o.lastLayer].every(n=>Number.isInteger(n) && valid(n,1,6)) &&
@@ -333,10 +335,11 @@ function scmSample(image,roi,reference,progress,optimize=false) {
 
 // Estimate the full-strength change before applying any user mask. Gray
 // weights then attenuate that change without a compensating increase in gain.
-function scmStarlessGain(ref,goal,progress) {
+function scmStarlessGain(ref,goal,progress,maxGain=1.45) {
    if (ref.count<24 || ref.p90<0.03 || Math.abs(ref.p90-goal)<0.01) return 1;
    const values=new Float64Array(ref.count);
-   let low=0.65, high=1.45, best=1, error=Math.abs(ref.p90-goal);
+   // An upper limit must not change the search for a reduction.
+   let low=0.65, high=goal>ref.p90 ? maxGain : 1.45, best=1, error=Math.abs(ref.p90-goal);
    for (let j=0;j<9;++j) {
       progress();
       const gain=(low+high)/2;
@@ -349,7 +352,16 @@ function scmStarlessGain(ref,goal,progress) {
       if (q<goal) low=gain;
       else high=gain;
    }
-   return Math.round(100*best)/100;
+   return Math.min(maxGain,Math.round(100*best)/100);
+}
+
+function scmGoalGain(fit,goal,progress,maxGain) {
+   if (goal!==fit.goal || maxGain!==fit.maxGain) {
+      fit.gain=scmStarlessGain(fit.ref,goal,progress,maxGain);
+      fit.goal=goal;
+      fit.maxGain=maxGain;
+   }
+   return fit.gain;
 }
 
 // Match Image.assign's native conversion for both RGB restoration and
@@ -592,38 +604,153 @@ function scmSolve(ref,field,floor,o,progress) {
 // Compute changes in sample space, before rendering or drawing the ROI.
 // The display stretch is derived only from nonzero changes. Reserve black
 // for exact equality even when the gain or mask weight is very small.
+function scmStretchDifference(delta,stats,progress,bytes=null) {
+   stats.white=0;
+   if (!stats.changed) return bytes || delta;
+   const hist=new Uint32Array(4097);
+   // Nearly all samples in a large image land between two table entries
+   // that round to the same bin or display level. Both curves are monotone.
+   // Evaluate the original formula whenever a boundary could intervene.
+   const n=65536, fast=stats.changed>=4*n;
+   const binFor=d=>Math.max(0,4096+Math.ceil(32*Math.log2(d)));
+   const bins=fast ? new Uint16Array(n+1) : null, k=n/stats.peak;
+   if (fast) for (let j=1;j<=n;++j) bins[j]=binFor(j/k);
+   for (let i=0;i<delta.length;++i) {
+      if ((i & 1048575)===0) progress();
+      const d=delta[i];
+      if (d>0) {
+         const j=Math.floor(d*k);
+         ++hist[fast && j>0 && j<n && bins[j]===bins[j+1] ? bins[j] : binFor(d)];
+      }
+   }
+   let bin=0, rank=Math.ceil(0.995*stats.changed);
+   while (bin<4096 && rank>hist[bin]) rank-=hist[bin++];
+   stats.white=Math.min(stats.peak,2**((bin-4096)/32));
+   const scale=0.85/Math.asinh(100);
+   const tone=d=>0.15+scale*Math.asinh(100*Math.min(1,d/stats.white));
+   if (fast) {
+      const result=bytes || delta;
+      // Image.setSamples converts float samples natively. Leave ties to
+      // PixInsight, including values within roundoff of an 8-bit boundary.
+      const level=d=>{
+         const v=255*tone(d);
+         if (!bytes && Math.abs(v-Math.floor(v)-0.5)<0.0001) return 0;
+         return Math.round(v);
+      };
+      const levels=new Uint8Array(n+1), factor=n/stats.white;
+      for (let j=0;j<=n;++j) levels[j]=level(j/factor);
+      for (let i=0;i<delta.length;++i) {
+         if ((i & 1048575)===0) progress();
+         const d=delta[i];
+         if (d>0) {
+            const j=Math.floor(d*factor);
+            const code=j>=n ? 255 : levels[j]===levels[j+1] ? levels[j] : 0;
+            if (bytes) result[i]=code || level(d);
+            else result[i]=code ? code/255 : tone(d);
+         }
+      }
+      return result;
+   }
+   for (let i=0;i<delta.length;++i) {
+      if ((i & 1048575)===0) progress();
+      if (delta[i]>0) {
+         const v=tone(delta[i]);
+         if (bytes) bytes[i]=Math.round(255*v);
+         else delta[i]=v;
+      }
+   }
+   return bytes || delta;
+}
+function scmSkyDifference(map,w,h) {
+   const gray=new Image(w,h,1,ColorSpace.Gray,8,PixelSampleType.Integer);
+   try {
+      gray.setSamples(map);
+      return gray.render();
+   } finally { gray.free(); }
+}
 function scmDifference(delta,width,height,stats,progress,review) {
    const gray=new Image(width,height,1,ColorSpace.Gray,8,PixelSampleType.Integer);
    try {
-      stats.white=0;
-      if (stats.changed) {
-         const hist=new Uint32Array(4097);
-         for (let i=0;i<delta.length;++i) {
-            if ((i & 1048575)===0) progress();
-            if (delta[i]>0) ++hist[Math.max(0,4096+Math.ceil(32*Math.log2(delta[i])))];
-         }
-         let bin=0, rank=Math.ceil(0.995*stats.changed);
-         while (bin<4096 && rank>hist[bin]) rank-=hist[bin++];
-         stats.white=Math.min(stats.peak,2**((bin-4096)/32));
-         const scale=0.85/Math.asinh(100);
-         for (let i=0;i<delta.length;++i) {
-            if ((i & 1048575)===0) progress();
-            if (delta[i]>0) delta[i]=0.15+scale*Math.asinh(100*Math.min(1,delta[i]/stats.white));
-         }
-      }
-      gray.setSamples(delta);
+      gray.setSamples(scmStretchDifference(delta,stats,progress));
       const bitmap=gray.render();
       // Keep the 8-bit source for the stage cache, not a second RGBA bitmap.
       if (review.cacheDifference) review.gray=gray;
       return bitmap;
    } finally { if (review.gray!==gray) gray.free(); }
 }
-function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null) {
+// Define the two populations before choosing a cutoff. Even the faintest
+// nonzero mask samples count as foreground, each with the same weight.
+// Bin their optimized HSV saturation, using the lower edge of each bin
+// for a conservative bound on how much color the fade can remove.
+const SCM_SKY_CUTOFF=0.05;
+function scmSkyProfile(im,mask,progress) {
+   const bins=new Float64Array(4096);
+   const w=im.width,rows=Math.max(1,Math.floor(196608/w));
+   const [m,r,g,b]=Array.from({length:4},()=>new Float64Array(w*rows));
+   let count=0,sum=0;
+   for (let y=0;y<im.height;y+=rows) {
+      progress();
+      const end=Math.min(y+rows,im.height), rect=new Rect(0,y,w,end), n=w*(end-y);
+      mask.getSamples(m,rect,0);
+      let colors=false;
+      for (let i=0;i<n;++i) {
+         const weight=scmMaskWeight(m,i);
+         if (!weight) continue;
+         if (!colors) {
+            im.getSamples(r,rect,0); im.getSamples(g,rect,1); im.getSamples(b,rect,2);
+            colors=true;
+         }
+         const sat=scmSat(r[i],g[i],b[i]);
+         ++count; sum+=sat;
+         if (weight<SCM_SKY_CUTOFF)
+            bins[Math.floor(weight/SCM_SKY_CUTOFF*bins.length)]+=sat;
+      }
+   }
+   return {bins,count,sum};
+}
+function scmSkyWeight(m,cutoff) {
+   if (m===0) return 1;
+   if (m>=cutoff) return 0;
+   const t=m/cutoff;
+   return 1-t*t*(3-2*t);
+}
+function scmSkyPlan(profile,o,bits) {
+   const {sum,count,bins}=profile, amount=o.skyAmount/100, limit=o.lossLimit/100;
+   // Shrinking RGB about luma by k retains at least k times the original
+   // HSV saturation since the peak channel can only decrease. Allow for
+   // rounding to working precision. Only the small histogram is searched.
+   const budget=limit*sum-count*(bits===32 ? 1e-6 : 1e-14);
+   const fits=cutoff=>{
+      let bound=0;
+      for (let i=0;i<bins.length;++i) {
+         const m=SCM_SKY_CUTOFF*i/bins.length;
+         if (m>=cutoff) break;
+         bound+=bins[i]*scmSkyWeight(m,cutoff);
+      }
+      return amount*bound<=budget;
+   };
+   let cutoff=SCM_SKY_CUTOFF;
+   if (amount && count && !fits(cutoff)) {
+      let lo=0,hi=cutoff;
+      for (let k=0;k<20;++k) {
+         const mid=(lo+hi)/2;
+         if (fits(mid)) lo=mid; else hi=mid;
+      }
+      cutoff=lo;
+   }
+   return {amount,limit,cutoff};
+}
+function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null,plan=null) {
    if (gain===1 && !mask && !review) return;
    const im=view.image, total=im.width*im.height, single=im.bitsPerSample===32;
    const delta=review ? new Float32Array(total) : null;
+   // Without earlier edits both comparisons are identical. Otherwise record
+   // just the last color step in the same pass, before display quantization.
+   const skyDelta=plan && review && review.frames[SCM_PRE_SKY] ? new Float32Array(total) : null;
+   let skyChanged=0,skyPeak=0;
    let offset=0, changed=0, peakChange=0, sumBefore=0, sumAfter=0, sumAbs=0, peakAbs=0;
    let increased=0, decreased=0, protectedCount=0, highBefore=0, highAfter=0;
+   let fg=0,fgBefore=0,fgAfter=0,bgBefore=0,bgAfter=0;
    const sources=original ? scmOriginalRGB(original,im.bitsPerSample) : [];
    if (mask) sources.push([mask,0]);
    scmStrips(view,sources,progress,(buf,n)=>{
@@ -635,7 +762,15 @@ function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null)
          const x=r[i], z=g[i], t=b[i], peak=Math.max(x,z,t), lo=Math.min(x,z,t);
          if (!(peak<=1 && lo>=0) || (original && !(Math.min(oldR,oldG,oldB)>=0 && Math.max(oldR,oldG,oldB)<=1)))
             throw new Error('Use finite samples in [0, 1].');
-         if (weight && gain!==1 && peak>floor && peak>lo) {
+         if (plan) {
+            const amount=plan.amount*scmSkyWeight(weight,plan.cutoff);
+            if (amount && peak>lo) {
+               const y=scmLuma(x,z,t), k=1-amount;
+               r[i]=y+k*(x-y);
+               g[i]=y+k*(z-y);
+               b[i]=y+k*(t-y);
+            }
+         } else if (weight && gain!==1 && peak>floor && peak>lo) {
             const y=scmLuma(x,z,t);
             const k=1+weight*(scmScale(gain,scmRoom(y,lo,peak),peak,floor)-1);
             if (k!==1) {
@@ -650,7 +785,23 @@ function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null)
          const R=single ? Math.fround(r[i]) : r[i], G=single ? Math.fround(g[i]) : g[i],
                B=single ? Math.fround(b[i]) : b[i];
          const d=Math.max(Math.abs(R-oldR),Math.abs(G-oldG),Math.abs(B-oldB));
-         const before=scmSat(oldR,oldG,oldB), after=scmSat(R,G,B);
+         const same=x===oldR && z===oldG && t===oldB;
+         const prior=peak>0 ? (peak-lo)/peak : 0;
+         const before=same ? prior : scmSat(oldR,oldG,oldB), after=d>0 ? scmSat(R,G,B) : before;
+         // Measure this step alone against the already optimized layer.
+         // The overall difference still compares the final result to the input.
+         if (plan) {
+            if (skyDelta) {
+               const change=same ? d : Math.max(Math.abs(R-x),Math.abs(G-z),Math.abs(B-t));
+               if (change>0) {
+                  skyDelta[offset+i]=Math.max(1e-38,change);
+                  ++skyChanged;
+                  skyPeak=Math.max(skyPeak,change);
+               }
+            }
+            if (weight>0) { ++fg; fgBefore+=prior; fgAfter+=after; }
+            else { bgBefore+=prior; bgAfter+=after; }
+         }
          sumBefore+=before; sumAfter+=after;
          if (before>=0.95) ++highBefore;
          if (after>=0.95) ++highAfter;
@@ -670,8 +821,26 @@ function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null)
    if (review) {
       const stats=review.changes={total,changed,peak:peakChange,protectedCount,increased,decreased,
          meanBefore:sumBefore/total,meanAfter:sumAfter/total,meanAbs:sumAbs/total,peakAbs,highBefore,highAfter};
+      if (plan) {
+         const bg=total-fg;
+         const loss=fgBefore ? Math.max(0,1-fgAfter/fgBefore) : 0;
+         scmCheck(loss<=plan.limit,'Foreground saturation loss exceeds the limit. Set Max loss to zero for full protection.');
+         stats.sky={...plan,fg,bg,loss,fgBefore:fg ? fgBefore/fg : null,fgAfter:fg ? fgAfter/fg : null,
+            bgBefore:bg ? bgBefore/bg : null,bgAfter:bg ? bgAfter/bg : null};
+      }
       progress('Rendering the starless difference');
       review.frames[SCM_DIFF]=scmDifference(delta,im.width,im.height,stats,progress,review);
+      if (skyDelta) {
+         progress('Measuring the background difference');
+         // Share one immutable byte per pixel across previews. Only the first
+         // display needs an RGBA bitmap, even after switching Screen modes.
+         stats.sky.changed=skyChanged;
+         stats.sky.peak=skyPeak;
+         review.skyMap=new Uint8Array(total);
+         scmStretchDifference(skyDelta,stats.sky,progress,review.skyMap);
+      } else if (plan) {
+         Object.assign(stats.sky,{changed,peak:stats.peak,white:stats.white});
+      }
    }
 }
 function scmBitmap(w) {
@@ -766,9 +935,13 @@ class SCMCache {
          this.size-=entry.size;
          entry.image.free();
          if (entry.diff) entry.diff.free();
+         if (entry.before) entry.before.clear();
       }
    }
-   clear() { for (const name of this.items.keys()) this.remove(name); }
+   clear() {
+      this.fit=this.profile=null;
+      for (const name of this.items.keys()) this.remove(name);
+   }
    get(name,key) {
       const entry=this.items.get(name);
       if (!entry || entry.key!==key) return null;
@@ -781,11 +954,23 @@ class SCMCache {
       this.remove(name);
       const size=src.width*src.height*(src.numberOfChannels*src.bitsPerSample/8+(diff ? 1 : 0));
       if (size>this.limit) return false;
+      // Prefer keeping both RGB stages to retaining the intermediate
+      // difference map. It can be rendered again if the user switches off.
+      const plain=this.items.get('starless');
+      if (name==='background' && plain && plain.diff && plain.size+size>this.limit) {
+         const bytes=plain.diff.width*plain.diff.height;
+         plain.diff.free(); plain.diff=null;
+         plain.size-=bytes; this.size-=bytes;
+      }
       while (this.size+size>this.limit) this.remove(this.items.keys().next().value);
       const image=new Image(src.width,src.height,src.numberOfChannels,src.colorSpace,src.bitsPerSample,PixelSampleType.Float);
       try {
          image.assign(src);
-         this.items.set(name,{key,image,diff,size,...values});
+         // The background stage shares one comparison bitmap with the
+         // review. A separate Bitmap handle survives disposal of either.
+         const entry={key,image,diff,size,...values};
+         if (entry.before) entry.before=new Bitmap(entry.before);
+         this.items.set(name,entry);
          this.size+=size;
          return true;
       } catch(e) { image.free(); throw e; }
@@ -844,22 +1029,38 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
       const keyFor=(v,index)=>cache ? scmInputKey(v,r.inputs ? r.inputs[index].fingerprint :
          scmFingerprint(v,progress)) : '';
       const imageKey=keyFor(a,0), maskKey=scmUsesMask(o) ? keyFor(o.mask,2) : '';
-      const detailKey=JSON.stringify([imageKey,o.detailMask ? maskKey : '',o.lhe,o.radius,o.contrast,o.lheAmount,
+      const detailKey=JSON.stringify([imageKey,o.detailMask && scmFilters(o).length ? maskKey : '',o.lhe,o.radius,o.contrast,o.lheAmount,
          o.lct,o.lctAmount,o.minScale,o.maxScale,o.noise,o.midtones,o.protect,o.edge,
          o.multiscale,o.transform,o.firstLayer,o.lastLayer,o.bias,o.dering,o.usm,o.sigma,o.usmAmount]);
       const rect=o.roi;
-      const skyKey=JSON.stringify([detailKey,o.optimize,o.goal,o.optimize===2 ? maskKey : '',
+      // P90 is a request. Only the solved gain affects the pixels. Keep the
+      // measured rays for the last full-precision input, detail and region.
+      const basis=JSON.stringify([detailKey,o.optimize,o.optimize===2 ? maskKey : '',
          rect && [rect.x0,rect.y0,rect.x1,rect.y1]]);
+      const fit=o.optimize && cache && cache.fit && cache.fit.key===basis ? cache.fit : null;
+      let plainKey,profileKey,skyKey,baseGain=1;
+      const setKeys=gain=>{
+         baseGain=gain;
+         plainKey=JSON.stringify([basis,gain]);
+         profileKey=JSON.stringify([plainKey,maskKey]);
+         skyKey=o.desaturate ? JSON.stringify([profileKey,o.skyAmount,o.lossLimit]) : plainKey;
+      };
+      if (!o.optimize) setKeys(1);
+      else if (fit) setKeys(scmGoalGain(fit,o.goal,progress,o.maxGain));
+      const stage=o.desaturate ? 'background' : 'starless';
       const original=a.image;
       let sky=original;
       const detail=scmFilters(o).length>0;
       // Promote an already reviewed starless image directly, even if it is
       // larger than the stage cache. Compare the full input fingerprints first.
-      const promote=cache && prior && prior.skyKey===skyKey && (!prior.optimized || scmValid(prior.optimized));
-      const done=!promote && cache && (o.optimize || detail) && cache.get('starless',skyKey);
-      if (!promote && !done) progress('Measuring the starless reference');
-      const initial=promote ? prior.initial : done ? done.initial : scmSample(sky,o.roi,true,progress,!!o.optimize && !detail);
-      let ref=initial, baseGain=1, luminance=null;
+      const promote=cache && prior && skyKey && prior.skyKey===skyKey && (!prior.optimized || scmValid(prior.optimized));
+      const cached=!promote && cache && (o.desaturate || o.optimize || detail) && cache.get(stage,skyKey);
+      const done=cached && cached.diff ? cached : null;
+      const prepared=!promote && !done && cache && (o.optimize || detail) && cache.get('starless',plainKey);
+      const known=promote ? prior : done || prepared;
+      if (!known && !fit) progress('Measuring the starless reference');
+      const initial=known ? known.initial : fit ? fit.initial : scmSample(sky,o.roi,true,progress,!!o.optimize && !detail);
+      let ref=initial, luminance=null;
       const skyBits=scmWorkingBits(sky);
       const bits=starlessOnly ? skyBits : Math.max(skyBits,scmWorkingBits(s.image));
       if (promote) {
@@ -870,44 +1071,90 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          prior.optimized=null;
          if (r.optimized) sky=r.optimized.mainView.image;
          r.changes=prior.changes;
+         r.skyMap=prior.skyMap;
          ({baseGain,luminance}=prior.stats);
          ref=prior.ref;
-      } else if (o.optimize || detail) {
+      } else if (o.optimize || detail || o.desaturate) {
          // Keep both starless previews identical even with 64-bit stars.
-         const filtered=!done && detail && cache && cache.get('detail',detailKey);
-         r.optimized=scmCopy(a,'OptimizedStarless',skyBits,done ? done.image : filtered ? filtered.image : original);
+         const filtered=!known && detail && cache && cache.get('detail',detailKey);
+         const source=known || filtered;
+         r.optimized=scmCopy(a,'OptimizedStarless',skyBits,source ? source.image : original);
          const base=r.optimized.mainView;
          sky=base.image;
          if (done) {
             progress('Reusing processed starless image');
             ({luminance,baseGain,ref}=done);
             r.changes={...done.changes};
+            r.skyMap=done.skyMap;
             r.frames[SCM_DIFF]=done.diff.render();
+            if (done.before) r.frames[SCM_PRE_SKY]=new Bitmap(done.before);
          } else {
-            if (filtered) {
+            if (prepared) {
+               progress('Reusing starless color before background desaturation');
+               ({luminance,baseGain}=prepared);
+            } else if (filtered) {
                progress('Reusing starless luminance');
                luminance=filtered.luminance;
             } else if (detail) {
                luminance=scmDetail(base,original,o,progress);
                if (cache && o.optimize) cache.put('detail',detailKey,sky,{luminance});
             }
-            if (o.optimize) {
+            if (!prepared && o.optimize) {
                progress('Optimizing starless color');
-               if (detail) ref=scmSample(sky,o.roi,true,progress,true);
-               baseGain=scmStarlessGain(ref,o.goal,progress);
+               if (fit) ref=fit.ref;
+               else {
+                  if (detail) ref=scmSample(sky,o.roi,true,progress,true);
+                  setKeys(scmStarlessGain(ref,o.goal,progress,o.maxGain));
+                  if (cache) cache.fit={key:basis,initial,ref,goal:o.goal,maxGain:o.maxGain,gain:baseGain};
+               }
             }
+            const colorMask=o.optimize===2 ? o.mask.image : null;
             r.cacheDifference=!!cache;
-            scmAdjust(base,baseGain,ref.floor,progress,o.optimize===2 ? o.mask.image : null,r,detail ? original : null);
+            if (o.desaturate) {
+               if (!prepared && (detail || o.optimize)) {
+                  if (o.optimize) scmAdjust(base,baseGain,ref.floor,progress,colorMask);
+                  if (cache) cache.put('starless',plainKey,sky,{luminance,baseGain,initial:{...initial,rays:null}});
+               }
+               // Capture the exact processed RGB before the single color
+               // pass. It must survive eviction of the full-precision stage.
+               // With no earlier edits, Original starless is already that view.
+               if (detail || o.optimize) {
+                  const last=cache && cache.items.get('background');
+                  r.frames[SCM_PRE_SKY]=last && last.before && last.beforeKey===plainKey ?
+                     new Bitmap(last.before) : scmReference(base,o.roi,a.window);
+               }
+               const mask=o.mask.image;
+               let profile=cache && cache.profile;
+               if (!profile || profile.key!==profileKey) {
+                  progress('Measuring foreground saturation');
+                  profile={key:profileKey,...scmSkyProfile(sky,mask,progress)};
+                  if (cache) cache.profile=profile;
+               }
+               const plan=scmSkyPlan(profile,o,skyBits);
+               progress('Desaturating the starless background');
+               scmAdjust(base,1,0,progress,mask,r,original,plan);
+            } else {
+               scmAdjust(base,prepared ? 1 : baseGain,ref.floor,progress,colorMask,r,detail || prepared ? original : null);
+            }
             ref=scmSample(sky,o.roi,true,progress);
             if (cache) {
                const values={luminance,baseGain,ref,initial:{...initial,rays:null},changes:r.changes};
-               if (!cache.put('starless',skyKey,sky,values,r.gray)) r.gray.free();
+               if (r.frames[SCM_PRE_SKY]) {
+                  values.before=r.frames[SCM_PRE_SKY];
+                  values.beforeKey=plainKey;
+                  values.skyMap=r.skyMap;
+               }
+               if (!cache.put(stage,skyKey,sky,values,r.gray)) r.gray.free();
                r.gray=null;
             }
          }
       }
+      if (o.optimize && cache) {
+         r.fit=cache.fit;
+         if (starlessOnly) r.inputKeys=[imageKey,maskKey];
+      }
       r.stats={starlessCheck,starsCheck,baseGain,initial:initial.sat,initialP90:initial.p90,finalP90:ref.p90,
-         initialCount:initial.count,reference:ref.sat,referenceCount:ref.count,goal:o.optimize ? o.goal : null,
+         initialCount:initial.count,reference:ref.sat,referenceCount:ref.count,goal:o.optimize ? o.goal : null,maxGain:o.optimize ? o.maxGain : null,
          masked:o.optimize===2,background:o.background,region:o.roi || null,luminance};
       if (starlessOnly) {
          r.skyKey=skyKey;
@@ -1160,9 +1407,11 @@ function scmReadInstance() {
    }
 }
 
-const SCM_BASE=3, SCM_OPT=4, SCM_DIFF=5, SCM_RAW_STARS=6;
+const SCM_BASE=3, SCM_OPT=4, SCM_DIFF=5, SCM_RAW_STARS=6, SCM_PRE_SKY=7, SCM_SKY_DIFF=8;
 const SCM_FRAMES=['Matched Screen','Original Screen','Adjusted stars','Original starless',
-   'Optimized starless','Starless difference','Original stars'];
+   'Optimized starless','Starless difference','Original stars','Before desaturation','Background difference'];
+function scmDifferenceFrame(i) { return i===SCM_DIFF || i===SCM_SKY_DIFF; }
+function scmSkyComparison(i) { return i===SCM_PRE_SKY || i===SCM_SKY_DIFF; }
 // The dialog owns temporary choices. Only its confirmation can commit a result.
 function scmOverlapLabel(parent) {
    const label=scmLabel(parent,'');
@@ -1337,9 +1586,9 @@ class SCMDialog extends Dialog {
       // A new edit elsewhere ends a missed drag even if the old slider
       // stays enabled. Keep updates from the drag itself deferred. A plain
       // sync or internal invalidation is not evidence of a mouse release.
-      const edited=(refresh=false,starOnly=false,slider=null)=>{
+      const edited=(refresh=false,starOnly=false,slider=null,goalEdit=false)=>{
          if (this.heldSlider!==slider) endSlide();
-         this.invalidate(refresh,starOnly);
+         this.invalidate(refresh,starOnly,true,false,goalEdit);
       };
       const number=(parent,label,min,max,tip,starOnly=false,integer=false)=>{
          const c=new NumericControl(parent);
@@ -1384,7 +1633,7 @@ class SCMDialog extends Dialog {
             try { return evaluate.call(c); }
             finally { evaluating=false; }
          };
-         c.onValueUpdated=()=>edited(false,starOnly,evaluating ? null : slider);
+         c.onValueUpdated=()=>edited(false,starOnly,evaluating ? null : slider,c===this.goal || c===this.maxGain);
          return field(parent,label,c,tip);
       };
       let g=group('Nonlinear RGB inputs and mask');
@@ -1398,7 +1647,7 @@ class SCMDialog extends Dialog {
       };
       this.base=viewList('Starless','Finished, stretched starless RGB image. An STF alone does not stretch the image data. Selecting both layers checks for matching star peaks before processing.');
       this.stars=viewList('Stars','Aligned stars on black, stretched for Screen combination. Both images must have the same dimensions.');
-      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. The first mask in a portable preset respects your saved choices and subsequent edits. Black protects and white allows the full change. The mask is read-only. Stars and Screen are never masked.',scmGray);
+      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. The first mask in a portable preset respects your saved choices and subsequent edits. Black protects against detail and saturation optimization. Background desaturation uses the opposite polarity with automatic foreground protection. The mask is read-only. Stars and Screen are never masked.',scmGray);
       this.overlap=null;
       this.overlapLabel=scmOverlapLabel(g);
       addRow(g,this.overlapLabel);
@@ -1425,23 +1674,6 @@ class SCMDialog extends Dialog {
          this.settings.addPage(p,name);
          return p;
       };
-      this.starlessTab=0;
-      section=page('Starless color');
-      const color=section;
-      color.onShow=()=>{ this.starlessTab=0; fitPage(color); };
-      g=group('Starless saturation');
-      this.roi=field(g,'Reference',new ComboBox(g),
-         'Automatic measures bright structure. Background finds a dark, even patch without a PixInsight preview. You can also choose a named preview. With Optimize off, this reference sets the automatic star target. With Optimize on, it guides starless saturation and the stars use the whole optimized image.');
-      this.optimize=field(g,'Optimize',new ComboBox(g),
-         'Selecting a mask turns on masked saturation optimization by default. Choose Off to leave saturation unchanged or Starless image without mask for full coverage.');
-      this.goal=number(g,'P90 goal',0.15,0.95,'Desired 90th percentile of starless HSV saturation at full strength. Gain is limited to 0.65–1.45. A mask can reduce the change.');
-      section.sizer.addStretch();
-      section=page('Starless detail');
-      const detail=section;
-      detail.onShow=()=>{ this.starlessTab=1; fitPage(detail); };
-      g=group('Starless luminance only');
-      this.detailScope=field(g,'Apply to',new ComboBox(g),
-         'A selected mask limits starless luminance adjustments by default. Choose Starless image without mask for full coverage. Selecting a mask leaves the filter switches unchanged.');
       const toggle=(parent,label,tip)=>{
          const box=new CheckBox(parent);
          box.text=label;
@@ -1450,6 +1682,35 @@ class SCMDialog extends Dialog {
          parent.sizer.add(box);
          return box;
       };
+      this.starlessTab=0;
+      section=page('Starless color');
+      const color=section;
+      color.onShow=()=>{ this.starlessTab=0; fitPage(color); };
+      g=group('Starless saturation');
+      this.roi=field(g,'Reference',new ComboBox(g),
+         'Automatic measures bright structure. Background finds a dark, even patch without a PixInsight preview. You can also choose a named preview. With Optimize off, this reference sets the automatic star target. With Optimize on, it guides starless saturation and the stars use the whole optimized image.');
+      this.optimize=field(g,'Optimize',new ComboBox(g),
+         'Selecting a mask turns on masked saturation optimization by default. Choose Off to skip foreground optimization or Starless image without mask for full coverage. Background desaturation is independent.');
+      this.goal=number(g,'P90 goal',0.15,0.95,'Desired 90th percentile of starless HSV saturation at full strength. The mask and available color range can reduce the effect. Goals that produce the same gain reuse the preview.');
+      this.maxGain=number(g,'Max gain ×',1,3,'Upper limit for starless saturation optimization. At 1.45× the distance from gray can increase by up to 45% before masking and color protection. Raising this limit can amplify color noise. At 1.00× only reductions are possible.');
+      this.skyGroup=g=group('Background color');
+      this.desaturate=toggle(g,'Desaturate background',
+         'Reduce color in the starless background after detail and saturation optimization, before matching stars. Black mask pixels receive the full amount. The mask and stars are unchanged.');
+      this.skyAmount=number(g,'Amount %',0,100,
+         'Percentage of background color to remove at constant RGB luma. At 40%, black mask pixels keep 60% of their color. At 100% they become gray.',false,true);
+      this.lossLimit=number(g,'Max loss %',0,10,
+         'Maximum relative drop in mean HSV saturation over all nonzero mask pixels, measured against the optimized foreground. The protection threshold automatically decreases from 0.05 as needed. Zero protects every nonzero mask pixel.');
+      this.showSkyGroup=selected=>{
+         this.skyGroup.visible=selected;
+         if (color.visible) { color.ensureLayoutUpdated(); fitPage(color); }
+      };
+      section.sizer.addStretch();
+      section=page('Starless detail');
+      const detail=section;
+      detail.onShow=()=>{ this.starlessTab=1; fitPage(detail); };
+      g=group('Starless luminance only');
+      this.detailScope=field(g,'Apply to',new ComboBox(g),
+         'A selected mask limits starless luminance adjustments by default. Choose Starless image without mask for full coverage. Selecting a mask leaves the filter switches unchanged.');
       this.filters=new TabBox(section);
       section.sizer.add(this.filters);
       const filterPage=name=>{
@@ -1538,11 +1799,12 @@ class SCMDialog extends Dialog {
          if (!this.split.enabled) return;
          this.setBlinking(false);
          // The frame selector follows the left side, including after a swap.
-         this.display(this.split.checked ? this.splitFrames()[0] : this.current);
-      },'Split view. Drag the divider to compare original and processed images. Play or Step swaps sides. Turn off to show the left image alone.');
+         this.display(this.split.checked ? this.splitFrames()[0] : this.current,!this.split.checked);
+      },'Split view. Drag the divider to compare the selected pair. Play or Step swaps sides. Turn off to show the left image alone.');
       this.split.checkable=true;
       this.divider=0.5;
       this.installDivider();
+      this.installPixelReadout();
       // PixInsight supplies the title-bar + only in contained window mode.
       if (!CoreApplication.isContainedMode) {
          this.expand=scmIcon(this.viewer,':/icons/add.png',()=>this.toggleSize(),
@@ -1559,7 +1821,7 @@ class SCMDialog extends Dialog {
          this.display(this.indices[i]);
          if (this.blinking) this.setBlinking(true);
       };
-      this.frame.toolTip='Choose the displayed frame or the left side of Split view. Original starless and Starless difference each blink against Optimized starless.';
+      this.frame.toolTip='Choose the displayed frame or the left side of Split view. Before desaturation isolates the background correction. Background difference amplifies that correction alone. Starless difference shows all starless changes.';
       this.counterpart=scmLabel(right,'');
       this.counterpart.setFixedWidth(Math.max(...SCM_FRAMES.map(name=>this.font.width('↔ '+name)))+Math.ceil(8*scale));
       this.counterpart.toolTip='Play and Step switch between the selected image and this comparison image.';
@@ -1797,9 +2059,13 @@ class SCMDialog extends Dialog {
          'Saved mask unavailable. Enabled adjustments use the full starless image. ' : '';
       // Even Off and Full image are explicit choices. Keep both scopes until
       // the first mask is selected, including edits made in the meantime.
-      this.presetMask=saved.portable ? {optimize:saved.optimize,detailMask:saved.detailMask} : null;
+      const needsMask=saved.desaturate && !scmGray(this.maskList.currentView);
+      this.presetMask=saved.portable || needsMask ?
+         {optimize:saved.optimize,detailMask:saved.detailMask,desaturate:saved.desaturate} : null;
       if (saved.portable && (saved.optimize===2 || saved.detailMask))
          this.maskNotice='Portable preset uses the full image until you select a mask. ';
+      if (needsMask) this.maskNotice='Background desaturation waits for a mask. '+
+         (saved.optimize===2 || (saved.detailMask && scmFilters(saved).length) ? 'Other adjustments use the full image. ' : '');
       this.loadAdjustments(saved);
       this.autoPreview.checked=saved.autoPreview!==false;
       this.screenStars.checked=saved.screenStars!==false && scmRGB(this.base.currentView) && scmRGB(this.stars.currentView);
@@ -1848,6 +2114,8 @@ class SCMDialog extends Dialog {
       this.optimize.currentItem=selected ? o.optimize : Math.min(o.optimize,1);
       this.detailScope.currentItem=selected && o.detailMask ? 1 : 0;
       this.detailScope.enabled=selected;
+      this.desaturate.checked=selected && o.desaturate;
+      this.showSkyGroup(selected);
    }
    loadAdjustments(o) {
       this.lhe.checked=o.lhe;
@@ -1858,7 +2126,7 @@ class SCMDialog extends Dialog {
       this.dering.checked=o.dering;
       this.transform.currentItem=o.transform;
       this.maskChoices(o);
-      for (const key of ['relative','gain','green','magenta','goal','mtf','radius','contrast','lheAmount','sigma','usmAmount','lctAmount','edge','minScale','maxScale','midtones','noise','firstLayer','lastLayer','bias'])
+      for (const key of ['skyAmount','lossLimit','relative','gain','green','magenta','goal','maxGain','mtf','radius','contrast','lheAmount','sigma','usmAmount','lctAmount','edge','minScale','maxScale','midtones','noise','firstLayer','lastLayer','bias'])
          this[key].setValue(o[key]);
    }
    resetOptions() {
@@ -1895,7 +2163,8 @@ class SCMDialog extends Dialog {
          multiscale:this.multiscale.checked,transform:this.transform.currentItem,dering:this.dering.checked,
          firstLayer:this.firstLayer.value,lastLayer:this.lastLayer.value,bias:this.bias.value,
          sigma:this.sigma.value,usmAmount:this.usmAmount.value,
-         optimize:this.optimize.currentItem,goal:this.goal.value,mask:this.maskList.currentView};
+         desaturate:this.desaturate.checked,skyAmount:this.skyAmount.value,lossLimit:this.lossLimit.value,
+         optimize:this.optimize.currentItem,goal:this.goal.value,maxGain:this.maxGain.value,mask:this.maskList.currentView};
    }
    sync() {
       const ready=!!this.review && !this.running, auto=this.mode.currentItem===0;
@@ -1926,7 +2195,9 @@ class SCMDialog extends Dialog {
       this.settings.setPageLabel(1,'Starless detail'+(detail ? ' ('+count+')' : ''));
       this.radius.enabled=this.contrast.enabled=this.lheAmount.enabled=this.lhe.checked;
       this.sigma.enabled=this.usmAmount.enabled=this.usm.checked;
-      this.goal.enabled=optimize!==0;
+      this.goal.enabled=this.maxGain.enabled=optimize!==0;
+      this.desaturate.enabled=scmGray(this.maskList.currentView);
+      this.skyAmount.enabled=this.lossLimit.enabled=this.desaturate.enabled && this.desaturate.checked;
       this.gain.enabled=screen && !auto;
       // A disabled slider can no longer receive a release or a passive move.
       // Let invalidate() schedule the latest valid settings after sync().
@@ -1934,7 +2205,7 @@ class SCMDialog extends Dialog {
       this.create.enabled=ready && screen && !!this.review.output && !this.review.applied;
       this.frame.enabled=ready && this.indices.length>1;
       const next=ready ? this.partner() : null;
-      this.split.enabled=next!==null && this.current!==SCM_DIFF;
+      this.split.enabled=next!==null && !scmDifferenceFrame(this.current);
       this.play.enabled=this.step.enabled=next!==null;
       this.counterpart.text=next===null ? '' : '↔ '+SCM_FRAMES[next];
       this.blinkInterval.enabled=!this.running;
@@ -1950,7 +2221,70 @@ class SCMDialog extends Dialog {
    }
    splitFrames() {
       const i=this.current;
+      if (i===SCM_PRE_SKY || (i===SCM_OPT && scmSkyComparison(this.starlessPartner))) return [SCM_PRE_SKY,SCM_OPT];
       return i===0 || i===1 ? [1,0] : i===2 || i===SCM_RAW_STARS ? [SCM_RAW_STARS,2] : [SCM_BASE,SCM_OPT];
+   }
+   installPixelReadout() {
+      const view=this.viewer, vp=view.scrollbox.viewport, row=view.coords_Control.sizer;
+      const label=view.pixelValue_Label=new Label(view), swatch=new Control(view);
+      const tip='Full-resolution preview under the pointer. Values are 8-bit display samples normalized to 0–1. RGB includes the display profile and reference outline. Gray is the stretched difference value, with black for no change.';
+      label.toolTip=swatch.toolTip=tip;
+      label.text='---';
+      label.setFixedWidth(view.xValue_Label.font.width('R 0.000000  G 0.000000  B 0.000000')+view.logicalPixelsToPhysical(6));
+      swatch.setScaledFixedSize(14,14);
+      row.insert(row.numberOfItems-1,swatch,0,Alignment.Center);
+      row.insert(row.numberOfItems-1,label);
+      let pointer=null,color=null;
+      swatch.onPaint=()=>{
+         if (color===null) return;
+         const g=new Graphics(swatch);
+         try {
+            g.fillRect(swatch.boundsRect,new Brush(color));
+            g.strokeRect(swatch.boundsRect,new Pen(0xff777777));
+         } finally { g.end(); }
+      };
+      const set=(control,text)=>{ if (control.text!==text) control.text=text; };
+      // Read the original display bitmap, never the zoom reduction, divider
+      // or viewport. A repaint also handles a stationary pointer during blink.
+      view.refreshPixelReadout=()=>{
+         const p=pointer && view.isValid && pointer.x>=0 && pointer.y>=0 &&
+            pointer.x<vp.width && pointer.y<vp.height ? view.viewportToImage(pointer.x,pointer.y) : null;
+         let pixel=null, text='---';
+         if (p) {
+            let frame=this.review ? this.review.frames[this.current] : this.referenceBitmap;
+            const split=this.splitBounds();
+            if (split) frame=this.pair[(pointer.x>=split.x)===this.reversed ? 0 : 1];
+            if (frame && p.x>=0 && p.y>=0 && p.x<frame.width && p.y<frame.height) {
+               pixel=frame.pixel(Math.floor(p.x),Math.floor(p.y));
+               const value=shift=>(((pixel>>>shift)&255)/255).toFixed(6);
+               text=scmDifferenceFrame(this.current) ? 'Gray '+value(0) :
+                  'R '+value(16)+'  G '+value(8)+'  B '+value(0);
+            }
+         }
+         set(view.xValue_Label,pixel===null ? '---' : format('%8.2f',p.x));
+         set(view.yValue_Label,pixel===null ? '---' : format('%8.2f',p.y));
+         set(label,text);
+         if (color!==pixel) { color=pixel; swatch.update(); }
+      };
+      const clear=()=>{ pointer=null; view.refreshPixelReadout(); };
+      vp.tracking=true;
+      for (const event of ['onMouseMove','onMouseWheel','onMousePress','onMouseRelease']) {
+         const original=vp[event];
+         vp[event]=function(x,y,...args) {
+            if (original) original.call(this,x,y,...args);
+            pointer={x,y};
+            view.refreshPixelReadout();
+         };
+      }
+      for (const event of ['onLeave','onHide']) {
+         const original=vp[event];
+         vp[event]=function() { if (original) original.call(this); clear(); };
+      }
+      const paint=vp.onPaint;
+      vp.onPaint=function(x0,y0,x1,y1) {
+         paint.call(this,x0,y0,x1,y1);
+         view.refreshPixelReadout();
+      };
    }
    installDivider() {
       const view=this.viewer, vp=view.scrollbox.viewport;
@@ -2092,7 +2426,7 @@ class SCMDialog extends Dialog {
       const index=this.current, r=this.review;
       if (!r || !this.indices.includes(index)) return;
       let show=index, label=SCM_FRAMES[index], reuse=false;
-      if (this.split.checked && this.partner()!==null && index!==SCM_DIFF) {
+      if (this.split.checked && this.partner()!==null && !scmDifferenceFrame(index)) {
          const [original,processed]=this.splitFrames();
          this.ensureFrame(original);
          this.ensureFrame(processed);
@@ -2113,6 +2447,7 @@ class SCMDialog extends Dialog {
       const bmp=r.frames[show];
       if (reuse) this.viewer.scrollbox.viewport.update();
       else this.showBitmap(bmp);
+      this.viewer.refreshPixelReadout();
       this.viewer.setStatusMessage(label+'    ·    '+bmp.width+' × '+bmp.height+' px');
    }
    setBlinking(active) {
@@ -2120,7 +2455,7 @@ class SCMDialog extends Dialog {
       this.blinking=active && !this.running && !!this.review && this.partner()!==null;
       this.play.icon=this.scaledResource(this.blinking ? ':/icons/media-stop.png' : ':/icons/play.png');
       this.play.toolTip=this.blinking ? 'Stop blinking on the current frame.' :
-         'Play. Alternate images or swap sides in Split view. Select Starless difference to blink it with Optimized starless.';
+         'Play. Alternate images or swap sides in Split view. Choose Background difference to blink the amplified background correction against Optimized starless.';
       if (this.blinking) this.timer.start();
    }
    partner() {
@@ -2131,6 +2466,8 @@ class SCMDialog extends Dialog {
       case 2: return SCM_RAW_STARS;
       case SCM_RAW_STARS: return 2;
       case SCM_BASE:
+      case SCM_PRE_SKY:
+      case SCM_SKY_DIFF:
       case SCM_DIFF: return this.indices.includes(SCM_OPT) ? SCM_OPT : null;
       case SCM_OPT: return this.starlessPartner;
       default: return null;
@@ -2149,7 +2486,22 @@ class SCMDialog extends Dialog {
       this.refreshTimer.stop();
       this.pending=null;
    }
-   dispose(keepView=false,keepCache=false,promote=false) {
+   dispose(keepView=false,keepCache=false,promote=false,goalEdit=false) {
+      // A pending P90-only edit can borrow the last result after validation.
+      // Keep it inaccessible to Output and all display controls meanwhile.
+      if (goalEdit && this.review) {
+         const owner=this.review.screen || this.review;
+         // Wait for release before solving a genuine drag. For a committed
+         // value release obsolete full-size windows immediately.
+         if (owner.fit && (this.heldSlider ||
+             scmGoalGain(owner.fit,this.goal.value,()=>{},this.maxGain.value)===owner.stats.baseGain)) {
+            this.goalReview=this.review;
+            this.review=null;
+         }
+      } else if (!goalEdit) {
+         scmDispose(this.goalReview);
+         this.goalReview=null;
+      }
       if (!keepCache) this.cache.clear();
       scmDispose(this.prepared);
       this.prepared=null;
@@ -2164,6 +2516,7 @@ class SCMDialog extends Dialog {
       if (this.referenceBitmap) this.referenceBitmap.clear();
       this.referenceBitmap=null;
       scmDispose(this.review); this.review=null;
+      this.viewer.refreshPixelReadout();
       if (!keepView) {
          this.current=SCM_BASE;
          this.setFrames([SCM_BASE]);
@@ -2182,9 +2535,10 @@ class SCMDialog extends Dialog {
       this.setFrames([SCM_BASE]);
       this.frame.currentItem=0;
       this.showBitmap(this.referenceBitmap);
+      this.viewer.refreshPixelReadout();
       this.viewer.setStatusMessage('Original starless    ·    '+this.base.currentView.id);
    }
-   invalidate(refresh=false,starOnly=false,schedule=true,promote=false) {
+   invalidate(refresh=false,starOnly=false,schedule=true,promote=false,goalEdit=false) {
       if (this.running) return;
       const base=this.base.currentView, stars=this.stars.currentView;
       const starlessOnly=!this.screenStars.checked;
@@ -2200,7 +2554,7 @@ class SCMDialog extends Dialog {
          job.starlessOnly=starlessOnly;
          // ImageView owns a copy of the displayed bitmap. Keep it and the
          // viewport, but discard all outputs and disable Apply immediately.
-         this.dispose(true,true,promote);
+         this.dispose(true,true,promote,goalEdit);
          if (refresh) this.showReference();
          this.sync();
          try { scmValidate(base,stars,this.options(),starlessOnly); }
@@ -2247,7 +2601,7 @@ class SCMDialog extends Dialog {
    display(index,advancing=false) {
       const r=this.review;
       if (!r || !this.indices.includes(index)) return;
-      if (!advancing) this.starlessPartner=index===SCM_DIFF ? SCM_DIFF : SCM_BASE;
+      if (!advancing) this.starlessPartner=index===SCM_DIFF || scmSkyComparison(index) ? index : SCM_BASE;
       this.current=index;
       const item=this.indices.indexOf(index);
       if (this.frame.currentItem!==item) this.frame.currentItem=item;
@@ -2258,20 +2612,43 @@ class SCMDialog extends Dialog {
       const r=this.review;
       if (index===2 && !r.frames[2]) r.frames[2]=scmRender(r.adjusted,r.inputs[1].view.window);
       if (index===SCM_RAW_STARS && !r.frames[index]) r.frames[index]=scmRender(this.stars.currentView.window);
+      if (index===SCM_SKY_DIFF && !r.frames[index]) {
+         const all=r.frames[SCM_DIFF];
+         r.frames[index]=r.skyMap ? scmSkyDifference(r.skyMap,all.width,all.height) : new Bitmap(all);
+      }
+      if (index===SCM_PRE_SKY && !r.frames[index]) {
+         this.ensureFrame(SCM_BASE);
+         r.frames[index]=new Bitmap(r.frames[SCM_BASE]);
+      }
       if (index===SCM_BASE && !r.frames[index]) r.frames[index]=scmReference(this.base.currentView,r.stats.region);
       if (index===SCM_OPT && !r.frames[index]) r.frames[index]=scmReference(r.optimized.mainView,r.stats.region,this.base.currentView.window);
    }
    summarize(index,r) {
       const m=r.stats, c=r.changes;
-      if (index===SCM_DIFF)
+      if (index===SCM_SKY_DIFF) {
+         const p=c.sky;
+         this.summary.text=p.changed ?
+            'Background desaturation only. Black is unchanged. White starts at '+p.white.toPrecision(4)+
+            '.\nLargest channel change  '+p.peak.toPrecision(5)+'    ·    Changed pixels  '+scmPrecise(p.changed/c.total) :
+            'Background desaturation changed no pixels. The background difference is black.';
+      } else if (index===SCM_DIFF)
          this.summary.text=c.changed ?
             'Black is unchanged. White starts at an absolute RGB channel change of '+c.white.toPrecision(4)+
             '.\nLargest channel change  '+c.peak.toPrecision(5)+'    ·    Changed pixels  '+scmPrecise(c.changed/c.total) :
             'No pixels changed. The starless difference is black.';
-      else if (index===SCM_OPT || index===SCM_BASE)
+      else if (index===SCM_PRE_SKY || (index===SCM_OPT && scmSkyComparison(this.starlessPartner))) {
+         const p=c.sky;
+         this.summary.text='Background desaturation  '+(index===SCM_PRE_SKY ? 'Off' : scmPct(p.amount))+
+            '    ·    Background saturation  '+scmPrecise(p.bgBefore)+' → '+scmPrecise(p.bgAfter)+
+            '\nForeground saturation  '+scmPrecise(p.fgBefore)+' → '+scmPrecise(p.fgAfter)+
+            '    ·    Loss  '+scmPrecise(p.fg ? p.loss : null);
+      } else if (index===SCM_OPT || index===SCM_BASE)
          this.summary.text=(m.background ? 'Background' : 'Reference')+' P90  '+scmPrecise(m.initialP90)+' → '+scmPrecise(m.finalP90)+
             '    ·    Gain  '+m.baseGain.toFixed(2)+'×'+(m.luminance ?
                '    ·    '+scmFilters(m.luminance).join(' + ') : '')+'\n'+(c ?
+               c.sky ? 'Background  '+scmPrecise(c.sky.bgBefore)+' → '+scmPrecise(c.sky.bgAfter)+
+                  '    ·    Foreground loss  '+scmPrecise(c.sky.fg ? c.sky.loss : null)+
+                  '    ·    Threshold  '+c.sky.cutoff.toFixed(6) :
                'Changed pixels  '+c.changed+' / '+c.total+'    ·    '+scmPrecise(c.changed/c.total) :
                'Enable saturation optimization or starless detail to compare changes.');
       else {
@@ -2299,9 +2676,26 @@ class SCMDialog extends Dialog {
       add('Reference median saturation',scmPrecise(m.initial),scmPrecise(m.reference));
       add('Reference P90 saturation',scmPrecise(m.initialP90),scmPrecise(m.finalP90));
       add('Starless P90 goal',undefined,scmPrecise(m.goal));
+      if (m.maxGain!==null)
+         add('Maximum starless gain',undefined,m.maxGain.toFixed(2)+'×'+
+            (m.baseGain===m.maxGain && m.baseGain>1 ? ' (limit reached)' : ''));
       add('Starless gain','1.00×',m.baseGain.toFixed(2)+'×');
       if (c) {
          const count=n=>n+'  ('+scmPrecise(n/c.total)+')';
+         if (c.sky) {
+            const p=c.sky;
+            add('Background desaturation',undefined,scmPct(p.amount));
+            add('Background mean saturation',scmPrecise(p.bgBefore),scmPrecise(p.bgAfter));
+            add('Foreground mean saturation',scmPrecise(p.fgBefore),scmPrecise(p.fgAfter));
+            add('Foreground loss limit',undefined,scmPrecise(p.limit));
+            add('Measured foreground loss',undefined,scmPrecise(p.fg ? p.loss : null));
+            add('Protection threshold',SCM_SKY_CUTOFF.toFixed(2),p.cutoff.toFixed(6));
+            add('Foreground pixels (mask > 0)',undefined,count(p.fg));
+            add('Background pixels (mask = 0)',undefined,count(p.bg));
+            add('Pixels changed by desaturation',undefined,count(p.changed));
+            add('Desaturation peak channel change',undefined,p.peak.toPrecision(6));
+            add('Background difference white level',undefined,p.changed ? p.white.toPrecision(6) : 'No change');
+         }
          add('Whole image, mean saturation',scmPrecise(c.meanBefore),scmPrecise(c.meanAfter));
          add('Pixels at ≥ 95% saturation',count(c.highBefore),count(c.highAfter));
          add('Starless pixels',c.total,c.total);
@@ -2392,7 +2786,7 @@ class SCMDialog extends Dialog {
       // Keep Screen outputs inaccessible while showing its starless layers.
       this.review=back || this.screenStars.checked ? screen : {
          starlessOnly:true,screen,frames:screen.frames,stats:screen.starlessStats,
-         optimized:screen.optimized,changes:screen.changes
+         optimized:screen.optimized,changes:screen.changes,skyMap:screen.skyMap
       };
       try {
          this.presentReview(o,null);
@@ -2409,6 +2803,7 @@ class SCMDialog extends Dialog {
       if (!starlessOnly && o.auto) this.gain.setValue(m.gain);
       const indices=starlessOnly ? [SCM_BASE] : [0,1,2,SCM_BASE];
       if (this.review.optimized) indices.push(SCM_OPT,SCM_DIFF);
+      if (this.review.changes && this.review.changes.sky) indices.push(SCM_PRE_SKY,SCM_SKY_DIFF);
       if (!starlessOnly) indices.push(SCM_RAW_STARS);
       this.setFrames(indices);
       const change=(x,y)=>scmPct(x)+' → '+scmPct(y);
@@ -2418,10 +2813,19 @@ class SCMDialog extends Dialog {
       this.readings.forEach((l,i)=>{l.text=results[i];});
       this.statistics();
       let frame=starlessOnly ? (this.review.optimized ? SCM_OPT : SCM_BASE) : 0;
+      if (job && scmSkyComparison(job.partner) && !indices.includes(job.partner)) {
+         // The selected comparison disappeared. Do not silently resume
+         // blinking all edits against the unmodified source.
+         job.blink=false;
+         this.split.checked=false;
+         if (scmSkyComparison(job.frame) || job.frame===SCM_OPT)
+            job.frame=this.review.optimized ? SCM_OPT : SCM_BASE;
+      }
       if (job && indices.includes(job.frame)) {
          frame=job.frame;
          if (frame===SCM_BASE && !job.hadOptimized && this.review.optimized) frame=SCM_OPT;
-         if (frame===SCM_DIFF || (frame===SCM_OPT && job.partner===SCM_DIFF)) this.starlessPartner=SCM_DIFF;
+         if (frame===SCM_DIFF || scmSkyComparison(frame)) this.starlessPartner=frame;
+         else if (frame===SCM_OPT && indices.includes(job.partner)) this.starlessPartner=job.partner;
       }
       this.display(frame,!!job);
       if (starlessOnly)
@@ -2433,8 +2837,40 @@ class SCMDialog extends Dialog {
          this.updateDestination();
       }
    }
+   restoreGoal(job) {
+      const current=this.goalReview, owner=current.screen || current;
+      if (!owner.key || !owner.fit || owner.applied || current.starlessOnly!==job.starlessOnly ||
+          !scmValid(owner.optimized) || (!owner.starlessOnly && (!scmValid(owner.output) || !scmValid(owner.adjusted))))
+         return false;
+      const a=this.base.currentView,s=owner.starlessOnly ? null : this.stars.currentView,o=this.options();
+      // Same validity test as a Screen switch. Missing native statistics,
+      // changed inputs or any other edit require the normal build path.
+      if (!o.optimize || owner.key!==scmReviewKey(a,s,{...o,goal:owner.stats.goal,maxGain:owner.stats.maxGain}) ||
+          scmGoalGain(owner.fit,o.goal,()=>{},o.maxGain)!==owner.stats.baseGain) return false;
+      // A script can edit a view without generating an Undo record and
+      // leave native statistics in place. Check the original full hashes,
+      // including a mask or stars used by a borrowed Screen result.
+      try {
+         if (owner.starlessOnly) {
+            if (owner.inputKeys[0]!==scmInputKey(a,scmFingerprint(a))) return false;
+            if (scmUsesMask(o) && owner.inputKeys[1]!==scmInputKey(o.mask,scmFingerprint(o.mask))) return false;
+         } else if (owner.inputs.some(v=>!scmValid(v.view) || v.fingerprint!==scmFingerprint(v.view))) return false;
+      } catch(e) { return false; }
+      const key=scmReviewKey(a,s,o);
+      if (!key) return false;
+      this.cancelRefresh();
+      this.goalReview=null;
+      owner.key=key;
+      for (const stats of [owner.stats,owner.starlessStats])
+         if (stats) { stats.goal=o.goal; stats.maxGain=o.maxGain; }
+      this.review=current;
+      this.presentReview(o,job);
+      if (job.blink && this.tabs.currentPageIndex===0) this.setBlinking(true);
+      return true;
+   }
    build(starlessOnly=false,job=null) {
       if (this.running) return;
+      if (job && this.goalReview && this.restoreGoal(job)) return;
       const prior=this.prepared;
       this.prepared=null;
       this.dispose(true,true);
