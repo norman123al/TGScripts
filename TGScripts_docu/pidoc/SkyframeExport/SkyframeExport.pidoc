@@ -1,12 +1,12 @@
 \documentclass{PIScriptDoc}
 \script{SkyframeExport}
-\keywords{AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, split view, zoom, pan, AnnotateImage, annotated view, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver}
+\keywords{AstroBin, framing, nonlinear image, source image, sRGB, ICC profile, crop, rotation, diffraction spikes, north up, aspect ratio, preview, split view, zoom, pan, AnnotateImage, annotated view, label placement, observation year, layers, catalogs, coordinate grid, font size, XISF, JPEG, plate solution, BlindSolver}
 \author{Thorsten Glebe}
 \copyright{2026 Thorsten Glebe}
-\brief{Frame a finished image for AstroBin, open plate-solved views and save a size-limited clean JPEG and an optional annotated JPEG.}
+\brief{Frame a finished image for AstroBin and save size-limited JPEGs with optional annotations and matching plate-solved views.}
 
 \description{
-Skyframe Export 0.16.3 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves the clean JPEG by default. You can also save a JPEG of the annotated view.
+Skyframe Export 0.23.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves a clean JPEG and, optionally, an annotated JPEG. You can also open the matching views in PixInsight.
 
 The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.
 }
@@ -17,10 +17,10 @@ The source file and open image stay unchanged. Annotations go on a separate, uns
    {Choose \s{Script > TG Scripts > Skyframe Export} after installation. To run a source copy, choose \s{Script > Execute Script File} and open SkyframeExport.js. Keep StarSpikeProtectionMask.js and the lib folder alongside it. Use PixInsight 1.9.6 build 1725 or later with V8 and the standard BlindSolver and AnnotateImage components.}
    {Check \s{Source image} at the top of the dialog. The active image is selected by default. If a mask is active, choose your finished image from the list. For an unsolved image, click the magnifying glass beside the selector only if you want to run BlindSolver.}
    {Review the initial north-up orientation. If diffraction spikes are detected, you can align them before setting the aspect ratio and crop.}
-   {Check the object, year, JPEG limit and output folder. Click the picture button to preview the final dimensions, pixel data size and measured JPEG size. In preview, press \s{Space} or click the blue tag to show or hide annotations without changing your export choices.}
-   {Select \s{Create annotated view} if you also want an annotated copy. Use the gears beside this checkbox to choose layers and set their appearance.}
-   {Check \s{Save annotated JPEG} to write a second JPEG with the same pixel dimensions and per-file size limit as the clean JPEG.}
-   {Click the green check mark to save the requested JPEGs and open the views. If a JPEG already exists, review the listed paths and choose \s{Yes} to replace those files. The completion message lists the view identifiers and each file's dimensions, size and path.}
+   {Check \s{Object} and \s{Year} in the main window. The year defaults to the current year. Click the bottom gear to choose the default year and JPEG limit.}
+   {Click the picture button to inspect the result. In this preview, click the blue tag to add an annotated view. The gear now includes annotation settings. Drag a catalog label to move it. Use the split button to compare both views or press \s{Space} to switch between them.}
+   {Click the green check mark to open \s{Save JPEG}. Choose a JPEG folder and review the filenames. If you requested an annotated view, you can also select \s{Save annotated JPEG}.}
+   {For JPEG files only, clear \s{Open matching views in PixInsight}. Click the green check mark in \s{Save JPEG} to export. The red X cancels your edits and returns to the main window. If a JPEG already exists, confirm the listed paths before replacing it. The completion message lists each file's dimensions, size and path, plus the identifiers of any views you opened.}
    {To keep either view, select it, choose \s{File > Save As} and select XISF. Repeat for the other view if you want both.}
 }
 }
@@ -30,24 +30,24 @@ When the dialog opens, the selector measures the widest open main view name. Its
 
 If the selected view has no plate solution, the dialog waits for your choice. You can switch images immediately. The magnifying glass starts BlindSolver on a private copy. Opening the script, applying a New Instance or changing the selection never starts a solve. Framing, preview and export become available once the selected image has a plate solution.
 
-Loading a new plate-solved source discards the previous output preview, resets the framing and reads the new plate solution, object and year. The script checks for spikes again. The JPEG limit, annotation settings, grid preference and preferred spike direction carry over. The default destination follows the new source. A different folder you specified stays selected.
+Loading a new plate-solved source discards the previous output preview, resets the framing and reads the new plate solution, object and year. The script checks for spikes again. The default year choice, JPEG limit, annotation style, grid preference and preferred spike direction carry over. Switching to another solved source clears manual label positions. The default destination follows the new source. A different folder you specified stays selected.
 
 If you switch back before solving, the previous frame and preview are still available. If solving fails or you cancel, the dialog returns to the last usable source. If there is none, you can retry or choose another image.
 }
 
 \section{Frame the subject}{
-The cyan boundary encloses the exported area. The grid and handles appear only in the framing preview.
+The cyan boundary encloses the exported area. Scroll over a detail to zoom in or out. Hold \s{Shift} and drag to pan without changing the crop. The grid and handles stay aligned with the crop as you zoom. Click Fit on the bottom toolbar to see the entire source again.
 
 \list[spaced]{
    {\s{Move.} Drag inside the frame or double-click the point you want at its center. Center X and Center Y refer to the original image, in pixels from its left and top edges. The readout shows the celestial coordinates of the center in degrees.}
-   {\s{Resize.} Drag a side or corner handle. Use the mouse wheel to shrink or expand around the center. Width and Height are measured in source pixels before the JPEG size check. The frame stays within the rotated image, so an enlargement can shift its center or stop at an edge.}
+   {\s{Resize.} Drag a side or corner handle. Hold \s{Ctrl} and scroll to shrink or expand the crop around its center. Width and Height are measured in source pixels before the JPEG size check. The frame stays within the rotated image, so an enlargement can shift its center or stop at an edge.}
    {\s{Maximize width or height.} Click the horizontal arrows beside Width to use the widest crop that fits at the current angle. Click the vertical arrows beside Height for the tallest crop. With Lock aspect ratio off, the other dimension stays fixed. With the lock on, both dimensions grow together. The crop center moves only as needed to keep the frame within the image.}
    {\s{Rotate.} Drag outside the frame, use the slider, or enter an angle in degrees. Positive angles turn the image clockwise after any horizontal reflection. Rotation can reduce the available width and height. At 0°, ±90° and 180°, the crop follows whole pixel boundaries. Rotation and reflection preserve the samples along all four edges without interpolation.}
    {\s{Choose a ratio.} A preset locks the ratio. Original uses the source width divided by its height. For a custom ratio, unlock, enter both dimensions and check Lock aspect ratio. Changing either dimension now adjusts the other, subject to whole-pixel rounding. The four-square fitting button centers and expands the crop at the current angle.}
    {\s{Orient.} The up arrow places north up and east left at the crop center. It sets Mirror horizontally when the solution indicates reversed parity. The curved arrow restores the source orientation and fits the crop. North can vary across a wide field. Click the up arrow again after moving the frame to align at its new center.}
 }
 
-The grid and picture buttons sit just left of the green check mark on the bottom toolbar. Use the grid button to hide or show the thirds. In output preview, a blue tag appears between the grid and picture buttons.
+Use the grid button on the bottom toolbar to hide or show the thirds. The gear opens settings. The blue tag is disabled during framing and spike tracing. Click the picture button to open the output preview and enable the tag. The split button stays visible to the left of the gear. It becomes available when the annotated preview is ready.
 
 Click \s{+} on the title bar in contained window mode to fill the workspace. In standard mode use \s{+} above the preview to fill the available screen. Use the same control to restore the previous size.
 }
@@ -55,11 +55,11 @@ Click \s{+} on the title bar in contained window mode to fill the workspace. In 
 \section{Align diffraction spikes}{
 For each selected image, Skyframe Export checks bright stars using the Star Spike Protection Mask detector. It looks for a cross with at least three long, narrow arms that stand out from the surrounding light. The check leaves the initial orientation unchanged.
 
-If no reliable pattern is found, \s{Spikes} reads \s{None detected}. The direction selector, gears and brush stay disabled. This is common with refractors and Schmidt-Cassegrain telescopes. Very faint, clipped or short spikes may also escape detection. You can still rotate freely or use north up.
+If no reliable pattern is found, \s{Spikes} reads \s{None detected}. The direction selector, star button and brush stay disabled. This is common with refractors and Schmidt-Cassegrain telescopes. Very faint, clipped or short spikes may also escape detection. You can still rotate freely or use north up.
 
 \list[spaced]{
    {\s{Select the direction.} Nearest 45° makes the smallest adjustment to reach a horizontal, vertical or diagonal alignment. Choose 0° for horizontal, 45° for a downwards diagonal to the right, or 90° for vertical to place a specific axis.}
-   {\s{Use the gears} to align the measured pattern. The detector follows the source axis closest to horizontal. The adjustment accounts for the current angle and any reflection. Hover over the gears to see the measured angle and star count.}
+   {\s{Click the star with the curved arrow} to align the measured pattern. The detector follows the source axis closest to horizontal. The adjustment accounts for the current angle and any reflection. Hover over the star button to see the measured angle and star count.}
    {\s{Use the brush} to pick an individual spike. Point at the star and scroll to magnify it. Hold \s{Shift} and drag to pan, or use the right mouse button. Left-drag along the spike and release to apply the selected direction. Click the brush again to cancel tracing.}
 }
 
@@ -71,13 +71,13 @@ Alignment can move north away from the top of the frame. Check the crop after ro
 \section{Preview the view and JPEG}{
 Click the picture button to prepare a hidden image window and display its verified sRGB pixels in the preview area. The script runs the full export steps, including JPEG encoding, so a large image may take a few moments.
 
-Scroll over a detail to zoom around the pointer. Drag with the left mouse button to pan. The preview shows the unsaved view at the final JPEG dimensions. The heading gives the shared dimensions and megapixel count. Zooming and panning change only the display.
+Scroll over a detail to zoom around the pointer. Drag the background to pan. Hold \s{Shift} to pan even when the pointer is over a label. The preview shows the image at the dimensions for the current JPEG selection. The heading gives the shared dimensions and megapixel count. Zooming and panning change only the display.
 
-Press \s{Space} or click the \s{blue tag} immediately left of the picture button to switch between \s{Clean preview} and \s{Annotated preview}. The header identifies the displayed image. Zoom and pan stay fixed so you can check whether a label covers a detail. After editing a text field, click the preview image to return keyboard focus to it.
+With the \s{blue tag} active, press \s{Space} to switch between \s{Clean preview} and \s{Annotated preview}. The tag stays pressed and the export settings stay unchanged. The header identifies the displayed image. Zoom and pan stay fixed so you can check whether a label covers a detail. After editing a text field, click the preview image to return keyboard focus to it.
 
-Click the \s{split button} just left of the blue tag to compare the clean image on the left with the annotated image on the right. Drag the divider to inspect a label or double-click the divider to center it. Both sides share the same zoom and pan. The clean image stays on the left and the annotations stay on the right through export, including while the completion message is open. Click the split button again to return to the previous single image, even if you changed \s{Create annotated view} while comparing. Pressing \s{Space} or clicking the blue tag in split mode switches to the other single image.
+Click the \s{split button} just left of the gear to compare the clean image on the left with the annotated image on the right. Drag the divider to inspect a label or double-click the divider to center it. Both sides share zoom and pan and stay in place through export. Click the split button again to return to the previous single image. Pressing \s{Space} in split mode switches to the other single image.
 
-You can compare the images even when \s{Create annotated view} is off. In that case the first comparison renders the configured layers on a temporary copy. The script closes that copy and keeps its display bitmap in memory for quick comparisons. The Export checkboxes still determine which views and JPEGs you get. Switching previews leaves the measured files and New Instance settings unchanged.
+Switching between the prepared views reuses their pixels and leaves the JPEGs and export choices unchanged. Turning the blue tag off returns to the clean image, disables the split button, hides the annotation settings, and clears \s{Save annotated JPEG}. The gear remains available for export settings. A matching annotated view stays in memory for quick reuse until you leave the preview or change the source or rendering.
 
 \list[spaced]{
    {\s{Width, height and aspect ratio} apply to all exported views and JPEGs. The panel shows the exact ratio and its decimal value. Rounding to whole pixels can change the ratio slightly. With an annotated view, \s{Plate solutions} confirms that the script verified both views at these dimensions.}
@@ -86,11 +86,11 @@ You can compare the images even when \s{Create annotated view} is off. In that c
    {\s{View pixels} shows the clean view’s uncompressed pixel data size, calculated from the sample count and precision. File size after a manual save depends on the format, metadata and compression you choose. Each JPEG size comes from the actual encoded file. Sizes use decimal megabytes. Hover over a size for the byte count.}
 }
 
-While this preview is visible, the green check mark opens the clean view and any requested annotated copy, then saves the measured JPEGs. Changing the JPEG limit rebuilds the preview. Changing the object, year or JPEG folder updates the output names or location. Click the picture button again to discard the hidden views and trial files and resume framing. You can also export directly from the framing view.
+The green check mark opens \s{Save JPEG} from either framing or preview. Changing the object, year or folder changes the names or location without reprocessing the image. Click the picture button in the main window again to discard the hidden views and trial files and resume framing.
 }
 
 \section{Create an annotated view}{
-Enable \s{Create annotated view} in the Export panel to add a second, unsaved view. This option starts off. Press \s{Space} in the preview to compare the two images while keeping this option selected.
+Open the output preview with the picture button. Click the \s{blue tag} beside it on the bottom toolbar to add a second, unsaved view. The choice is initially off. Returning to framing keeps the choice for export. Reopen the output preview to change it.
 
 Skyframe Export uses the installed PixInsight AnnotateImage engine on a copy of the final crop after any resizing. By default the coordinate grid follows the plate solution and the local named star, Messier and NGC/IC catalogs supply object labels. The labels depend on the field and the space available. Without matching objects, only the grid may be visible. The framing grid button only controls the rule of thirds.
 
@@ -99,18 +99,30 @@ The annotated copy has the same dimensions, orientation and verified sky coordin
 For example, the clean view \s{Barnard_35_2026_astrobin} has a companion named \s{Barnard_35_2026_astrobin_annotated}. PixInsight adds a suffix to resolve an existing view name. The annotated copy opens in front. You can close it without affecting the clean view or the original image.
 }
 
-\section{Save the annotated JPEG}{
-Enable \s{Create annotated view}, then check \s{Save annotated JPEG}. This second option starts off. For Barnard 35 in 2026 the two files are \s{Barnard_35_2026_astrobin.jpg} and \s{Barnard_35_2026_astrobin_annotated.jpg}. Both go to the selected JPEG folder. Turning off the annotated view also disables its JPEG export.
+\section{Position catalog labels}{
+\s{Place catalog labels outside ellipses} is on by default under \s{All layers}. Skyframe Export uses the catalog diameter and plate scale to reserve space around each object. This keeps names clear of rotated galaxy markers. The available space and nearby labels still affect which names AnnotateImage can place. Clear this setting to use the standard placement distances.
 
-With both export checkboxes selected, the script opens both views and saves both JPEGs even if you are looking at \s{Clean preview}.
+In the annotated preview, drag a visible catalog name to a clear spot. In split mode, start on the annotated side of the divider. The outline shows the proposed position. Release to redraw the annotation and, if requested, measure the annotated JPEG. The object marker stays centered. Enable \s{Leader lines} to connect a distant label to its object. Manual placement can cover another label, so inspect the result at the intended scale.
 
-Skyframe Export measures both files at the dimensions that first fit the clean JPEG. If either JPEG reaches or exceeds the limit, the larger byte count determines the next scale factor. The script applies it to both images, rounds the dimensions once and measures both JPEGs again at quality 100. It repeats until both files fit. The full-precision views used for the accepted encodings become your unsaved PixInsight views. Before saving, the script verifies their plate solutions, checks the byte counts and compares the view dimensions with both JPEG headers.
+\s{Ctrl-click} a moved label to restore its automatic position. Hold \s{Shift} and drag to pan over a label. Grid coordinates and constellation names stay under automatic control. Skyframe Export stores manual offsets relative to their objects so that they follow changes in output dimensions. Review them after reframing. Reset in annotation settings restores all annotation defaults, including automatic positions.
+}
 
-Changing annotation settings recalculates the shared dimensions and both file sizes. Clearing \s{Save annotated JPEG} restores both views to the dimensions that fit the clean JPEG alone. Use \s{File > Save As} to save either view separately.
+\section{Choose where and what to save}{
+In \s{Save JPEG}, use the folder button or enter the path of an existing folder. The read-only filenames come from the object and year in the main window. The clean JPEG is always included. With the blue tag active, check \s{Save annotated JPEG} to include the second file. For Barnard 35 in 2026 the two filenames are \s{Barnard_35_2026_astrobin.jpg} and \s{Barnard_35_2026_astrobin_annotated.jpg}.
+
+\s{Open matching views in PixInsight} is checked by default. It opens the clean view and, if the blue tag is active, the annotated view. Clear it to export JPEG files only. The script closes its private working images after export. The choice of JPEGs is independent of the choice to open views.
+
+Before exporting, you can drag the blue \s{New Instance} triangle in the lower left of \s{Save JPEG} to the workspace. The icon stores the folder, JPEG choices and view setting shown here along with the main window settings. Creating the icon leaves the dialog open and writes no JPEGs. If you cancel afterward, the icon retains those choices.
+
+Click the green check mark to export, regardless of which image is on screen. The red X discards edits in this dialog and leaves the main window and preview untouched.
+
+Skyframe Export measures both files at the dimensions that first fit the clean JPEG. If either JPEG reaches or exceeds the limit, the larger byte count determines the next scale factor. The script applies it to both images, rounds the dimensions once and measures both JPEGs again at quality 100. It repeats until both files fit. If requested, the full-precision working images become your unsaved PixInsight views. Before saving, the script verifies their plate solutions, checks the byte counts and compares the view dimensions with both JPEG headers.
+
+Selecting \s{Save annotated JPEG} can reduce the dimensions shown in the main preview if the second JPEG needs more space. The completion message shows the final dimensions and byte counts. With this option off, both views use the dimensions that fit the clean JPEG alone. Use \s{File > Save As} to save either view separately.
 }
 
 \section{Annotation settings}{
-Click the gears beside \s{Create annotated view} in the Export panel. You can set up layers before enabling the annotated copy. The gears beside Spikes have a different function.
+In the output preview, turn on the blue tag and click the single gear on the bottom toolbar. The settings dialog includes the layer list below the export controls.
 
 \list[spaced]{
    {Check a row to include it. Select its name to edit its appearance on the right. You can style an unchecked layer before adding it. The swatches and sizes summarize the current styles.}
@@ -125,26 +137,30 @@ Click the gears beside \s{Create annotated view} in the Export panel. You can se
 
 Use the green check mark to apply the settings. At least one layer must have visible lines, markers or labels. The red X cancels edits. Reset in this dialog restores the annotation defaults only.
 
-When the annotated preview is open, applying changes redraws the copy at the same zoom and position. The clean view stays free of labels. When saving both JPEGs, the new labels can change the dimensions of all four outputs. Check the updated dimensions and file sizes in the preview. Save a New Instance to reuse your choices.
+When the annotated preview is open, applying changes redraws the copy at the same zoom and position. The clean view stays free of labels. When saving both JPEGs, the new labels can change the dimensions of all four outputs. Save a New Instance to reuse your annotation settings.
 
 }
 
 \section{Zoom and pan controls}{
-The brush and output preview share four symbol buttons on the bottom toolbar. From left to right they zoom out, zoom in, show 1:1 and fit the whole image. The readout shows Fit or the current magnification. Zoom ranges from the fitted view through 1:1 to 100:1. The last three steps are 32:1, 64:1 and 100:1. Above 1:1 you can see individual pixels without smoothing.
+Framing, spike tracing and output preview share four symbol buttons on the bottom toolbar. From left to right they zoom out, zoom in, show 1:1 and fit the whole image. The readout shows Fit or the current magnification. Zoom ranges from the fitted view through 1:1 to 100:1. The last three steps are 32:1, 64:1 and 100:1. Above 1:1 you can see individual pixels without smoothing.
 
-From Fit, double-click a star to center it at 1:1. Double-click again to return to Fit. In either mode, hold \s{Shift} and drag with the left mouse button to pan. This also works over the split divider. You can still pan with the right or middle button. In the output preview you can also left-drag. During tracing the left button draws the line. In normal framing mode the wheel resizes the crop.
+In framing mode the wheel zooms around the pointer. From Fit, the toolbar zooms toward the crop center. Double-click to center the crop on a detail. Use \s{Ctrl} with the wheel to resize the crop. Zoom and pan affect only the display. The brush shares the framing position and magnification. When you return from output preview, the framing position and magnification are restored.
+
+In spike tracing and output preview, double-click a detail to center it at 1:1 from Fit. Double-click again to return to Fit. In all three modes, hold \s{Shift} and drag with the left mouse button to pan, or drag with the right or middle button. This also works over a handle, label or split divider. In the output preview you can also left-drag the background. During tracing the left button draws the line.
 }
 
 \section{Names and destinations}{
-The suggested object comes from Observation:Object:Name, the OBJECT keyword or the source filename without its extension. If none is available, \s{Object} stays blank. Enter the object name before export. The script never substitutes the PixInsight view identifier. The suggested year comes from the observation start date or the current year. Both fields are editable. Both JPEG filenames use an underscore for each run of spaces or invalid filename characters. The object field and output folder keep their spaces.
+The suggested object comes from Observation:Object:Name, the OBJECT keyword or the source filename without its extension. If none is available, \s{Object} stays blank. Enter the object name before export. The script never substitutes the PixInsight view identifier. Both \s{Object} and \s{Year} are editable.
 
-For object Barnard 35 and year 2026 the JPEG is \s{Barnard_35_2026_astrobin.jpg} and the new view is \s{Barnard_35_2026_astrobin}. PixInsight identifiers use letters, digits and underscores. The script replaces other characters and prefixes an underscore if the name starts with a digit. PixInsight adds a suffix if another view has that name.
+Click the gear on the bottom toolbar. Under \s{Export}, set \s{Default year} to \s{Current year} (the default) or \s{Observation year}. The latter reads Observation:Time:Start, then DATE-OBS. If neither supplies a usable year, the current year is used. Changing this choice updates the year immediately when you apply the settings. Editing only the JPEG limit or annotation layers preserves a year you entered by hand. The same section sets the \s{JPEG limit} in decimal MB per file. Both JPEG filenames use an underscore for each run of spaces or invalid filename characters. The object field and output folder keep their spaces.
+
+For object Barnard 35 and year 2026 the JPEG is \s{Barnard_35_2026_astrobin.jpg} and the optional clean view is \s{Barnard_35_2026_astrobin}. PixInsight identifiers use letters, digits and underscores. The script replaces other characters and prefixes an underscore if the name starts with a digit. PixInsight adds a suffix if another view has that name.
 
 If one or both selected JPEGs already exist, a single confirmation lists the files that would be replaced. Choose \s{Yes} to continue. The default is \s{No}. Choosing No, pressing Escape or closing the prompt cancels the entire export and keeps the current preview. You can then change the object, year or folder and try again. A New Instance never stores permission to overwrite.
 
 Only the selected JPEGs can be replaced. Saving just the clean JPEG leaves any existing annotated JPEG alone. Skyframe Export refuses to overwrite the input image, a folder, a symbolic link or a read-only file. If a destination changes after confirmation, export stops. Existing XISF files are unaffected.
 
-JPEG folder defaults to the input file's directory. Type an existing absolute folder path or use the folder symbol to choose one. For an unsaved image, choose a folder explicitly. Use a direct local path outside the PixInsight installation.
+In \s{Save JPEG}, the folder defaults to the input file's directory. Type an existing absolute folder path or use the folder symbol to choose one. For an unsaved image, a new instance can supply the folder. If the field is empty, choose a folder before saving. Use a direct local path outside the PixInsight installation.
 }
 
 \section{Color and JPEG size}{
@@ -166,11 +182,13 @@ After any additional reduction for the annotated JPEG, the script applies the fi
 }
 
 \section{Instances and controls}{
-Drag the blue New Instance triangle to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, annotation options and layer settings. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. The split view, divider position and choice of preview image affect only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise. The default folder follows the active input. An explicitly different folder is stored in the icon. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.
+Drag the blue New Instance triangle from the main window or \s{Save JPEG} to the workspace to save the framing, preferred spike direction, grid, object, year, JPEG limit, folder choice, whether to open matching views, annotation options, manual label positions and layer settings. A year matching the default follows the selected year rule when you reopen the instance. An overridden year or a year saved by an older version stays fixed. Instances made before 0.22.0 open matching views by default. Instances made before 0.9.0 leave the second JPEG disabled. Instances made before 0.8.0 use the default layers. Instances made before 0.7.0 open with annotation disabled. Spike detection runs again on each input. The split view, divider position and choice of preview image affect only the current preview. Each new preview starts with the annotated image if you requested an annotated view and the clean image otherwise.
+
+A New Instance remembers the JPEG folder. An explicit folder takes priority. The default follows the selected source file, with the folder saved in the icon as a fallback for unsaved views. Icons created before 0.21.5 omitted the default folder. To update an older icon, open it on the original file or select the folder in \s{Save JPEG} and drag a new instance from that dialog. Reopen the icon on the intended image and check the framing and output names. Different input dimensions reset the crop and orientation. A saved frame uses pixel coordinates, so it only reproduces the same field on aligned images.
 
 On PixInsight 1.9.6 build 1727 or later, keep several New Instance icons in a PixInsight Library. For example, save separate icons for a wide field with abbreviated labels and a close-up with full names. Open a stored image in the workspace before choosing it in Source image. Launch a stored instance or drop it on the target, then check the object name, frame and destination.
 
-Reset restores the original defaults, including the input folder, 25 MB limit, default layer settings and both annotation options disabled. The red X closes the dialog. The help symbol opens this guide.
+Reset restores the original defaults, including the input folder, 25 MB limit, opening matching views, default layer settings and both annotation options disabled. The red X closes the dialog. The help symbol opens this guide.
 
 When an operation takes more than a second, a small animated ring appears over the work area. The status line names the current step. The ring is part of the dialog and never appears in your views or JPEGs. While PixInsight is busy with a single processing step, animation and cancellation may pause until that step returns control. Click the stop square to request cancellation at the next processing boundary.
 }
@@ -178,7 +196,7 @@ When an operation takes more than a second, a small animated ring appears over t
 \section{Local files and privacy}{
 All image processing takes place inside PixInsight. Skyframe Export makes no network connections. It accesses the local Gaia astrometric index only when you request a solution with the magnifying glass. The optional AnnotateImage step uses catalogs and outlines installed with PixInsight. It writes no catalog, overlay or object-list files. It stores no independent preferences. Settings in a New Instance icon are part of that icon.
 
-The script saves the clean JPEG and, if requested, the annotated JPEG in the chosen folder. The script creates no XISF files, including temporary ones. The clean image and optional annotated copy stay in separate PixInsight windows. You decide whether and where to save each one. A direct export uses the JPEG folder for the trial files. The picture button creates trial JPEGs in the system temporary directory (File.systemTempDirectory). When the pair needs further resizing, the preview also keeps the first clean JPEG and its hidden view so it can restore their dimensions if you turn off the second export.
+The script saves the clean JPEG and, if requested, the annotated JPEG in the chosen folder. The script creates no XISF files, including temporary ones. If you open matching views, the clean image and optional annotated copy stay in separate PixInsight windows. You decide whether and where to save each one. JPEG-only export leaves no new windows open. A direct export uses the JPEG folder for the trial files. The picture button creates trial JPEGs in the system temporary directory (File.systemTempDirectory). When the pair needs further resizing, the preview also keeps the first clean JPEG and its hidden view so it can restore their dimensions if you turn off the second export.
 
 Temporary JPEG filenames start with .skyframe-. The script removes working files when you leave or replace a preview, finish, cancel or encounter an error. PixInsight manages its usual memory and swap storage.
 
