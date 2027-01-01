@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 1.0.4 | TG Scripts | PixInsight V8
+/* Stellar Color Match 1.0.5 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '1.0.4';
+const SCM_VERSION = '1.0.5';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_INPUT_DELAY = 0.60;
@@ -44,6 +44,10 @@ function scmRGB(v) {
 }
 function scmGray(v) {
    return scmValid(v) && v.isMainView && !v.image.isColor && v.image.numberOfChannels===1 && !v.image.isComplex;
+}
+function scmMaskFits(a,mask) {
+   return scmRGB(a) && scmGray(mask) &&
+      mask.image.width===a.image.width && mask.image.height===a.image.height;
 }
 function scmSettingsIssue(o,activeOnly=false) {
    // Disabled ranges are editable again when re-enabled. Icons store every range.
@@ -79,7 +83,7 @@ function scmValidate(a,s,o,starlessOnly=false) {
    const issue=scmSettingsIssue(o,true);
    scmCheck(!issue,issue);
    if (scmUsesMask(o))
-      scmCheck(scmGray(o.mask) && o.mask.image.width===a.image.width && o.mask.image.height===a.image.height,
+      scmCheck(scmMaskFits(a,o.mask),
          'Select an aligned grayscale luminance mask with the same dimensions as Starless.');
    if (o.roi) {
       const r=o.roi;
@@ -1860,7 +1864,7 @@ class SCMDialog extends Dialog {
       };
       this.base=viewList('Starless','Finished, stretched starless RGB image. An STF alone does not stretch the image data. Selecting both layers checks for matching star peaks before processing.');
       this.stars=viewList('Stars','Aligned stars on black, stretched for Screen combination. Both images must have the same dimensions.');
-      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. The first mask in a portable preset respects your saved choices and subsequent edits. Black protects against detail and saturation optimization. Background desaturation uses the opposite polarity with automatic foreground protection. The mask is read-only. Stars and Screen are never masked.',scmGray);
+      this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. The first compatible mask restores your saved choices and subsequent edits. A wrong-sized mask leaves those choices pending. Black protects against detail and saturation optimization. Background desaturation uses the opposite polarity with automatic foreground protection. The mask is read-only. Stars and Screen are never masked.',scmGray);
       this.overlap=null;
       this.overlapLabel=scmOverlapLabel(g);
       addRow(g,this.overlapLabel);
@@ -2141,8 +2145,18 @@ class SCMDialog extends Dialog {
       actions.addSpacing(10);
       actions.add(this.create); actions.add(this.dismiss); actions.add(this.help);
       this.sizer.add(actions);
+      // A mask can be selected before Starless. Keep the preset pending until
+      // both views are available and pass the same size check as processing.
+      const acceptPresetMask=()=>{
+         if (!this.presetMask || !scmMaskFits(this.base.currentView,this.maskList.currentView)) return;
+         this.presetMask=null;
+         if (this.maskNotice && this.status.text.startsWith(this.maskNotice))
+            this.status.text=this.status.text.slice(this.maskNotice.length);
+         this.maskNotice='';
+      };
       this.base.onViewSelected=()=>{
          this.destination.inPlace=false;
+         acceptPresetMask();
          this.dispose(); // A different input can have different dimensions.
          this.references();
          this.checkLayers();
@@ -2164,7 +2178,12 @@ class SCMDialog extends Dialog {
          if (this.presetMask) this.presetMask.optimize=this.optimize.currentItem;
          edited(this.roi.currentItem!==0);
       };
+      this.desaturate.onCheck=()=>{
+         if (this.presetMask) this.presetMask.desaturate=this.desaturate.checked;
+         edited();
+      };
       this.detailScope.onItemSelected=()=>{
+         if (this.presetMask) this.presetMask.detailMask=this.detailScope.currentItem===1;
          if (scmFilters(this.options()).length) edited();
          else endSlide();
       };
@@ -2172,13 +2191,10 @@ class SCMDialog extends Dialog {
          endSlide();
          // On removal, keep the old scopes long enough to invalidate a masked preview.
          const scopes=this.options();
-         if (this.maskNotice && this.status.text.startsWith(this.maskNotice))
-            this.status.text=this.status.text.slice(this.maskNotice.length);
-         this.maskNotice='';
          if (scmGray(scopes.mask)) {
-            // Explicit portable preset choices take precedence over the defaults.
+            // Show the saved scopes even if validation rejects this candidate.
             Object.assign(scopes,this.presetMask || {optimize:2,detailMask:true});
-            this.presetMask=null;
+            acceptPresetMask();
          }
          this.maskChoices(scopes);
          if (scmUsesMask(scopes)) this.invalidate();
@@ -2249,7 +2265,7 @@ class SCMDialog extends Dialog {
       // Even Off and Full image can be explicit choices for the first mask.
       if (this.presetMask) {
          Object.assign(saved,this.presetMask);
-         if (!portable) Object.assign(saved,{pendingMask:true,inPlace:false});
+         if (!portable) Object.assign(saved,{pendingMask:true,mask:null,inPlace:false});
       }
       scmValidateIcon(saved);
       const data=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
@@ -2285,7 +2301,7 @@ class SCMDialog extends Dialog {
       this.maskNotice=scmUsesMask(saved) && !scmGray(this.maskList.currentView) ?
          'Saved mask unavailable. Enabled adjustments use the full starless image. ' : '';
       // Even Off and Full image are explicit choices. Keep both scopes until
-      // the first mask is selected, including edits made in the meantime.
+      // the first compatible mask is selected, including intervening edits.
       const noMask=!scmGray(this.maskList.currentView);
       const needsMask=saved.desaturate && noMask;
       const pending=noMask && (saved.portable || saved.pendingMask || saved.mask ||
@@ -2807,7 +2823,7 @@ class SCMDialog extends Dialog {
          try { scmValidate(base,stars,this.options(),starlessOnly); }
          catch(e) {
             this.showReference();
-            this.status.text=e.message || String(e);
+            this.status.text=this.maskNotice+(e.message || String(e));
             return;
          }
          this.pending=job;
