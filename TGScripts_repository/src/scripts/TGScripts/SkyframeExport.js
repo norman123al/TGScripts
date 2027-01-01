@@ -4,7 +4,7 @@
 #feature-info Save size-limited sRGB JPEGs for AstroBin with optional annotations and matching plate-solved views.
 #endif
 #define TITLE "Skyframe Export"
-#define VERSION "1.0.0"
+#define VERSION "1.0.5"
 #define SETTINGS_MODULE "SkyframeExport"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <../src/scripts/BlindSolver/BlindSolverEngine.js>
@@ -29,12 +29,12 @@
 #include "StarSpikeProtectionMask.js"
 #undef SPM_LIBRARY
 
-/* Skyframe Export 1.0.0 | Copyright (c) 2026 Thorsten Glebe
+/* Skyframe Export 1.0.5 | Copyright (c) 2026 Thorsten Glebe
  * SPDX-License-Identifier: MIT
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
-const SF_TITLE = 'Skyframe Export', SF_VERSION = '1.0.0', SF_FILE = #__FILE__;
+const SF_TITLE = 'Skyframe Export', SF_VERSION = '1.0.5', SF_FILE = #__FILE__;
 const SF_SRGB = 'sRGB IEC61966-2.1';
 const SF_READY = 'sRGB  ·  JPEG quality 100  ·  Choose whether to open matching views in Save JPEG.';
 const SF_RAD = Math.PI / 180;
@@ -588,12 +588,23 @@ class SkyframeCatalogLayer extends CatalogLayer {
       for (let i=first;i<entities.length;++i) {
          const label = entities[i];
          if (ellipse && this.outside) label.objectRadius = radius;
-         label.skyKey = [this.catalogId,object.posRD.x.toFixed(7),object.posRD.y.toFixed(7),field,align,i-first].join('|');
+         const key = [this.catalogId,object.posRD.x.toFixed(7),object.posRD.y.toFixed(7),field,align,i-first].join('|');
+         // Catalog aliases can share the same position. Use the record's
+         // original designation, independent of the displayed field.
+         label.skyKey = key+'|'+(object.name || label.text);
+         if (this.placement.moves.has(key)) {
+            // Older instances omitted the designation. Only apply an old
+            // offset if exactly one candidate can claim it.
+            label.legacyKey = key;
+            const legacy = this.placement.legacy;
+            legacy.set(key,legacy.has(key) ? null : label.skyKey);
+         }
       }
    }
    placeLabel(e,engine) {
-      const {width:w,height:h,moves,labels} = this.placement;
-      const m = moves.get(e.skyKey), c = e.center;
+      const {width:w,height:h,moves,labels,legacy} = this.placement;
+      const m = moves.get(e.skyKey) || (legacy.get(e.legacyKey)===e.skyKey && moves.get(e.legacyKey));
+      const c = e.center;
       if (m) {
          const dx = e.rect.x1-e.rect.x0, dy = e.rect.y1-e.rect.y0;
          const x = sfClamp(c.x+m.dx*w-dx/2,0,Math.max(0,w-dx));
@@ -604,7 +615,7 @@ class SkyframeCatalogLayer extends CatalogLayer {
       }
       if (labels) {
          const r = e.rect;
-         labels.push({key:e.skyKey,text:e.text,moved:!!m,cx:c.x/w,cy:c.y/h,
+         labels.push({key:e.skyKey,legacyKey:e.legacyKey,text:e.text,moved:!!m,cx:c.x/w,cy:c.y/h,
                       x0:r.x0/w,y0:r.y0/h,x1:r.x1/w,y1:r.y1/h});
       }
    }
@@ -651,7 +662,7 @@ function sfVisibleLayer(s) {
    return s.enabled && ((s.showMarkers && (s.lineColor>>>24)) || (s.showLabels && (s.labelColor>>>24)));
 }
 function sfConfigureAnnotation(engine,settings,width,height,labels=null) {
-   const placement = {width,height,labels,moves:new Map(settings.moves.map(m=>[m.key,m]))};
+   const placement = {width,height,labels,moves:new Map(settings.moves.map(m=>[m.key,m])),legacy:new Map};
    engine.layers = settings.layers.filter(sfVisibleLayer).map(s => {
       const layer = sfNewLayer(s.id);
       if (layer.catalog) {
@@ -661,6 +672,9 @@ function sfConfigureAnnotation(engine,settings,width,height,labels=null) {
       }
       for (const key of ['showMarkers','showLabels','lineColor','labelColor','lineWidth','labelSize','labelBold','labelItalic'])
          layer.gprops[key] = s[key];
+      // Transparent text must not reserve space, capture drags or draw
+      // leader lines for saved offsets. Keep the user's layer settings.
+      if (layer.catalog && !(s.labelColor>>>24)) layer.gprops.showLabels = false;
       if (layer instanceof GridLayerBase) layer.density = s.density;
       if (s.id==='figures' && s.showLabels && s.nameStyle && sfCanAbbreviate(layer)) {
          layer.abbreviatedNames = true;
@@ -864,6 +878,10 @@ function sfBitmap(win,rect=null,reduction=1) {
    win.applyColorTransformation(bitmap);
    return bitmap;
 }
+function sfEnsureCleanBitmap(pair) {
+   if (!pair.cleanBitmap)
+      pair.cleanBitmap = sfBitmap(pair.win,new Rect(0,0,pair.width,pair.height));
+}
 function sfCheckView(win,file,ref,f) {
    sfRequire(win && !win.isNull && !win.filePath,'A prepared view is no longer available. Preview again.');
    const image = win.mainView.image;
@@ -978,9 +996,10 @@ function sfPrepare(source,ref,f,limit,status,dir,preview,annotate=false,settings
    TGFileProtection.assertOutsideInstallation(dir,'Working folder');
    const pair = {dir,limit,key:sfPreviewKey(f,limit)};
    try {
-      // When tightening the limit, an unscaled crop and its first JPEG
-      // can feed the resize loop directly. Never resample a reduced crop.
+      // Even the first JPEG may have been resized to the 65,500 px cap.
+      // Only a full-size crop can safely feed the resize loop again.
       const reuse = previous && previous.key===sfPreviewKey(f,previous.limit) &&
+         previous.originalClean.width===f.w && previous.originalClean.height===f.h &&
          previous.originalClean.pass===1 && previous.originalClean.bytes>=limit;
       let first;
       if (reuse)
@@ -1999,7 +2018,7 @@ class SkyframeDialog extends Dialog {
       this.canvas.changed = next => { this.frameState = next; this.sync(); };
       this.canvas.moveLabel = (label,target) => {
          if (this.running || this.pending || !this.preview?.labels?.includes(label)) return;
-         const moves = this.annotationSettings.moves.filter(m=>m.key!==label.key);
+         const moves = this.annotationSettings.moves.filter(m=>m.key!==label.key && m.key!==label.legacyKey);
          if (target) moves.push({key:label.key,dx:target.x-label.cx,dy:target.y-label.cy});
          this.toggleAnnotation(true,{...this.annotationSettings,moves});
       };
@@ -2430,7 +2449,7 @@ class SkyframeDialog extends Dialog {
       const p = this.preview;
       if (!p?.annotated) return false;
       try {
-         if (!p.cleanBitmap) p.cleanBitmap = sfBitmap(p.win,new Rect(0,0,p.width,p.height));
+         sfEnsureCleanBitmap(p);
          return true;
       } catch (e) {
          this.report(e);
@@ -2489,14 +2508,29 @@ class SkyframeDialog extends Dialog {
          next = sfPrepare(this.source,this.ref,f,sfLimit(mb),
             message=>this.progress(message),File.systemTempDirectory,true,this.tagButton.checked,settings,this.saveAnnotated,previous);
          this.progress('Preparing the final preview…');
+         // A replacement keeps the output inspection independent of the
+         // framing viewport. Prepare both sides before releasing the old pair.
+         const {focusPoint,split,showComparison,divider} = this.canvas;
+         const point = previous && focusPoint ? {
+            x:focusPoint.x/previous.width*next.width,
+            y:focusPoint.y/previous.height*next.height,
+            scale:focusPoint.scale
+         } : null;
+         const compare = previous && next.annotated;
+         if (compare && (split || showComparison)) sfEnsureCleanBitmap(next);
          this.clearPreview();
          this.frameFocus = this.canvas.focusPoint;
          this.canvas.output = this.preview = next;
+         if (compare) {
+            this.canvas.split = split;
+            this.canvas.showComparison = showComparison;
+            this.canvas.divider = divider;
+         }
          this.limitMB = mb;
          this.annotationSettings = settings;
          this.canvas.focusStyle = FocusStyle.Click | FocusStyle.Wheel | FocusStyle.Tab;
          this.showCrop.checked = this.canvas.clean = true;
-         this.canvas.resetZoom();
+         this.canvas.resetZoom(point);
          this.frameBox.hide(); this.details.show();
          this.previewStatus();
          return true;
@@ -2575,6 +2609,13 @@ class SkyframeDialog extends Dialog {
       if (!dialog.execute()) return;
       const {folder,saveAnnotated,openViews} = dialog.choices();
       const extra = this.tagButton.checked && saveAnnotated;
+      if (!openViews && !extra && this.preview?.annotatedFile) {
+         // Let sfExport select the original clean JPEG after overwrite
+         // confirmation. Rebuilding the annotated preview here would render
+         // an unused overlay and discard the current pair even on refusal.
+         this.executeExport({...this.options(),folder,saveAnnotated:false,openViews:false});
+         return;
+      }
       if (extra!==this.saveAnnotated && !this.toggleAnnotation(this.tagButton.checked,this.annotationSettings,extra))
          return;
       if (this.jpegFolder!==folder) this.jpegFolder = folder;
@@ -2747,12 +2788,12 @@ class SkyframeDialog extends Dialog {
       this.dismiss.toolTip = on ? 'Stop after the current operation.' : 'Cancel and close.';
       if (!on) this.sync();
    }
-   executeExport() {
+   executeExport(options=this.options()) {
       if (this.running || this.pending || !this.source) return;
       this.stopping = false;
       this.busy(true);
       try {
-         const out = sfExport(this.source,this.ref,this.frameState,this.options(),message=>this.progress(message),this.preview,paths=>{
+         const out = sfExport(this.source,this.ref,this.frameState,options,message=>this.progress(message),this.preview,paths=>{
             this.activity.stop();
             if (!sfConfirmOverwrite(paths)) return false;
             this.activity.start();

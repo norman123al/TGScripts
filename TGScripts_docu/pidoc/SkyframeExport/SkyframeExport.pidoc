@@ -6,7 +6,7 @@
 \brief{Frame a finished image for AstroBin and save size-limited JPEGs with optional annotations and matching plate-solved views.}
 
 \description{
-Skyframe Export 1.0.0 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves a clean JPEG and, optionally, an annotated JPEG. You can also open the matching views in PixInsight.
+Skyframe Export 1.0.5 uses the current pixels of the selected main image, including edits made since the last save. Every PixInsight view and JPEG in the export shares the same width, height, framing and orientation. Each view retains the working image's sample precision and a verified astrometric solution. Skyframe Export saves a clean JPEG and, optionally, an annotated JPEG. You can also open the matching views in PixInsight.
 
 The source file and open image stay unchanged. Annotations go on a separate, unsaved copy. All processing is local. You choose which files to upload yourself.
 }
@@ -75,7 +75,7 @@ Scroll over a detail to zoom around the pointer. Drag the background to pan. Hol
 
 With the \s{blue tag} active, press \s{Space} to switch between \s{Clean preview} and \s{Annotated preview}. The tag stays pressed and the export settings stay unchanged. The header identifies the displayed image. Zoom and pan stay fixed so you can check whether a label covers a detail. After editing a text field, click the preview image to return keyboard focus to it.
 
-Click the \s{split button} just left of the gear to compare the clean image on the left with the annotated image on the right. Drag the divider to inspect a label or double-click the divider to center it. Both sides share zoom and pan and stay in place through export. Click the split button again to return to the previous single image. Pressing \s{Space} in split mode switches to the other single image.
+Click the \s{split button} just left of the gear to compare the clean image on the left with the annotated image on the right. Drag the divider to inspect a label or double-click the divider to center it. Both sides share zoom and pan and stay in place through export. If a new JPEG limit changes the output dimensions, the preview keeps your zoom, the detail at the center, the selected image and the split divider position. Fit continues to fit the resized image. Click the split button again to return to the previous single image. Pressing \s{Space} in split mode switches to the other single image.
 
 Switching between the prepared views reuses their pixels and leaves the JPEGs and export choices unchanged. Turning the blue tag off returns to the clean image, disables the split button, hides the annotation settings, and clears \s{Save annotated JPEG}. The gear remains available for export settings. A matching annotated view stays in memory for quick reuse until you leave the preview or change the source or rendering.
 
@@ -104,7 +104,7 @@ For example, the clean view \s{Barnard_35_2026_astrobin} has a companion named \
 
 In the annotated preview, drag a visible catalog name to a clear spot. In split mode, start on the annotated side of the divider. The outline shows the proposed position. Release to redraw the annotation and, if requested, measure the annotated JPEG. The object marker stays centered. Enable \s{Leader lines} to connect a distant label to its object. Manual placement can cover another label, so inspect the result at the intended scale.
 
-\s{Ctrl-click} a moved label to restore its automatic position. Hold \s{Shift} and drag to pan over a label. Grid coordinates and constellation names stay under automatic control. Skyframe Export stores manual offsets relative to their objects so that they follow changes in output dimensions. Review them after reframing. Reset in annotation settings restores all annotation defaults, including automatic positions.
+\s{Ctrl-click} a moved label to restore its automatic position. Hold \s{Shift} and drag to pan over a label. Catalog entries at the same sky position can be moved and reset independently. If a position saved by an older instance could refer to several entries, these labels start at their automatic positions. Grid coordinates and constellation names stay under automatic control. Skyframe Export stores manual offsets relative to their objects so that they follow changes in output dimensions. Review them after reframing. Reset in annotation settings restores all annotation defaults, including automatic positions.
 }
 
 \section{Choose where and what to save}{
@@ -130,7 +130,7 @@ In the output preview, turn on the blue tag and click the single gear on the bot
    {Other sky layers show constellation lines and names, constellation borders, the ecliptic and the galactic equator. Constellation borders have no labels.}
    {Select \s{Constellation lines} and enable \s{Labels}. With PixInsight 1.9.6 build 1727 or later, \s{Content} offers full names, official three-letter IAU abbreviations such as UMa, or uppercase abbreviations such as UMA. Clear \s{Lines} for names alone. New Instance icons remember this setting. Older icons use full names. If the installed AnnotateImage engine lacks abbreviation support, Skyframe Export uses full names and disables the \s{Content} selector. When \s{Labels} is off, the name format has no effect on constellation lines.}
    {Choose any combination of eight local catalogs. These cover named stars, Messier, NGC/IC, Caldwell, Collinder, Galactic supernova remnants, WISE H II regions and Mandel-Wilson nebulae. The up and down arrows change the drawing order. Earlier catalogs take priority for duplicate objects. Later markers draw over earlier ones.}
-   {Use the checkboxes in the right-hand titles to show or hide lines, markers and labels. Choose a color from the list or use the multicolor button for a custom color. Opacity ranges from 0 for transparent to 255 for opaque. Set the line width and label size in pixels. You can use bold or italic labels.}
+   {Use the checkboxes in the right-hand titles to show or hide lines, markers and labels. Choose a color from the list or use the multicolor button for a custom color. Opacity ranges from 0 for transparent to 255 for opaque. At zero label opacity, catalog markers can remain visible. Dragging over a hidden name pans the preview, and its leader line stays hidden. Set the line width and label size in pixels. You can use bold or italic labels.}
    {For a catalog, \s{Content} offers the default AnnotateImage labels or a single field such as Name. Fields vary by catalog. An object without a value for the selected field may have no label.}
    {\s{Scale text and lines with image size} increases base sizes for large images and allows AnnotateImage to shrink crowded labels. Clear it to use fixed pixel sizes. Drop shadow improves contrast on bright backgrounds. Leader lines link displaced labels to their objects.}
 }
@@ -158,7 +158,7 @@ For object Barnard 35 and year 2026 the JPEG is \s{Barnard_35_2026_astrobin.jpg}
 
 If one or both selected JPEGs already exist, a single confirmation lists the files that would be replaced. Choose \s{Yes} to continue. The default is \s{No}. Choosing No, pressing Escape or closing the prompt cancels the entire export and keeps the current preview. You can then change the object, year or folder and try again. A New Instance never stores permission to overwrite.
 
-Only the selected JPEGs can be replaced. Saving just the clean JPEG leaves any existing annotated JPEG alone. Skyframe Export refuses to overwrite the input image, a folder, a symbolic link or a read-only file. If a destination changes after confirmation, export stops. Existing XISF files are unaffected.
+Only the selected JPEGs can be replaced. Saving just the clean JPEG leaves any existing annotated JPEG alone. If the annotated JPEG required a smaller image, switching to the clean JPEG alone with matching views disabled reuses the larger clean result without redrawing annotations. Skyframe Export refuses to overwrite the input image, a folder, a symbolic link or a read-only file. If a destination changes after confirmation, export stops. Existing XISF files are unaffected.
 
 In \s{Save JPEG}, the folder defaults to the input file's directory. Type an existing absolute folder path or use the folder symbol to choose one. For an unsaved image, a new instance can supply the folder. If the field is empty, choose a folder before saving. Use a direct local path outside the PixInsight installation.
 }
@@ -170,7 +170,7 @@ The clean view stays grayscale for a grayscale source. For the clean JPEG, the s
 
 After framing, the script writes a trial JPEG with the native encoder at quality 100 and an embedded sRGB profile. Before saving, it verifies the encoded dimensions, the three RGB channels and the embedded profile. The default \s{25.00 MB} means strictly fewer than 25,000,000 bytes. You can set 0.01 to 1000.00 decimal MB. A larger limit may exceed the zoom limit of the upload service.
 
-The script first fits the clean JPEG to the limit by reducing the original crop proportionally as needed. If you save only the clean JPEG, both views use those dimensions. If the annotated JPEG requires a further reduction, each trial resamples the same starting images together. The final dimensions apply to both JPEGs and both views. A JPEG dimension cannot exceed 65,500 pixels. Sizing prioritizes keeping the chosen quality and staying below the limit, so some unused space is normal.
+The script first fits the clean JPEG to the limit by reducing the original crop proportionally as needed. If you save only the clean JPEG, both views use those dimensions. If the annotated JPEG requires a further reduction, each trial resamples the same starting images together. The final dimensions apply to both JPEGs and both views. A JPEG dimension cannot exceed 65,500 pixels. For a larger crop, a lower file size limit starts from the original crop whenever it requires further resizing. Sizing prioritizes keeping the chosen quality and staying below the limit, so some unused space is normal.
 }
 
 \section{Plate solution and verification}{
