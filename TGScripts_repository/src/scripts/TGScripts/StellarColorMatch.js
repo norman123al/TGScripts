@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.25.1 | TG Scripts | PixInsight V8
+/* Stellar Color Match 1.0.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.25.1';
+const SCM_VERSION = '1.0.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_INPUT_DELAY = 0.60;
@@ -975,10 +975,32 @@ function scmScreenDestination(r,direct) {
    }
    r.inPlace=direct;
 }
+// The background display bitmap is stretched/profiled and only eight bits.
+// Share the exact pre-correction RGB stage with the active review, including
+// when a later Screen stage evicts it. No full-size signed delta arrays.
+function scmStageCopy(src) {
+   const image=new Image(src.width,src.height,src.numberOfChannels,src.colorSpace,src.bitsPerSample,PixelSampleType.Float);
+   try { image.assign(src); return image; }
+   catch(e) { image.free(); throw e; }
+}
+function scmKeepColor(cache,key,src) {
+   const stage=cache && cache.get('starless',key);
+   if (!stage) {
+      scmCheck(src,'The pre-desaturation samples are no longer available. Refresh the preview.');
+      return {image:scmStageCopy(src),refs:1};
+   }
+   ++stage.refs;
+   return stage;
+}
+function scmReleaseStage(stage) {
+   if (stage && --stage.refs===0) stage.image.free();
+}
 function scmDispose(review) {
    if (!review) return;
    // The starless presentation borrows all resources from its Screen review.
    if (review.screen) review=review.screen;
+   scmReleaseStage(review.preColor);
+   review.preColor=null;
    if (review.gray) review.gray.free();
    scmClose(review.output);
    scmClose(review.adjusted);
@@ -1022,7 +1044,12 @@ class SCMCache {
       if (entry) {
          this.items.delete(name);
          this.size-=entry.size;
-         entry.image.free();
+         scmReleaseStage(entry);
+         if (name==='starless') {
+            const sky=this.items.get('background');
+            if (sky && sky.beforeKey===entry.key && sky.changes.sky.changed)
+               this.remove('background');
+         }
          if (entry.diff) entry.diff.free();
          if (entry.before) entry.before.clear();
       }
@@ -1048,18 +1075,24 @@ class SCMCache {
       const plain=this.items.get('starless');
       if (name==='background' && plain && plain.diff && plain.size+size>this.limit) {
          const bytes=plain.diff.width*plain.diff.height;
-         plain.diff.free(); plain.diff=null;
-         plain.size-=bytes; this.size-=bytes;
+         if (plain.size+size-bytes<=this.limit) {
+            plain.diff.free(); plain.diff=null;
+            plain.size-=bytes; this.size-=bytes;
+         }
       }
+      // A cached background comparison needs both numerical endpoints.
+      // Prefer the reusable pre-correction stage if only one fits.
+      const paired=name==='background' && values.beforeKey && values.changes.sky.changed;
+      if (paired && (!this.get('starless',values.beforeKey) || plain.size+size>this.limit)) return false;
       while (this.size+size>this.limit) this.remove(this.items.keys().next().value);
-      const image=new Image(src.width,src.height,src.numberOfChannels,src.colorSpace,src.bitsPerSample,PixelSampleType.Float);
+      const image=scmStageCopy(src);
       try {
-         image.assign(src);
          // The background stage shares one comparison bitmap with the
          // review. A separate Bitmap handle survives disposal of either.
-         const entry={key,image,diff,size,...values};
+         const entry={key,image,diff,size,refs:1,...values};
          if (entry.before) entry.before=new Bitmap(entry.before);
          this.items.set(name,entry);
+         if (paired) this.get('starless',values.beforeKey);
          this.size+=size;
          return true;
       } catch(e) { image.free(); throw e; }
@@ -1161,6 +1194,8 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          if (r.optimized) sky=r.optimized.mainView.image;
          r.changes=prior.changes;
          r.skyMap=prior.skyMap;
+         r.preColor=prior.preColor;
+         prior.preColor=null;
          ({baseGain,luminance,adaptation}=prior.stats);
          ref=prior.ref;
       } else if (o.optimize || detail || o.desaturate) {
@@ -1176,7 +1211,10 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
             r.changes={...done.changes};
             r.skyMap=done.skyMap;
             r.frames[SCM_DIFF]=done.diff.render();
-            if (done.before) r.frames[SCM_PRE_SKY]=new Bitmap(done.before);
+            if (done.before) {
+               r.frames[SCM_PRE_SKY]=new Bitmap(done.before);
+               if (done.changes.sky.changed) r.preColor=scmKeepColor(cache,done.beforeKey);
+            }
          } else {
             if (prepared) {
                progress('Reusing starless color before background desaturation');
@@ -1232,8 +1270,13 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
                   if (cache) cache.profile=profile;
                }
                const plan=scmSkyPlan(profile,o,skyBits);
+               if (plan.amount && (detail || o.optimize)) r.preColor=scmKeepColor(cache,plainKey,sky);
                progress('Desaturating the starless background');
                scmAdjust(base,1,0,progress,mask,r,original,plan);
+               if (r.preColor && !r.changes.sky.changed) {
+                  scmReleaseStage(r.preColor);
+                  r.preColor=null;
+               }
             } else {
                const effect=scmAdjust(base,prepared ? 1 : baseGain,ref.floor,progress,colorMask,r,
                   detail || prepared ? original : null,null,field);
@@ -1513,6 +1556,42 @@ function scmReadInstance() {
 const SCM_BASE=3, SCM_OPT=4, SCM_DIFF=5, SCM_RAW_STARS=6, SCM_PRE_SKY=7, SCM_SKY_DIFF=8;
 const SCM_FRAMES=['Matched Screen','Original Screen','Adjusted stars','Original starless',
    'Optimized starless','Starless difference','Original stars','Before desaturation','Background difference'];
+// Read the actual processing samples at the cursor. For integer inputs,
+// use the same native conversion as scmOriginalRGB in the difference pass.
+function scmDifferenceSample(review,source,index,x,y) {
+   if (!review) return null;
+   const r=review.screen || review;
+   if (!scmValid(r.optimized)) return null;
+   const after=r.optimized.mainView.image, sky=index===SCM_SKY_DIFF;
+   if (sky && !r.changes.sky.changed) return [0,0,0,0];
+   const before=sky && r.preColor ? r.preColor.image : scmValid(source) ? source.image : null;
+   if (!before || before.width!==after.width || before.height!==after.height) return null;
+   const a=[],b=[];
+   if (before.isReal) {
+      for (let c=0;c<3;++c) a.push(before.sample(x,y,c));
+   } else {
+      const buf=after.bitsPerSample===32 ? new Float32Array(1) : new Float64Array(1);
+      const rect=new Rect(x,y,x+1,y+1);
+      for (let c=0;c<3;++c) {
+         before.getSamples(buf,rect,c);
+         a.push(buf[0]);
+      }
+   }
+   for (let c=0;c<3;++c) b.push(after.sample(x,y,c));
+   return [b[0]-a[0],b[1]-a[1],b[2]-a[2],100*(scmSat(...b)-scmSat(...a))];
+}
+function scmDeltaText(d) {
+   if (!d) return '---';
+   const signed=(v,places=5)=>{
+      const x=Math.abs(v);
+      // A real change smaller than the fixed precision must not read as zero.
+      // Leave space for the sign even with a two- or three-digit exponent.
+      const digits=x<1e-99 ? 0 : x<1e-9 ? 1 : 2;
+      const s=x && x<10**(-places) ? x.toExponential(digits) : x.toFixed(places);
+      return (v<0 ? '−' : v>0 ? '+' : '')+s;
+   };
+   return 'ΔR '+signed(d[0])+' ΔG '+signed(d[1])+' ΔB '+signed(d[2])+' ΔS '+signed(d[3],3)+' pp';
+}
 function scmDifferenceFrame(i) { return i===SCM_DIFF || i===SCM_SKY_DIFF; }
 function scmSkyComparison(i) { return i===SCM_PRE_SKY || i===SCM_SKY_DIFF; }
 // The dialog owns temporary choices. Only its confirmation can commit a result.
@@ -2359,10 +2438,12 @@ class SCMDialog extends Dialog {
    installPixelReadout() {
       const view=this.viewer, vp=view.scrollbox.viewport, row=view.coords_Control.sizer;
       const label=view.pixelValue_Label=new Label(view), swatch=new Control(view);
-      const tip='Full-resolution preview under the pointer. Values are 8-bit display samples normalized to 0–1. RGB includes the display profile and reference outline. Gray is the stretched difference value, with black for no change.';
+      const tip='RGB previews show normalized 8-bit display values including the display profile and reference outline. '+
+         'On a difference map the swatch shows stretched gray. ΔR, ΔG and ΔB show signed changes in normalized RGB samples. ΔS is the HSV saturation change in percentage points. '+
+         'Starless difference compares the final starless result with the original. Background difference isolates the desaturation step. Positive values mean an increase.';
       label.toolTip=swatch.toolTip=tip;
       label.text='---';
-      label.setFixedWidth(view.xValue_Label.font.width('R 0.000000  G 0.000000  B 0.000000')+view.logicalPixelsToPhysical(6));
+      label.setFixedWidth(view.xValue_Label.font.width('ΔR +0.00000 ΔG +0.00000 ΔB +0.00000 ΔS +100.000 pp')+view.logicalPixelsToPhysical(6));
       swatch.setScaledFixedSize(14,14);
       row.insert(row.numberOfItems-1,swatch,0,Alignment.Center);
       row.insert(row.numberOfItems-1,label);
@@ -2387,10 +2468,14 @@ class SCMDialog extends Dialog {
             const split=this.splitBounds();
             if (split) frame=this.pair[(pointer.x>=split.x)===this.reversed ? 0 : 1];
             if (frame && p.x>=0 && p.y>=0 && p.x<frame.width && p.y<frame.height) {
-               pixel=frame.pixel(Math.floor(p.x),Math.floor(p.y));
-               const value=shift=>(((pixel>>>shift)&255)/255).toFixed(6);
-               text=scmDifferenceFrame(this.current) ? 'Gray '+value(0) :
-                  'R '+value(16)+'  G '+value(8)+'  B '+value(0);
+               const x=Math.floor(p.x),y=Math.floor(p.y);
+               pixel=frame.pixel(x,y);
+               if (scmDifferenceFrame(this.current))
+                  text=scmDeltaText(scmDifferenceSample(this.review,this.base.currentView,this.current,x,y));
+               else {
+                  const value=shift=>(((pixel>>>shift)&255)/255).toFixed(6);
+                  text='R '+value(16)+'  G '+value(8)+'  B '+value(0);
+               }
             }
          }
          set(view.xValue_Label,pixel===null ? '---' : format('%8.2f',p.x));
