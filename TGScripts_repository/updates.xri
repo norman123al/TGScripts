@@ -6,9 +6,9 @@
      </p>
    </description>
    <platform os="all" arch="noarch" version="1.9.6.1727:1.9.99">
-      <package fileName="TGScripts_repository.tar.gz" sha1="fa8531ee07916a99daf124255e778ab986d5f82b" type="script" releaseDate="20261231221327">
+      <package fileName="TGScripts_repository.tar.gz" sha1="a3b4eb5a396f1500dad56095cbd63e1f44efa076" type="script" releaseDate="20270101132707">
          <title>
-            TGScripts - Stellar Color Match 0.18.16
+            TGScripts - Stellar Color Match 1.0.5
          </title>
          <remove>
             src/scripts/TGScripts
@@ -39,16 +39,16 @@
          </remove>
          <description>
             <p>
-               Stellar Color Match 0.18.16 matches stellar saturation to the optimized starless image. Automatic mode compares the 90th percentiles (P90) and measures the star colors after Screen. At the default target, optimization preserves or increases stellar saturation after SCNR.
+               Stellar Color Match 1.0.5 warns when the starless image appears to contain the selected stars. Check the matching peaks in Statistics before combining the layers with Screen.
             </p>
             <p>
-               Select a luminance mask to optimize starless color and limit any enabled detail filters. Use Play, Step or Split view to compare the original and processed images at full resolution. Portable presets keep your choices when you select the first mask.
+               Use a luminance mask and Desaturate background to soften a color cast. The default reduction is 40% in black mask areas. Automatic protection limits the loss of mean foreground saturation to 0.5% by default.
             </p>
             <p>
-               Turn on Screen stars to open the Stars tab. Adjust brightness, saturation and SCNR, then click the green check mark to choose a new composite or apply the result to the starless image. You can also keep either processed layer separately.
+               Set Max gain to cap starless saturation and enable Noise-adaptive saturation to limit the boost in noisy areas. The difference previews show signed RGB and saturation changes at the cursor. Background difference isolates the effect of desaturation.
             </p>
             <p>
-               The stretch check now recognizes compact highlights in dark fields. Auto preview waits for slider release and resumes after a numeric edit, even if a mouse release was missed.
+               Switch Screen stars off and on to compare completed previews without repeating processing. The script checks for changed input pixels before reuse and output. Presets keep their settings until you select a compatible mask.
             </p>
             <p>
                Copyright (c) 2026 Dr. Thorsten Glebe. All Rights Reserved.
@@ -57,4 +57,4 @@
       </package>
    </platform>
 </xri>
-<Signature developerId="tglebe" timestamp="2026-12-31T22:16:22.396Z" encoding="Base64">VVBIhE2b12rZTAN1D4xoMX43i2Tl6wE+kKWcnPJ1e/8Z+5U6u3j+aLFu47FhQC4iCB0xuRL5YjMB8D+PRHYIDQ==</Signature>
+<Signature developerId="tglebe" timestamp="2027-01-01T13:29:24.063Z" encoding="Base64">+ysEcXaK7JF58FxiVsgdwu0fT8iOk2WdmqUi1fYBw3LFAHk2JnWCOBUr4sBtaLcn2EFid2vYK2tPYyADFRtFCQ==</Signature>
