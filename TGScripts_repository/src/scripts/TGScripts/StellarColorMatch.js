@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.24.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.25.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.24.0';
+const SCM_VERSION = '0.25.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -19,7 +19,7 @@ const SCM_WITH_MASK='Starless image with mask';
 const SCM_WITHOUT_MASK='Starless image without mask';
 const SCM_BACKGROUND=1; // Reference list starts with Automatic and Background.
 
-const SCM_TONE={maxGain:1.45,desaturate:false,skyAmount:40,lossLimit:0.50,
+const SCM_TONE={adaptive:false,maxGain:1.45,desaturate:false,skyAmount:40,lossLimit:0.50,
    mtf:0.50,detailMask:false,lhe:false,radius:64,contrast:2,lheAmount:0.30,
    usm:false,sigma:2,usmAmount:0.35,
    lct:false,lctAmount:0.25,edge:0.15,minScale:2,maxScale:64,midtones:0.50,noise:0,protect:true,
@@ -50,7 +50,7 @@ function scmSettingsIssue(o,activeOnly=false) {
    if ((!activeOnly || o.lct) && o.minScale>o.maxScale)
       return 'The minimum Laplacian scale must be at most the maximum scale.';
    const valid=(x,low,high)=>Number.isFinite(x) && x>=low && x<=high;
-   const ok=[o.auto,o.desaturate,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.multiscale,o.dering,o.background].every(x=>typeof x==='boolean') &&
+   const ok=[o.auto,o.adaptive,o.desaturate,o.detailMask,o.lhe,o.usm,o.lct,o.protect,o.multiscale,o.dering,o.background].every(x=>typeof x==='boolean') &&
       !(o.background && o.roi) &&
       valid(o.maxGain,1,3) && valid(o.skyAmount,0,100) && valid(o.lossLimit,0,10) &&
       valid(o.mtf,0.01,0.99) && Number.isInteger(o.radius) && valid(o.radius,16,512) &&
@@ -740,14 +740,89 @@ function scmSkyPlan(profile,o,bits) {
    }
    return {amount,limit,cutoff};
 }
-function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null,plan=null) {
+// Compare coherent chroma with small-scale residuals on the starless RGB
+// after detail processing. Only the small grid survives between edits.
+function scmNoiseField(im,mask,progress) {
+   const w=im.width,h=im.height;
+   const cols=Math.max(1,Math.round(w/24)), rows=Math.max(1,Math.round(h/24));
+   const confidence=new Float32Array(cols*rows), noise=new Float32Array(cols*rows);
+   confidence.fill(1);
+   const length=w*(Math.ceil(h/rows)+4);
+   const [r,g,b]=Array.from({length:3},()=>new Float32Array(length));
+   const m=mask ? new Float32Array(length) : null;
+   let measured=0,samples=0;
+   for (let ty=0;ty<rows;++ty) {
+      progress();
+      const y0=Math.floor(ty*h/rows), y1=Math.floor((ty+1)*h/rows);
+      const top=Math.max(0,y0-2), box=new Rect(0,top,w,Math.min(h,y1+2));
+      if (mask) mask.getSamples(m,box,0);
+      let loaded=false;
+      for (let tx=0;tx<cols;++tx) {
+         const x0=Math.floor(tx*w/cols), x1=Math.floor((tx+1)*w/cols);
+         const residuals=[],signal=[];
+         for (let y=y0+1;y<y1;y+=3)
+            for (let x=x0+1;x<x1;x+=3) {
+               const i=(y-top)*w+x, d=1+((x+y)&1);
+               if (x<d || y<d || x+d>=w || y+d>=h || (m && !m[i])) continue;
+               if (!loaded) {
+                  im.getSamples(r,box,0); im.getSamples(g,box,1); im.getSamples(b,box,2);
+                  loaded=true;
+               }
+               // Symmetric neighbors cancel a smooth color gradient. Avoid
+               // clipped cores, strong brightness edges and protected pixels.
+               const light=scmLuma(r[i],g[i],b[i]), edge=Math.max(0.012,0.15*light);
+               let u=0,v=0,ok=true;
+               for (let n=0;n<5;++n) {
+                  const j=n===0 ? i : n===1 ? i-d : n===2 ? i+d : n===3 ? i-d*w : i+d*w;
+                  const peak=Math.max(r[j],g[j],b[j]);
+                  if ((m && !m[j]) || peak<0.015 || peak>=0.98 ||
+                      Math.abs(scmLuma(r[j],g[j],b[j])-light)>edge) { ok=false; break; }
+                  u+=r[j]-g[j];
+                  v+=b[j]-g[j];
+               }
+               if (!ok) continue;
+               const du=(5*(r[i]-g[i])-u)/4, dv=(5*(b[i]-g[i])-v)/4;
+               residuals.push(Math.max(Math.abs(du),Math.abs(dv),Math.abs(du-dv)));
+               signal.push(Math.max(Math.abs(u),Math.abs(v),Math.abs(u-v))/5);
+            }
+         if (residuals.length<12) continue;
+         ++measured; samples+=residuals.length;
+         const k=ty*cols+tx, n=scmQuantile(residuals,0.5);
+         if (n<=1e-8) continue;
+         noise[k]=n;
+         // Fade in the extra saturation between 0.5 and 4 times the
+         // typical local color residual. This is not a calibrated sigma.
+         const t=scmClamp((scmQuantile(signal,0.5)/n-0.5)/3.5);
+         confidence[k]=t*t*(3-2*t);
+      }
+   }
+   return {cols,rows,dx:cols/w,dy:rows/h,confidence,noise,measured,samples};
+}
+function scmNoiseWeight(field,x,y,chroma) {
+   const {cols,rows,dx,dy,confidence,noise}=field;
+   const u=Math.max(0,Math.min(cols-1,(x+0.5)*dx-0.5));
+   const v=Math.max(0,Math.min(rows-1,(y+0.5)*dy-0.5));
+   const i=Math.floor(u),j=Math.floor(v), fx=u-i,fy=v-j;
+   const a=j*cols+i,b=i+1<cols ? a+1 : a,c=j+1<rows ? a+cols : a,d=c+(b-a);
+   const wa=(1-fx)*(1-fy),wb=fx*(1-fy),wc=(1-fx)*fy,wd=fx*fy;
+   const f=wa*confidence[a]+wb*confidence[b]+wc*confidence[c]+wd*confidence[d];
+   if (f>=1-1e-12) return 1;
+   // Keep strongly colored fine structures even in a mostly noisy cell.
+   const n=wa*noise[a]+wb*noise[b]+wc*noise[c]+wd*noise[d];
+   if (chroma>=8*n) return 1;
+   const t=scmClamp(chroma/(4*n)-1);
+   return scmClamp(f+(1-f)*t*t*(3-2*t));
+}
+function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null,plan=null,adaptive=null) {
    if (gain===1 && !mask && !review) return;
    const im=view.image, total=im.width*im.height, single=im.bitsPerSample===32;
+   const width=im.width;
    const delta=review ? new Float32Array(total) : null;
    // Without earlier edits both comparisons are identical. Otherwise record
    // just the last color step in the same pass, before display quantization.
    const skyDelta=plan && review && review.frames[SCM_PRE_SKY] ? new Float32Array(total) : null;
    let skyChanged=0,skyPeak=0;
+   let eligible=0,moderated=0,requested=0,retained=0,maximum=1;
    let offset=0, changed=0, peakChange=0, sumBefore=0, sumAfter=0, sumAbs=0, peakAbs=0;
    let increased=0, decreased=0, protectedCount=0, highBefore=0, highAfter=0;
    let fg=0,fgBefore=0,fgAfter=0,bgBefore=0,bgAfter=0;
@@ -772,7 +847,17 @@ function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null,
             }
          } else if (weight && gain!==1 && peak>floor && peak>lo) {
             const y=scmLuma(x,z,t);
-            const k=1+weight*(scmScale(gain,scmRoom(y,lo,peak),peak,floor)-1);
+            let k=1+weight*(scmScale(gain,scmRoom(y,lo,peak),peak,floor)-1);
+            if (adaptive && k>1) {
+               const i0=offset+i;
+               const f=scmNoiseWeight(adaptive,i0%width,Math.floor(i0/width),peak-lo);
+               ++eligible;
+               requested+=k-1;
+               if (f<1) ++moderated;
+               k=Math.min(gain,1+f*(k-1));
+               retained+=k-1;
+               maximum=Math.max(maximum,k);
+            }
             if (k!==1) {
                r[i]=scmClamp(y+k*(x-y));
                g[i]=scmClamp(y+k*(z-y));
@@ -842,6 +927,8 @@ function scmAdjust(view,gain,floor,progress,mask=null,review=null,original=null,
          Object.assign(stats.sky,{changed,peak:stats.peak,white:stats.white});
       }
    }
+   if (adaptive) return {cells:adaptive.cols*adaptive.rows,measured:adaptive.measured,
+      samples:adaptive.samples,eligible,moderated,maximum,retained:requested ? retained/requested : null};
 }
 function scmBitmap(w) {
    const im=w.mainView.image;
@@ -939,7 +1026,7 @@ class SCMCache {
       }
    }
    clear() {
-      this.fit=this.profile=null;
+      this.chroma=this.fit=this.profile=null;
       for (const name of this.items.keys()) this.remove(name);
    }
    get(name,key) {
@@ -1041,7 +1128,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
       let plainKey,profileKey,skyKey,baseGain=1;
       const setKeys=gain=>{
          baseGain=gain;
-         plainKey=JSON.stringify([basis,gain]);
+         plainKey=JSON.stringify([basis,gain,o.adaptive && gain>1]);
          profileKey=JSON.stringify([plainKey,maskKey]);
          skyKey=o.desaturate ? JSON.stringify([profileKey,o.skyAmount,o.lossLimit]) : plainKey;
       };
@@ -1060,7 +1147,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
       const known=promote ? prior : done || prepared;
       if (!known && !fit) progress('Measuring the starless reference');
       const initial=known ? known.initial : fit ? fit.initial : scmSample(sky,o.roi,true,progress,!!o.optimize && !detail);
-      let ref=initial, luminance=null;
+      let ref=initial, luminance=null, adaptation=null;
       const skyBits=scmWorkingBits(sky);
       const bits=starlessOnly ? skyBits : Math.max(skyBits,scmWorkingBits(s.image));
       if (promote) {
@@ -1072,7 +1159,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          if (r.optimized) sky=r.optimized.mainView.image;
          r.changes=prior.changes;
          r.skyMap=prior.skyMap;
-         ({baseGain,luminance}=prior.stats);
+         ({baseGain,luminance,adaptation}=prior.stats);
          ref=prior.ref;
       } else if (o.optimize || detail || o.desaturate) {
          // Keep both starless previews identical even with 64-bit stars.
@@ -1083,7 +1170,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          sky=base.image;
          if (done) {
             progress('Reusing processed starless image');
-            ({luminance,baseGain,ref}=done);
+            ({luminance,baseGain,ref,adaptation}=done);
             r.changes={...done.changes};
             r.skyMap=done.skyMap;
             r.frames[SCM_DIFF]=done.diff.render();
@@ -1091,7 +1178,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          } else {
             if (prepared) {
                progress('Reusing starless color before background desaturation');
-               ({luminance,baseGain}=prepared);
+               ({luminance,baseGain,adaptation}=prepared);
             } else if (filtered) {
                progress('Reusing starless luminance');
                luminance=filtered.luminance;
@@ -1109,11 +1196,23 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
                }
             }
             const colorMask=o.optimize===2 ? o.mask.image : null;
+            let field=null;
+            if (!prepared && o.adaptive && baseGain>1) {
+               // Only changes to the measured pixels or their active mask
+               // invalidate the estimate. The goal and reference do not.
+               const key=JSON.stringify([detailKey,colorMask ? maskKey : '']);
+               field=cache && cache.chroma;
+               if (!field || field.key!==key) {
+                  progress('Measuring local color noise');
+                  field={key,...scmNoiseField(sky,colorMask,progress)};
+                  if (cache) cache.chroma=field;
+               }
+            }
             r.cacheDifference=!!cache;
             if (o.desaturate) {
                if (!prepared && (detail || o.optimize)) {
-                  if (o.optimize) scmAdjust(base,baseGain,ref.floor,progress,colorMask);
-                  if (cache) cache.put('starless',plainKey,sky,{luminance,baseGain,initial:{...initial,rays:null}});
+                  if (o.optimize) adaptation=scmAdjust(base,baseGain,ref.floor,progress,colorMask,null,null,null,field) || null;
+                  if (cache) cache.put('starless',plainKey,sky,{luminance,baseGain,adaptation,initial:{...initial,rays:null}});
                }
                // Capture the exact processed RGB before the single color
                // pass. It must survive eviction of the full-precision stage.
@@ -1134,11 +1233,13 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
                progress('Desaturating the starless background');
                scmAdjust(base,1,0,progress,mask,r,original,plan);
             } else {
-               scmAdjust(base,prepared ? 1 : baseGain,ref.floor,progress,colorMask,r,detail || prepared ? original : null);
+               const effect=scmAdjust(base,prepared ? 1 : baseGain,ref.floor,progress,colorMask,r,
+                  detail || prepared ? original : null,null,field);
+               if (effect) adaptation=effect;
             }
             ref=scmSample(sky,o.roi,true,progress);
             if (cache) {
-               const values={luminance,baseGain,ref,initial:{...initial,rays:null},changes:r.changes};
+               const values={luminance,baseGain,adaptation,ref,initial:{...initial,rays:null},changes:r.changes};
                if (r.frames[SCM_PRE_SKY]) {
                   values.before=r.frames[SCM_PRE_SKY];
                   values.beforeKey=plainKey;
@@ -1153,7 +1254,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
          r.fit=cache.fit;
          if (starlessOnly) r.inputKeys=[imageKey,maskKey];
       }
-      r.stats={starlessCheck,starsCheck,baseGain,initial:initial.sat,initialP90:initial.p90,finalP90:ref.p90,
+      r.stats={starlessCheck,starsCheck,baseGain,adaptive:!!o.optimize && o.adaptive,adaptation,initial:initial.sat,initialP90:initial.p90,finalP90:ref.p90,
          initialCount:initial.count,reference:ref.sat,referenceCount:ref.count,goal:o.optimize ? o.goal : null,maxGain:o.optimize ? o.maxGain : null,
          masked:o.optimize===2,background:o.background,region:o.roi || null,luminance};
       if (starlessOnly) {
@@ -1693,6 +1794,8 @@ class SCMDialog extends Dialog {
          'Selecting a mask turns on masked saturation optimization by default. Choose Off to skip foreground optimization or Starless image without mask for full coverage. Background desaturation is independent.');
       this.goal=number(g,'P90 goal',0.15,0.95,'Desired 90th percentile of starless HSV saturation at full strength. The mask and available color range can reduce the effect. Goals that produce the same gain reuse the preview.');
       this.maxGain=number(g,'Max gain ×',1,3,'Upper limit for starless saturation optimization. At 1.45× the distance from gray can increase by up to 45% before masking and color protection. Raising this limit can amplify color noise. At 1.00× only reductions are possible.');
+      this.adaptive=toggle(g,'Noise-adaptive saturation',
+         'Reduce only the extra starless saturation in areas dominated by local color noise. Strong color keeps its boost. Max gain × remains the ceiling. Reductions, background desaturation and the stars layer are unaffected.');
       this.skyGroup=g=group('Background color');
       this.desaturate=toggle(g,'Desaturate background',
          'Reduce color in the starless background after detail and saturation optimization, before matching stars. Black mask pixels receive the full amount. The mask and stars are unchanged.');
@@ -2119,6 +2222,7 @@ class SCMDialog extends Dialog {
    }
    loadAdjustments(o) {
       this.lhe.checked=o.lhe;
+      this.adaptive.checked=o.adaptive;
       this.usm.checked=o.usm;
       this.lct.checked=o.lct;
       this.protect.checked=o.protect;
@@ -2164,7 +2268,7 @@ class SCMDialog extends Dialog {
          firstLayer:this.firstLayer.value,lastLayer:this.lastLayer.value,bias:this.bias.value,
          sigma:this.sigma.value,usmAmount:this.usmAmount.value,
          desaturate:this.desaturate.checked,skyAmount:this.skyAmount.value,lossLimit:this.lossLimit.value,
-         optimize:this.optimize.currentItem,goal:this.goal.value,maxGain:this.maxGain.value,mask:this.maskList.currentView};
+         optimize:this.optimize.currentItem,goal:this.goal.value,maxGain:this.maxGain.value,adaptive:this.adaptive.checked,mask:this.maskList.currentView};
    }
    sync() {
       const ready=!!this.review && !this.running, auto=this.mode.currentItem===0;
@@ -2195,7 +2299,7 @@ class SCMDialog extends Dialog {
       this.settings.setPageLabel(1,'Starless detail'+(detail ? ' ('+count+')' : ''));
       this.radius.enabled=this.contrast.enabled=this.lheAmount.enabled=this.lhe.checked;
       this.sigma.enabled=this.usmAmount.enabled=this.usm.checked;
-      this.goal.enabled=this.maxGain.enabled=optimize!==0;
+      this.adaptive.enabled=this.goal.enabled=this.maxGain.enabled=optimize!==0;
       this.desaturate.enabled=scmGray(this.maskList.currentView);
       this.skyAmount.enabled=this.lossLimit.enabled=this.desaturate.enabled && this.desaturate.checked;
       this.gain.enabled=screen && !auto;
@@ -2680,6 +2784,18 @@ class SCMDialog extends Dialog {
          add('Maximum starless gain',undefined,m.maxGain.toFixed(2)+'×'+
             (m.baseGain===m.maxGain && m.baseGain>1 ? ' (limit reached)' : ''));
       add('Starless gain','1.00×',m.baseGain.toFixed(2)+'×');
+      if (m.adaptive) {
+         const e=m.adaptation;
+         add('Noise-adaptive saturation',undefined,!e ? 'No boost requested' :
+            !e.measured ? 'Too few samples' : !e.eligible ? 'No eligible pixels' : 'On');
+         if (e) {
+            add('Local areas measured',undefined,e.measured+' / '+e.cells);
+            add('Color noise samples',undefined,String(e.samples));
+            add('Boost reduced, eligible pixels',undefined,e.moderated+' / '+e.eligible);
+            add('Extra saturation boost retained',undefined,scmPrecise(e.retained));
+            add('Peak local gain',undefined,e.maximum.toFixed(3)+'×');
+         }
+      }
       if (c) {
          const count=n=>n+'  ('+scmPrecise(n/c.total)+')';
          if (c.sky) {
