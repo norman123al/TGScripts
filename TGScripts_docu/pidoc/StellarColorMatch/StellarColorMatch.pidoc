@@ -4,7 +4,7 @@
 \brief{Adjust the color of a nonlinear stars layer to suit a finished starless image and combine them with Screen.}
 
 \description{
-Stellar Color Match 0.18.17 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
+Stellar Color Match 0.19.0 uses bright structure in a processed starless image as its default color reference. You can also measure the background or select a PixInsight preview. The script estimates how saturated the stars will look when screened over their actual background. It also offers independent SCNR corrections for excess green and magenta in the stars. You can adjust star brightness and enhance contrast and sharpness in the starless luminance.
 
 \s{Previews leave both originals unchanged.} The green check mark opens the Output dialog. Choose a new composite or apply the matched Screen result to the starless image. You can also keep either processed layer separately.
 }
@@ -47,6 +47,16 @@ Choose \s{Also keep adjusted stars} or \s{Also keep optimized starless} to open 
 Changing the destination updates both Screen views for the destination's display profile without repeating the processing. Confirm with the green check mark in Output. The red X or Escape discards the tentative choices and restores the previous comparison, including blinking. Selecting another starless image or clicking Reset restores the new-window default.
 
 Before applying directly, the script checks the starless image, stars and any active luminance mask. It compares view identities, history positions, sample formats and checksums of all pixels and embedded profiles. This catches a different edit made after Undo even if the history position is the same. If an input changed, build a fresh preview.
+}
+
+\section{Check for stars in the starless image}{
+When you select two different RGB images of the same size, the script checks whether the \s{Starless} image already contains the stars. This also works when \s{Screen stars} or \s{Auto preview} is off and when a saved icon restores both inputs. A warning under the input selectors appears again in \s{Output}. You can still preview and apply the result.
+
+\s{If you see the warning}, compare the original layers at 1:1. Select the starless version from before the stars were added. Screening the same stars twice can brighten cores and halos and leave too few star-dominated pixels for automatic saturation matching.
+
+\s{How the check works.} The script looks for one bright peak in each of up to 144 regions of the original stars layer. It compares each peak with its neighbors and a surrounding ring about eight pixels away. This helps exclude isolated hot pixels and smooth gradients. It checks for a similar local peak at the same position in the original starless image. A warning requires at least eight usable peaks and matches at two thirds or more of the tested positions.
+
+\s{Statistics} shows the match count and the assessment. This is a sample of the field. Sparse, faint, very broad or misaligned stars can escape detection. A few matching structures or too few pixels for the saturation calculation alone do not trigger the warning. The result is reused while the input pair remains unchanged. Masks, color adjustments, detail filters and Screen settings do not affect this check.
 }
 
 \section{Check the input stretch}{

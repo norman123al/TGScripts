@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 0.18.17 | TG Scripts | PixInsight V8
+/* Stellar Color Match 0.19.0 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '0.18.17';
+const SCM_VERSION = '0.19.0';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_REFRESH_DELAY = 0.60;
@@ -250,6 +250,55 @@ function scmStretchCheck(image,stars,progress,confirm) {
    }
    return {median,p99,p999,compact,confirmed:uncertain};
 }
+
+const SCM_MIN_PEAKS=8;
+// Compare the original layers independently of the mask, MTF, SCNR and
+// saturation solver. A weak stars layer can yield zero matching samples even
+// on a genuinely starless image, so that count is not evidence of overlap.
+function scmStarOverlap(base,stars) {
+   const w=stars.width,h=stars.height;
+   let tested=0,matched=0;
+   // Look for a compact bright center supported by neighboring pixels. The
+   // upper quartile of the surrounding ring rejects slopes and broad ridges.
+   function contrast(im,x,y) {
+      const level=(i,j)=>scmLuma(im.sample(i,j,0),im.sample(i,j,1),im.sample(i,j,2));
+      const center=level(x,y);
+      if (center<0.025) return 0;
+      const near=[level(x-1,y),level(x+1,y),level(x,y-1),level(x,y+1)];
+      const ring=[level(x-8,y),level(x+8,y),level(x,y-8),level(x,y+8),
+         level(x-6,y-6),level(x-6,y+6),level(x+6,y-6),level(x+6,y+6)];
+      const local=scmQuantile(ring,0.75),peak=center-local;
+      if (peak<=0 || Math.max(...near)>center+0.1*peak) return 0;
+      const support=0.25*(near[0]+near[1]+near[2]+near[3])-local;
+      return support>=0.15*peak ? peak : 0;
+   }
+   // One candidate per tile prevents a single bright star or galaxy from
+   // dominating the comparison. Bound the search area on large sensors.
+   const nx=Math.min(12,Math.floor(w/18)),ny=Math.min(12,Math.floor(h/18));
+   function span(k,n,size) {
+      const lo=Math.floor(size*k/n),hi=Math.floor(size*(k+1)/n);
+      const inset=Math.max(0,Math.floor((hi-lo-192)/2));
+      return [Math.max(8,lo+inset),Math.min(size-8,hi-inset)];
+   }
+   stars.pushSelections();
+   try {
+      stars.resetSelections();
+      for (let j=0;j<ny;++j) {
+         const [top,bottom]=span(j,ny,h);
+         for (let i=0;i<nx;++i) {
+            const [left,right]=span(i,nx,w);
+            const p=stars.maximumPosition(new Rect(left,top,right,bottom),0,2);
+            if (p.x<left || p.x>=right || p.y<top || p.y>=bottom) continue;
+            const signal=contrast(stars,p.x,p.y);
+            if (signal<0.05) continue;
+            ++tested;
+            if (contrast(base,p.x,p.y)>=Math.max(0.025,0.20*signal)) ++matched;
+         }
+      }
+   } finally { stars.popSelections(); }
+   return {matched,tested,warning:tested>=SCM_MIN_PEAKS && 3*matched>=2*tested};
+}
+
 
 // Measure the background floor independently on each layer. When a reference
 // preview is selected it has its own sampling grid.
@@ -755,7 +804,7 @@ function scmReviewKey(a,s,o,record=false) {
    try {
       const keys=[];
       const views=s ? [a,s] : [a];
-      if (scmUsesMask(o)) views.push(o.mask);
+      if (o && scmUsesMask(o)) views.push(o.mask);
       for (const v of views) {
          if (!scmValid(v) || (!record && !v.hasProperty('SumOfSquares'))) return null;
          const sums=v.computeOrFetchProperty('SumOfSquares');
@@ -763,6 +812,8 @@ function scmReviewKey(a,s,o,record=false) {
          for (let i=0;i<v.image.numberOfChannels;++i) channels.push(sums.at(i));
          keys.push(scmInputKey(v,[v.historyIndex,v.window.iccProfile.hash64().toString(16),channels]));
       }
+      // The input consistency check depends only on the two original layers.
+      if (!o) return JSON.stringify(keys);
       // The automatic gain is a result. Destination changes only affect display.
       const roi=o.roi && [o.roi.x0,o.roi.y0,o.roi.x1,o.roi.y1];
       return JSON.stringify([keys,{...o,roi,mask:undefined,inPlace:undefined,
@@ -1113,6 +1164,21 @@ const SCM_BASE=3, SCM_OPT=4, SCM_DIFF=5, SCM_RAW_STARS=6;
 const SCM_FRAMES=['Matched Screen','Original Screen','Adjusted stars','Original starless',
    'Optimized starless','Starless difference','Original stars'];
 // The dialog owns temporary choices. Only its confirmation can commit a result.
+function scmOverlapLabel(parent) {
+   const label=scmLabel(parent,'');
+   label.useRichText=true;
+   label.wordWrapping=true;
+   label.minHeight=Math.ceil(3.6*label.font.height);
+   label.toolTip='Check that Starless is the version before the stars were added. Compare the original layers at 1:1. This warning is advisory.';
+   label.setCheck=check=>{
+      label.text=check && check.warning ?
+         '<b>⚠ Starless may already contain stars</b><br/>'+check.matched+' of '+check.tested+
+         ' peaks match the Stars layer.<br/>Screen may add the same stars twice.' : '';
+      label.visible=!!(check && check.warning);
+   };
+   label.setCheck(null);
+   return label;
+}
 class SCMOutputDialog extends Dialog {
    constructor(owner) {
       super();
@@ -1180,6 +1246,9 @@ class SCMOutputDialog extends Dialog {
       this.sizer=new VerticalSizer;
       this.sizer.margin=10; this.sizer.spacing=8;
       this.sizer.add(target);
+      this.overlapLabel=scmOverlapLabel(this);
+      this.overlapLabel.setCheck(owner.overlap);
+      this.sizer.add(this.overlapLabel);
       this.sizer.add(result);
       this.sizer.add(extra);
       if (r.hasProfile) this.sizer.add(scmLabel(this,'New images omit embedded ICC profiles.'));
@@ -1327,9 +1396,12 @@ class SCMDialog extends Dialog {
          list.currentView=new View;
          return field(g,label,list,tip);
       };
-      this.base=viewList('Starless','Finished, stretched starless RGB image. An STF alone does not stretch the image data.');
+      this.base=viewList('Starless','Finished, stretched starless RGB image. An STF alone does not stretch the image data. Selecting both layers checks for matching star peaks before processing.');
       this.stars=viewList('Stars','Aligned stars on black, stretched for Screen combination. Both images must have the same dimensions.');
       this.maskList=viewList('Mask','Select an aligned grayscale image the same size as Starless. Optimize and Starless detail → Apply to default to Starless image with mask. The first mask in a portable preset respects your saved choices and subsequent edits. Black protects and white allows the full change. The mask is read-only. Stars and Screen are never masked.',scmGray);
+      this.overlap=null;
+      this.overlapLabel=scmOverlapLabel(g);
+      addRow(g,this.overlapLabel);
       this.settings=new TabBox(this.panel);
       this.panel.sizer.add(this.settings);
       // A TabBox reserves the tallest page by default. Measure the tab strip
@@ -1591,11 +1663,14 @@ class SCMDialog extends Dialog {
          this.destination.inPlace=false;
          this.dispose(); // A different input can have different dimensions.
          this.references();
+         this.checkLayers();
          edited(true);
       };
       this.stars.onViewSelected=()=>{
          if (!scmRGB(this.stars.currentView)) this.screenStars.checked=false;
+         this.checkLayers();
          edited(false,true);
+         if (this.review && this.review.starlessOnly) this.statistics();
       };
       this.mode.onItemSelected=()=>{
          const changesROI=this.optimize.currentItem===0 && this.roi.currentItem!==0;
@@ -1731,8 +1806,21 @@ class SCMDialog extends Dialog {
       this.destination={keep:saved.keep,keepBase:saved.keepBase,
          inPlace:!!(!this.maskNotice && saved.inPlace && saved.base && scmRGB(this.base.currentView) && this.base.currentView.id===saved.base.id)};
       this.setIntervalSeconds(saved.interval===undefined ? SCM_INTERVAL : saved.interval);
+      this.checkLayers();
       this.invalidate(true,false,false);
       if (missing.length) this.status.text='Saved input unavailable or changed. Select '+missing.join(' and ')+' and check the reference.';
+   }
+   checkLayers() {
+      const a=this.base.currentView, s=this.stars.currentView;
+      let check=null;
+      if (scmRGB(a) && scmRGB(s) && a.id!==s.id &&
+          a.image.width===s.image.width && a.image.height===s.image.height) {
+         const key=scmReviewKey(a,s,null,true);
+         if (key && this.overlap && this.overlap.key===key) return;
+         check={key,...scmStarOverlap(a.image,s.image)};
+      }
+      this.overlap=check;
+      this.overlapLabel.setCheck(check);
    }
    references() {
       // Background belongs to the preset. Named previews belong to one image.
@@ -2149,7 +2237,9 @@ class SCMDialog extends Dialog {
          (scmRGB(base) ? base.id : 'the starless image')+'. You can also keep either processed layer. Requires a complete Screen preview.';
       if (!this.review || !this.review.output) return;
       this.renderDestination(direct);
-      const note=this.review.stats.note;
+      const m=this.review.stats;
+      const note=this.overlap && this.overlap.warning && m.starSource && m.used<24 ?
+         'Too few star-dominated pixels. Check the original layers before applying.' : m.note;
       this.status.text=this.maskNotice+(note ? note+' ' : '')+
          'Click the green check mark to choose output options.'+
          (direct ? ' Saved destination is '+base.id+'. One Undo restores the original.' : '');
@@ -2254,6 +2344,12 @@ class SCMDialog extends Dialog {
          check.compact ? 'Plausible (compact highlights)' : 'Plausible';
       add('Starless stretch',decision(m.starlessCheck));
       if (m.starsCheck) add('Stars stretch',decision(m.starsCheck));
+      const check=this.overlap;
+      if (check) {
+         add('Matching peaks in Starless',undefined,check.matched+' of '+check.tested);
+         add('Input consistency',undefined,check.warning ? 'Possible duplicate stars' :
+            check.tested<SCM_MIN_PEAKS ? 'Too few peaks to assess' : 'No strong overlap detected');
+      }
       for (let i=0;i<3;++i) this.report.adjustColumnWidthToContents(i);
    }
    confirmStretch(message,stars,job) {
@@ -2363,6 +2459,7 @@ class SCMDialog extends Dialog {
             if (this.stopping || console.abortRequested) throw new Error('Stopped. Neither input was changed.');
          };
          const confirm=(message,stars)=>this.confirmStretch(message,stars,job);
+         this.checkLayers();
          this.review=scmBuild(a,s,o,progress,starlessOnly,confirm,this.cache,prior);
          this.review.key=scmReviewKey(a,starlessOnly ? null : s,o,true);
          this.presentReview(o,job);
