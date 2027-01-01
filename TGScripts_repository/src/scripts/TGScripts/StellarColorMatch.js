@@ -5,13 +5,13 @@
 #endif
 #include <pjsr/controls/ImageView.js>
 
-/* Stellar Color Match 1.0.0 | TG Scripts | PixInsight V8
+/* Stellar Color Match 1.0.4 | TG Scripts | PixInsight V8
  * Inputs are registered, nonlinear RGB main views. Previews use private copies.
  * This product is based on software from the PixInsight project, developed by
  * Pleiades Astrophoto and its contributors (https://pixinsight.com/).
  */
 const SCM_TITLE = 'Stellar Color Match';
-const SCM_VERSION = '1.0.0';
+const SCM_VERSION = '1.0.4';
 const SCM_FILE = #__FILE__;
 const SCM_INTERVAL = 0.75;
 const SCM_INPUT_DELAY = 0.60;
@@ -1014,7 +1014,10 @@ function scmDispose(review) {
 function scmFingerprint(view,progress,checkRange=false) {
    const im=view.image, w=im.width, h=im.height;
    const rows=Math.max(1,Math.min(h,Math.floor(524288/w)));
-   const samples=new Float64Array(rows*w);
+   // Single precision distinguishes all 8/16-bit integers and 32-bit
+   // floats. Preserve the low bits of 32-bit integers and doubles.
+   const Samples=scmWorkingBits(im)===32 ? Float32Array : Float64Array;
+   const samples=new Samples(rows*w);
    let hash=view.window.iccProfile.hash64();
    for (let c=0;c<im.numberOfChannels;++c)
       for (let y=0;y<h;y+=rows) {
@@ -1103,21 +1106,18 @@ function scmInputKey(v,hash) {
    return JSON.stringify([v.id,v.uniqueId,im.width,im.height,im.bitsPerSample,im.isReal,im.numberOfChannels,im.colorSpace,hash,
       rgb.gamma,rgb.srgbGamma,...rgb.x,...rgb.y,...rgb.Y]);
 }
-// Switching frames within the same modal review must not rescan all pixels.
-// PixInsight invalidates computed view statistics on a pixel edit, including
-// a different edit at the same Undo position. A missing statistic is a miss.
-// Builds and in-place writes still use complete pixel and ICC fingerprints.
-function scmReviewKey(a,s,o,record=false) {
+// A NoSwapFile edit can leave history and computed properties untouched.
+// Share fresh pixel keys only within one synchronous validation or build.
+function scmReviewKey(a,s,o,measured=new Map) {
    try {
       const keys=[];
       const views=s ? [a,s] : [a];
       if (o && scmUsesMask(o)) views.push(o.mask);
       for (const v of views) {
-         if (!scmValid(v) || (!record && !v.hasProperty('SumOfSquares'))) return null;
-         const sums=v.computeOrFetchProperty('SumOfSquares');
-         const channels=[];
-         for (let i=0;i<v.image.numberOfChannels;++i) channels.push(sums.at(i));
-         keys.push(scmInputKey(v,[v.historyIndex,v.window.iccProfile.hash64().toString(16),channels]));
+         if (!scmValid(v)) return null;
+         if (!measured.has(v.uniqueId))
+            measured.set(v.uniqueId,scmInputKey(v,scmFingerprint(v)));
+         keys.push([v.historyIndex,measured.get(v.uniqueId)]);
       }
       // The input consistency check depends only on the two original layers.
       if (!o) return JSON.stringify(keys);
@@ -1127,7 +1127,7 @@ function scmReviewKey(a,s,o,record=false) {
          detailMask:scmFilters(o).length ? o.detailMask : false,gain:o.auto ? null : o.gain}]);
    } catch(e) { return null; } // Unavailable inputs or statistics require a fresh preview.
 }
-function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,cache=null,prior=null) {
+function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,cache=null,prior=null,measured=null) {
    o={background:false,...SCM_TONE,...o};
    if (!o.auto && !o.optimize) { o.roi=null; o.background=false; }
    scmValidate(a,s,o,starlessOnly);
@@ -1139,7 +1139,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
       o.roi=scmBackground(a.image,progress);
    }
    const r={frames:[],starlessOnly};
-   // Track edits only for the final in-place write, independently of stretch checks.
+   // Both output destinations require the original Screen inputs.
    if (!starlessOnly) {
       progress('Recording input checksums');
       r.inputs=(scmUsesMask(o) ? [a,s,o.mask] : [a,s]).map(view=>({
@@ -1148,8 +1148,12 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
       }));
    }
    try {
-      const keyFor=(v,index)=>cache ? scmInputKey(v,r.inputs ? r.inputs[index].fingerprint :
-         scmFingerprint(v,progress)) : '';
+      const keyFor=(v,index)=>{
+         if (!cache && !measured) return '';
+         const key=scmInputKey(v,r.inputs ? r.inputs[index].fingerprint : scmFingerprint(v,progress));
+         if (measured) measured.set(v.uniqueId,key);
+         return key;
+      };
       const imageKey=keyFor(a,0), maskKey=scmUsesMask(o) ? keyFor(o.mask,2) : '';
       const detailKey=JSON.stringify([imageKey,o.detailMask && scmFilters(o).length ? maskKey : '',o.lhe,o.radius,o.contrast,o.lheAmount,
          o.lct,o.lctAmount,o.minScale,o.maxScale,o.noise,o.midtones,o.protect,o.edge,
@@ -1295,10 +1299,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
             }
          }
       }
-      if (o.optimize && cache) {
-         r.fit=cache.fit;
-         if (starlessOnly) r.inputKeys=[imageKey,maskKey];
-      }
+      if (o.optimize && cache) r.fit=cache.fit;
       r.stats={starlessCheck,starsCheck,baseGain,adaptive:!!o.optimize && o.adaptive,adaptation,initial:initial.sat,initialP90:initial.p90,finalP90:ref.p90,
          initialCount:initial.count,reference:ref.sat,referenceCount:ref.count,goal:o.optimize ? o.goal : null,maxGain:o.optimize ? o.maxGain : null,
          masked:o.optimize===2,background:o.background,region:o.roi || null,luminance};
@@ -1388,7 +1389,7 @@ function scmBuild(a,s,o,progress=()=>{},starlessOnly=false,confirmStretch=null,c
    } catch(e) { scmDispose(r); throw e; }
 }
 
-function scmApply(review,base,stars,mask) {
+function scmCheckOutput(review,base,stars,mask) {
    scmCheck(review && !review.starlessOnly && !review.applied && scmValid(review.output),
       'Build a fresh Screen preview before applying.');
    const out=review.output.mainView.image, selected=[base,stars,mask];
@@ -1402,6 +1403,10 @@ function scmApply(review,base,stars,mask) {
          'Input '+saved.id+' changed. Build a fresh Screen preview.');
    }
    scmCheck(scmRGB(review.output.mainView),'The Screen result is unavailable. Rebuild the preview.');
+}
+function scmApply(review,base,stars,mask) {
+   scmCheckOutput(review,base,stars,mask);
+   const out=review.output.mainView.image;
    scmScreenDestination(review,true);
    const w=base.window, masked=w.maskEnabled, abort=console.abortEnabled;
    try {
@@ -1426,7 +1431,11 @@ function scmApply(review,base,stars,mask) {
    }
 }
 
-function scmShow(review,keep,keepBase=false) {
+function scmShow(review,keep,keepBase=false,selected=null) {
+   // Validate before exposing any of the optional layers. A successful
+   // in-place application has already validated and changed its target.
+   if (!review.applied)
+      scmCheckOutput(review,...(selected || review.inputs.map(i=>i.view)));
    if (keepBase && review.optimized) {
       review.optimized.show();
       review.optimized.zoomToFit();
@@ -1524,6 +1533,9 @@ function scmValidateIcon(saved) {
          'Invalid image identifier or dimensions.');
    scmCheck(!saved.portable || !(saved.base || saved.stars || saved.mask || saved.roi || saved.inPlace || saved.screenStars),
       'A portable preset cannot specify inputs or direct application.');
+   scmCheck(saved.pendingMask===undefined ||
+      (saved.pendingMask===true && !saved.portable && !saved.mask && !saved.inPlace),
+      'Invalid pending mask settings.');
    scmCheck(!saved.inPlace || !!saved.base,'Direct application requires a saved target.');
    const r=saved.roi;
    // An inactive reference can be smaller than the sampling minimum. Apply
@@ -2170,6 +2182,7 @@ class SCMDialog extends Dialog {
          }
          this.maskChoices(scopes);
          if (scmUsesMask(scopes)) this.invalidate();
+         else this.sync(); // The first mask enables background controls even when unused.
       };
       this.roi.onItemSelected=()=>edited(true);
       this.onShow=()=>{ if (!this.review) this.invalidate(true); };
@@ -2230,9 +2243,13 @@ class SCMDialog extends Dialog {
             x0:r.x0,y0:r.y0,x1:r.x1,y1:r.y1} : null};
       // Library items are deliberately invisible to PJSR. A portable
       // instance stores processing intent independently of workspace IDs.
-      if (portable) {
+      if (portable)
          Object.assign(saved,{portable:true,base:null,stars:null,mask:null,roi:null,inPlace:false,screenStars:false});
-         if (this.presetMask) Object.assign(saved,this.presetMask);
+      // Preserve the intended scopes, not the temporary unmasked fallback.
+      // Even Off and Full image can be explicit choices for the first mask.
+      if (this.presetMask) {
+         Object.assign(saved,this.presetMask);
+         if (!portable) Object.assign(saved,{pendingMask:true,inPlace:false});
       }
       scmValidateIcon(saved);
       const data=ByteArray.stringToUTF8(JSON.stringify(saved)).toBase64();
@@ -2269,8 +2286,11 @@ class SCMDialog extends Dialog {
          'Saved mask unavailable. Enabled adjustments use the full starless image. ' : '';
       // Even Off and Full image are explicit choices. Keep both scopes until
       // the first mask is selected, including edits made in the meantime.
-      const needsMask=saved.desaturate && !scmGray(this.maskList.currentView);
-      this.presetMask=saved.portable || needsMask ?
+      const noMask=!scmGray(this.maskList.currentView);
+      const needsMask=saved.desaturate && noMask;
+      const pending=noMask && (saved.portable || saved.pendingMask || saved.mask ||
+         saved.optimize===2 || saved.detailMask || saved.desaturate);
+      this.presetMask=pending ?
          {optimize:saved.optimize,detailMask:saved.detailMask,desaturate:saved.desaturate} : null;
       if (saved.portable && (saved.optimize===2 || saved.detailMask))
          this.maskNotice='Portable preset uses the full image until you select a mask. ';
@@ -2280,18 +2300,18 @@ class SCMDialog extends Dialog {
       this.autoPreview.checked=saved.autoPreview!==false;
       this.screenStars.checked=saved.screenStars!==false && scmRGB(this.base.currentView) && scmRGB(this.stars.currentView);
       this.destination={keep:saved.keep,keepBase:saved.keepBase,
-         inPlace:!!(!this.maskNotice && saved.inPlace && saved.base && scmRGB(this.base.currentView) && this.base.currentView.id===saved.base.id)};
+         inPlace:!!(!pending && !this.maskNotice && saved.inPlace && saved.base && scmRGB(this.base.currentView) && this.base.currentView.id===saved.base.id)};
       this.setIntervalSeconds(saved.interval===undefined ? SCM_INTERVAL : saved.interval);
       this.checkLayers();
       this.invalidate(true,false,false);
       if (missing.length) this.status.text='Saved input unavailable or changed. Select '+missing.join(' and ')+' and check the reference.';
    }
-   checkLayers() {
+   checkLayers(measured=new Map) {
       const a=this.base.currentView, s=this.stars.currentView;
       let check=null;
       if (scmRGB(a) && scmRGB(s) && a.id!==s.id &&
           a.image.width===s.image.width && a.image.height===s.image.height) {
-         const key=scmReviewKey(a,s,null,true);
+         const key=scmReviewKey(a,s,null,measured);
          if (key && this.overlap && this.overlap.key===key) return;
          check={key,...scmStarOverlap(a.image,s.image)};
       }
@@ -3011,7 +3031,10 @@ class SCMDialog extends Dialog {
       if (!screen || !screen.key || screen.applied || (screen.optimized && !scmValid(screen.optimized))) return false;
       if (!back && (this.pending || !scmValid(screen.output) || !scmValid(screen.adjusted))) return false;
       const o=this.options();
-      if (screen.key!==scmReviewKey(this.base.currentView,back ? null : this.stars.currentView,o)) return false;
+      const measured=new Map;
+      const key=scmReviewKey(this.base.currentView,back ? null : this.stars.currentView,o,measured);
+      this.checkLayers(measured);
+      if (screen.key!==key) return false;
       const blink=this.pending ? this.pending.blink : this.blinking;
       this.cancelRefresh();
       this.prepared=null;
@@ -3081,21 +3104,14 @@ class SCMDialog extends Dialog {
           !scmValid(owner.optimized) || (!owner.starlessOnly && (!scmValid(owner.output) || !scmValid(owner.adjusted))))
          return false;
       const a=this.base.currentView,s=owner.starlessOnly ? null : this.stars.currentView,o=this.options();
-      // Same validity test as a Screen switch. Missing native statistics,
-      // changed inputs or any other edit require the normal build path.
-      if (!o.optimize || owner.key!==scmReviewKey(a,s,{...o,goal:owner.stats.goal,maxGain:owner.stats.maxGain}) ||
-          scmGoalGain(owner.fit,o.goal,()=>{},o.maxGain)!==owner.stats.baseGain) return false;
-      // A script can edit a view without generating an Undo record and
-      // leave native statistics in place. Check the original full hashes,
-      // including a mask or stars used by a borrowed Screen result.
-      try {
-         if (owner.starlessOnly) {
-            if (owner.inputKeys[0]!==scmInputKey(a,scmFingerprint(a))) return false;
-            if (scmUsesMask(o) && owner.inputKeys[1]!==scmInputKey(o.mask,scmFingerprint(o.mask))) return false;
-         } else if (owner.inputs.some(v=>!scmValid(v.view) || v.fingerprint!==scmFingerprint(v.view))) return false;
-      } catch(e) { return false; }
-      const key=scmReviewKey(a,s,o);
+      // Check the pixels once, including a borrowed Screen's stars layer.
+      const measured=new Map;
+      if (!o.optimize || scmGoalGain(owner.fit,o.goal,()=>{},o.maxGain)!==owner.stats.baseGain ||
+          owner.key!==scmReviewKey(a,s,{...o,goal:owner.stats.goal,maxGain:owner.stats.maxGain},measured))
+         return false;
+      const key=scmReviewKey(a,s,o,measured);
       if (!key) return false;
+      this.checkLayers(measured);
       this.cancelRefresh();
       this.goalReview=null;
       owner.key=key;
@@ -3133,9 +3149,10 @@ class SCMDialog extends Dialog {
             if (this.stopping || console.abortRequested) throw new Error('Stopped. Neither input was changed.');
          };
          const confirm=(message,stars)=>this.confirmStretch(message,stars,job);
-         this.checkLayers();
-         this.review=scmBuild(a,s,o,progress,starlessOnly,confirm,this.cache,prior);
-         this.review.key=scmReviewKey(a,starlessOnly ? null : s,o,true);
+         const measured=new Map;
+         this.review=scmBuild(a,s,o,progress,starlessOnly,confirm,this.cache,prior,measured);
+         this.review.key=scmReviewKey(a,starlessOnly ? null : s,o,measured);
+         this.checkLayers(measured);
          this.presentReview(o,job);
       } catch(e) {
          this.retryPreview=true;
@@ -3171,9 +3188,9 @@ class SCMDialog extends Dialog {
             return;
          }
          this.renderDestination(options.inPlace);
-         if (options.inPlace)
-            scmApply(review,this.base.currentView,this.stars.currentView,this.maskList.currentView);
-         scmShow(review,options.keep,options.keepBase);
+         const selected=[this.base.currentView,this.stars.currentView,this.maskList.currentView];
+         if (options.inPlace) scmApply(review,...selected);
+         scmShow(review,options.keep,options.keepBase,selected);
          this.ok();
       } catch(e) {
          this.invalidate(true,false,false);
