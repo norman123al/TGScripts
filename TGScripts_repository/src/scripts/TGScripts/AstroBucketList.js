@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 #endif
 
-/* Astro Bucket List 1.7.2 — PixInsight 1.9.6 build 1727+, PJSR V8.
+/* Astro Bucket List 1.8.0 — PixInsight 1.9.6 build 1727+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.7.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.8.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.7.2 — portable data model and astronomy functions.
+/* Astro Bucket List 1.8.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.7.2', EXT = '_astroBucketList';
+   const VERSION = '1.8.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2164,7 +2164,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.7.2 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.8.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2172,7 +2172,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.7.2"
+#define VERSION "1.8.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3199,7 +3199,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.7.2';
+const ABL_VERSION='1.8.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -5529,11 +5529,15 @@ function ablPlanningNight(date,preferences){
       observer:new ObserverPosition(p.longitude,p.latitude,p.height),sun:new EphemerisHandle(ephemeris,'Sn','SSB'),moon:new EphemerisHandle(ephemeris,'Mn','Ea'),
       minimumUsableMinutes:ABL_DEFAULT_USABLE_MINUTES,times:[],positions:[],sunAltitudes:[],moonAltitudes:[],moonCoordinates:[],darkness:[],darkIntervals:[]};
 }
-function ablPlanningSample(night){
-   let time=night.period.start+night.times.length*night.step,position=new Position(new Date(time),'UTC');
+function ablPlanningPosition(time,observer){
+   const position=new Position(new Date(time),'UTC');
    // Polar motion is negligible at the minute/degree resolution of planning.
    // Disabling this correction also avoids requiring a separate CIP database.
-   position.polarMotionEnabled=false;position.observer=night.observer;
+   position.polarMotionEnabled=false;position.observer=observer;
+   return position;
+}
+function ablPlanningSample(night){
+   const time=night.period.start+night.times.length*night.step,position=ablPlanningPosition(time,night.observer);
    let sun=position.apparent(night.sun).toSpherical2Pi(),moon=position.apparent(night.moon).toSpherical2Pi();
    let sunAltitude=Math.deg(position.equatorialToHorizontal(sun).y),moonAltitude=Math.deg(position.equatorialToHorizontal(moon).y);
    night.times.push(time);night.positions.push(position);night.sunAltitudes.push(sunAltitude);night.moonAltitudes.push(moonAltitude);
@@ -5556,9 +5560,16 @@ function ablSiteMoonLimitText(site){
    if(site.broadbandMoonSeparation!=null||site.narrowbandMoonSeparation!=null)return 'Moon limits by target band';
    return site.moonSeparation?'Moon separation ≥ '+site.moonSeparation+'° when up':'Moon separation unrestricted';
 }
+function ablPlanningInput(record){
+   return {...ABL.position(record.object),band:record.band??ABL.targetBand(record.object).value};
+}
 function ablPlanningTarget(night,record){
-   let coordinates=ABL.position(record.object),p=night.preferences;
-   const band=record.band??ABL.targetBand(record.object).value;
+   return ablCalculateTarget(night,ablPlanningInput(record),record);
+}
+// Both the selected graph and the ranking use this same reduction. The
+// worker receives coordinates and band only, never the collection record.
+function ablCalculateTarget(night,coordinates,record){
+   const p=night.preferences,band=coordinates.band;
    const moonLimit=ablPlanningMoonLimit(p,band);
    let result={record,band,moonLimit,missing:!Number.isFinite(coordinates.ra)||!Number.isFinite(coordinates.dec),above:0,clear:0,dark:0,usable:0,windows:[],peak:null,moonMinimum:null,moonUp:false};
    if(result.missing){result.status='Missing coordinates';return result;}
@@ -5593,6 +5604,101 @@ function ablPlanningTarget(night,record){
    // then schedule any ranked target without recomputing its ephemeris.
    result.transits=ablUpperTransits(night,result.curve);
    return result;
+}
+
+// Starting a second set of native Position objects costs more than a short
+// list. Keep the dialog thread free and cap the number of resident runtimes.
+function ablPlanningWorkerCount(positioned,build=CoreApplication.versionBuild){
+   if(positioned<160||build<1729||typeof Thread==='undefined')return 0;
+   try{
+      if(!Settings.readGlobal('Process/EnableParallelProcessing',DataType.Boolean)||
+         !Settings.readGlobal('Process/EnableParallelModuleProcessing',DataType.Boolean))return 0;
+      const available=Math.min(Thread.numberOfProcessors,Settings.readGlobal('Process/MaxProcessors',DataType.Int32));
+      const count=Math.min(8,available-1,Math.floor(positioned/32));
+      return count>=2?count:0;
+   }catch(e){return 0;}
+}
+
+// Runs in a pooled V8 worker. Native ephemeris objects cannot be cloned.
+// Retain just one site's time grid per worker. The horizon, Moon constraints
+// and sampled sky always come from the current job, even on a cache hit.
+function ablPlanningBatch({night,targets}){
+   const {longitude,latitude,height}=night.preferences;
+   const key=JSON.stringify([night.times[0],night.step,night.times.length,longitude,latitude,height]);
+   let grid=globalThis.__ablPositionGrid;
+   if(grid?.key!==key){
+      grid={key,observer:new ObserverPosition(longitude,latitude,height),positions:[]};
+      for(const time of night.times){
+         if(Thread.current.isAborted)return;
+         grid.positions.push(ablPlanningPosition(time,grid.observer));
+      }
+      globalThis.__ablPositionGrid=grid;
+   }
+   night.positions=grid.positions;
+   const rows=[];
+   for(const target of targets){
+      if(Thread.current.isAborted)return;
+      const result=ablCalculateTarget(night,target);
+      delete result.curve;
+      rows.push(result);
+   }
+   return rows;
+}
+
+// Thread compiles this function in an isolated runtime. Only script-owned
+// functions form its source. All inputs travel separately as cloned data.
+function ablPlanningWorkerSource(){
+   const helpers=[ablPlanningPosition,ablPlanningMoonLimit,ablHorizonIndex,ablHorizonAltitude,
+      ablPlanningHorizonSeries,ablVisitPlanningIntervals,ablAppendPlanningInterval,ablPlanningIntervals,
+      ablPlanningDuration,ablPlanningAt,ablPlanningExtremum,ablUpperTransits,ablHasUsableTime,
+      ablMinimumTimeText,ablPositiveTimeStatus,ablCalculateTarget,ablPlanningBatch];
+   return '(function(data){\n'+helpers.map(f=>f.toString()).join('\n')+'\nreturn ablPlanningBatch(data);\n})';
+}
+
+class ABLPlanningWorkers {
+   constructor(night,count){
+      const {preferences,period,step,times,moonCoordinates,moonAltitudes,darkness,darkIntervals}=night;
+      this.sky={preferences,period,step,times,moonCoordinates,moonAltitudes,darkness,darkIntervals};
+      this.count=count;
+      this.pending=[];
+   }
+   step(job,records,deadline){
+      if(!this.source)this.source=ablPlanningWorkerSource();
+      // Join in input order so equal ranking keys keep the original order.
+      // The public cursor advances only over complete, validated batches.
+      while(this.pending.length&&Date.now()<deadline){
+         const {thread,first,end}=this.pending[0];
+         if(thread.isActive||!thread.wait(0))break;
+         this.pending.shift();
+         if(thread.error)throw Error(thread.error);
+         const rows=thread.result;
+         if(first!==job.index||!Array.isArray(rows)||rows.length!==end-first||rows.some(r=>!r||!Array.isArray(r.windows)))
+            throw Error('Incomplete observing results.');
+         for(const row of rows){
+            row.record=records[job.index++];
+            job.results.push(row);
+         }
+      }
+      // A blocking map would stall Stop and the progressive table. Keep at
+      // most one small outstanding batch per worker between timer ticks.
+      let first=this.pending.length?this.pending[this.pending.length-1].end:job.index;
+      while(first<job.total&&this.pending.length<this.count&&Date.now()<deadline){
+         const end=Math.min(first+16,job.total);
+         const night={...this.sky,minimumUsableMinutes:job.night.minimumUsableMinutes};
+         const targets=records.slice(first,end).map(ablPlanningInput);
+         const thread=new Thread(this.source,{night,targets},{pooled:true});
+         thread.start();
+         this.pending.push({thread,first,end});
+         first=end;
+      }
+   }
+   stop(){
+      // Request all cancellations before waiting. A worker checks the flag
+      // between targets and while building its time grid.
+      for(const {thread} of this.pending)thread.abort();
+      for(const {thread} of this.pending)thread.wait();
+      this.pending=[];
+   }
 }
 
 const ABL_SEQUENCE_MODES=['RGBL','RGB','HSO','HO','HSOL','HOL'];
@@ -6701,7 +6807,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       this.stopButton.visible=button===this.stopButton;
       this.retryButton.visible=button===this.retryButton;
    };
-   this.stopButton=ablButton(this.actionsGroup,'Stop',()=>{this.redrawTimer.stop();this.job=null;this.pendingRedraw=false;this.clearResults();showPlanStatus('Planning stopped. Recalculate to try again.');showPlanningAction(this.retryButton);});this.stopButton.visible=false;
+   this.stopButton=ablButton(this.actionsGroup,'Stop',()=>{this.redrawTimer.stop();this.pendingRedraw=false;this.clearResults();showPlanStatus('Planning stopped. Recalculate to try again.');showPlanningAction(this.retryButton);});this.stopButton.visible=false;
    this.retryButton=ablButton(this.actionsGroup,'Recalculate',()=>{this.key='';this.refreshInput();});this.retryButton.visible=false;
    this.siteSelect=new ComboBox(this.timeGroup);this.siteSelect.setFixedWidth(this.logicalPixelsToPhysical(220));
    this.refreshSites=()=>{this.siteSelect.clear();for(let p of manager.observingSites.sites)this.siteSelect.addItem(p.siteName);this.siteSelect.currentItem=manager.observingSites.active;};
@@ -6988,6 +7094,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.tree.onNodeActivated=node=>{let id=node?.result?.record.id,n=manager.nodes.find(n=>n.record.id===id);if(n)manager.tree.onNodeActivated(n);};
    this.refreshInput=(entering=false)=>{this.refreshSites();this.setRecords((manager.nodes||[]).map(n=>n.record),manager.selected?.()?.id||'',entering);this.updateExport();};
    this.clearResults=()=>{
+      this.job?.workers?.stop();this.job=null;
       this.resetCursor();
       displayedId=soleHighlight=toggleId='';hiddenSelections.clear();this.focusOnly.enabled=false;
       if(this.focusOnly.checked)setFocusOnly(false);
@@ -7006,8 +7113,14 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       if(syncTable){this.inputSelection=selection;this.selectedId=selection;pendingTableId=selection;selectionCleared=false;}
       // Display and sequence options reuse the calculated night and ranked results.
       const {plotRange,beforeDuskHours,afterDawnHours,showAirmass,flipEnabled,flipDurationMinutes,...observingLimits}=manager.planningPreferences;
-      let key=JSON.stringify([this.date,observingLimits,records.map(r=>[r.id,r.designation,r.name,r.band,ABL.position(r.object)])]);
-      if(key!==this.key){this.key=key;this.redrawTimer.stop();this.job=null;this.clearResults();
+      let positioned=0;
+      const key=JSON.stringify([this.date,observingLimits,records.map(r=>{
+         const pos=ABL.position(r.object);
+         if(Number.isFinite(pos.ra)&&Number.isFinite(pos.dec))++positioned;
+         return [r.id,r.designation,r.name,r.band,pos];
+      })]);
+      if(key!==this.key){this.key=key;this.redrawTimer.stop();this.clearResults();
+         this.positioned=positioned;
          showPlanningAction();
          if(manager.planningPreferences.latitude===null||manager.planningPreferences.longitude===null){this.pendingRedraw=false;showPlanStatus(manager.observingSites.warning||'Set your observing site in Configuration → Observing to plan the objects shown in Table.');return;}
          if(!ABL.validDate(this.date)){this.pendingRedraw=false;showPlanStatus('Enter the evening date as YYYY-MM-DD.');return;}
@@ -7036,17 +7149,33 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          if(job.night.times.length<job.night.count){showPlanStatus('Calculating local Sun and Moon positions…');return;}
          if(!this.night){
             this.night=job.night;this.results=job.results;this.initPublication(job);
+            const count=ablPlanningWorkerCount(this.positioned);
+            if(count)job.workers=new ABLPlanningWorkers(job.night,count);
          }
          if(job.removingRows||job.published<job.index&&(job.index===job.total||Date.now()>=job.nextUpdate)){
             this.publishRows(job,deadline);
             return;
          }
-         while(job.index<job.total&&Date.now()<deadline){
+         // Show the first few rows without waiting for the workers to warm
+         // up. Subsequent batches feed the same publication and replay path.
+         const firstRows=job.workers?4:job.total;
+         if(job.index>=firstRows&&job.workers){
+            const before=job.index;
+            try{
+               job.workers.step(job,this.records,deadline);
+               if(!this.nodes.length&&job.index>before)job.nextUpdate=0;
+            }catch(e){
+               job.workers.stop();job.workers=null;
+               console.warningln('Observing night: continuing on the main thread. '+String(e.message||e));
+            }
+            return;
+         }
+         while(job.index<firstRows&&Date.now()<deadline){
             const result=ablPlanningTarget(job.night,this.records[job.index++]);
             delete result.curve;job.results.push(result);
             if(!this.nodes.length&&(!this.displayedUsableOnly||ablHasUsableTime(result,this.night.minimumUsableMinutes)))job.nextUpdate=0;
          }
-      }catch(e){this.job=null;this.pendingRedraw=false;this.clearResults();showPlanningAction(this.retryButton);showPlanStatus('Planning unavailable: '+String(e.message||e));}
+      }catch(e){this.pendingRedraw=false;this.clearResults();showPlanningAction(this.retryButton);showPlanStatus('Planning unavailable: '+String(e.message||e));}
    };
    // A periodic timer keeps the remaining batches moving even if a click or
    // a focus change interrupts a tick. Yield between slices and during dialogs.
@@ -7176,12 +7305,13 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          hiddenSelections=job.focusId?job.selection:new Set;
          this.displayedUsableCount=job.displayedUsable;updateSummary(job.usable);
       }else if(job.removingRows)planText='Updating table…';
-      else planText=job.index===job.total?'Updating table: '+job.published+' / '+job.index+' targets…':'Planning '+job.index+' / '+job.total+' objects…';
+      else planText=job.index===job.total?'Updating table: '+job.published+' / '+job.index+' targets…':
+         'Planning '+job.index+' / '+job.total+' objects…'+(job.workers?' · Up to '+job.workers.count+' workers':'');
       if(caughtUp){
          this.selectCurrent();
          // Later batches can move a previously plotted target off screen.
          if(!this.pendingRedraw&&this.tree.currentNode)this.tree.setNodeIntoViewport(this.tree.currentNode);
-         job.nextUpdate=Date.now()+750;
+         job.nextUpdate=Date.now()+(job.workers?250:750);
       }
       else showMessage();
       this.updateExport();
@@ -7297,7 +7427,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       }finally{g.end();}
    };
    this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.controlsBar);this.sizer.add(this.controlsSection);this.sizer.add(this.tree,50);this.sizer.add(this.graph,50);this.sizer.add(this.sequence,50);this.sizer.add(this.message);
-   this.dispose=()=>{this.disposed=true;this.pendingRedraw=false;this.redrawTimer.stop();this.clockTimer.stop();this.job=null;this.night=null;this.results=[];this.plotResult=null;};
+   this.dispose=()=>{this.disposed=true;this.pendingRedraw=false;this.redrawTimer.stop();this.clockTimer.stop();this.job?.workers?.stop();this.job=null;this.night=null;this.results=[];this.plotResult=null;};
 }}
 
 
