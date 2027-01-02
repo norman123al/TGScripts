@@ -61,7 +61,7 @@ Recreate saved process icons that reference an old script filename from the corr
 
 | Script | Task | Version | What it does | Created | Last&nbsp;update |
 | --- | --- | --- | --- | --- | --- |
-| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.6.0 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | [2026&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/ac3781876fa96941a297cba3a6ce63de98e6bc5b) | 2027&#8209;01&#8209;02 |
+| [Astro Bucket List](#astro-bucket-list) | Plan imaging targets | 1.7.2 | Organizes Stellarium lists, plans exposures and exports illustrated observing reports and PixInsight libraries. | [2026&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/ac3781876fa96941a297cba3a6ce63de98e6bc5b) | 2027&#8209;01&#8209;02 |
 | [BBStarReduction](#bbstarreduction) | Reduce stars | 1.3.0 | Applies Bill Blanshan's three methods using automatic or existing starless data, with comparison previews. | [2022&#8209;10&#8209;30](https://github.com/norman123al/TGScripts/commit/6a2a8dca02ac5e46ab0665a56e0a507daf32e691) | 2026&#8209;10&#8209;30 |
 | [CSTG](#cstg) | Isolate emission | 2.2.0 | Subtracts the broadband continuum contribution from a narrowband image. | [2022&#8209;11&#8209;01](https://github.com/norman123al/TGScripts/commit/4de5a296ce6e23bc33b00e0cc9774e812ae2cce3) | 2026&#8209;10&#8209;30 |
 | [EmissionLineIntegrationTG](#emissionlineintegrationtg) | Combine narrowband and RGB | 2.2.1 | Adds continuum-subtracted narrowband emission to RGB channels. | [2022&#8209;11&#8209;14](https://github.com/norman123al/TGScripts/commit/57edb6dd6c2208694921e7cbcc07066b0c3725bb) | 2026&#8209;10&#8209;30 |
@@ -89,15 +89,15 @@ Expand an example to see the interface, or open the guide for instructions. Some
 
 ### Astro Bucket List
 
-**Version:** 1.6.0 · **Last update:** 2027-01-02
+**Version:** 1.7.2 · **Last update:** 2027-01-02
 
 Plan an imaging night and use your images to keep your target lists up to date.
 
 - **Manage targets.** Import, merge and export Stellarium lists. Check for duplicates, update targets from local catalogs or SIMBAD, and track imaging dates and filters.
 - **Explore the sky.** Plot target sizes and orientations, local Gaia stars and nebula outlines. Edit labels or let Finder charts shorten crowded constellation names. Inspect DSS previews and export SVG or PDF charts.
 - **Review images.** Plate-solve with local Gaia data and site profiles. Bring out faint structures with optional local contrast, measure sizes and position angles, inspect nebula contours and apply image dates to targets.
-- **Choose a target.** Rank targets by usable time using site profiles, custom horizons and Moon limits. Focus on one target to inspect transit and airmass on its altitude plot. Export highlighted targets as soon as they appear, or save the full ranking as Markdown, CSV or PDF.
-- **Take a report to the telescope.** Preview illustrated reports and reopen saved Markdown or PDF plans in the Report tab on PixInsight build 1729 or later.
+- **Choose a target.** Rank targets by usable time using site profiles, custom horizons and Moon limits. Focus on one target to inspect transit and airmass on its altitude plot. Export highlighted targets as soon as they appear, or save the full ranking as Markdown, HTML, CSV or PDF.
+- **Take a report to the telescope.** Save a single offline HTML file with charts, a target index, dark mode and exposure checklists. Preview reports in PixInsight build 1729 or later.
 - **Export an observing library.** Group reports, charts and process cubes by target in one .xpsm file.
 - **Keep a target’s files together.** Export a process cube with embedded images or links to a saved master, final image and observing report.
 - **Schedule exposures.** Set broadband or narrowband filter ratios and twilight priorities. Review filter blocks, waits and estimated meridian flips in the schedule or on the **Altitude + filters** timeline.

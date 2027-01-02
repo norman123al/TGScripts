@@ -1,4 +1,4 @@
-Astro Bucket List 1.6.0
+Astro Bucket List 1.7.2
 
 OPEN THE MANAGER
 Choose Script > TG Scripts > Astro Bucket List. The script requires
@@ -167,28 +167,34 @@ do not change twilight or Moon-up calculations.
 
 PREVIEW AND REOPEN REPORTS
 On PixInsight 1.9.6 build 1729 or later, choose Observing night > Actions >
-Preview report. The Report tab shows the Markdown report with your current
-Report images choice. Highlighted targets, Show current target only and
+Preview report. The selector beside the button chooses Markdown (default)
+or HTML for the preview and sets the initial file type for Export plan.
+Both use Report images. Highlighted targets, Show current target only and
 Results work as for Export plan. Confirm the count for multiple targets.
 Use Back to plan to return to the same selection and choose Export plan
 to save it. After changing the plan, choose Preview report again to refresh
 the snapshot.
 
-Open after export is off by default. Enable it to view Markdown and PDF
+The Report toolbar shows the current zoom for HTML and Markdown. Use
+the mouse wheel to zoom, then choose Reset to 100% to restore the original
+size without reloading the report or clearing checkmarks. PDFs and
+external browsers have their own zoom controls.
+
+Open after export is off by default. Enable it to view Markdown, HTML and PDF
 plans and Finder chart PDFs automatically. Open last report reopens the
-most recent Markdown or PDF plan saved during this script session. Preview,
+most recent Markdown, HTML or PDF plan saved during this script session. Preview,
 Finder chart, CSV and .xpsm exports leave that choice unchanged. The path
 and checkbox are forgotten when you close the script.
 
 The viewer uses local files. Preview creates temporary AstroBucketList-night-
-files (.md and .png) in the system temporary directory. They are removed
+files (.md, .png or .html) in the system temporary directory. They are removed
 when another document replaces the preview or when you close the script.
 Cancelled previews discard their own files. Plot rendering also uses
 short-lived PNG files there. Cleanup failures appear in the console.
 
 EXPORT OBSERVING PLANS
-Export plan defaults to Markdown (.md). You can also save a PixInsight
-Markdown document (.xpsm), CSV or A4 landscape PDF.
+Export plan initially uses Markdown (.md). You can also save an HTML report
+(.html), a PixInsight Markdown document (.xpsm), CSV or A4 landscape PDF.
 Export plan and Export library save only the highlighted rows in ranked
 order, including an automatically highlighted target. A highlight takes
 priority even when Results is set to All displayed rows or Usable rows.
@@ -211,13 +217,24 @@ font settings apply to Finder charts and observing plans.
 
 Report images applies to Preview report and Export plan for the current session.
 The default, Altitude + filters and Finder chart, includes both charts for
-each target with coordinates in Markdown (.md) and PixInsight documents
+each target with coordinates in HTML, Markdown and PixInsight documents
 (.xpsm). Choose Altitude + filters or Finder chart for a single chart, or
 None for text only. Stop cancels a batch before it replaces the previous
 report. CSV and PDF remain unchanged.
 Finder charts in reports, libraries and process cubes use each target's
 saved label positions, hidden labels and custom text, even when the
 Finder tab shows a different target.
+
+For an offline field copy, choose Self-contained HTML report in Export plan.
+Open the .html file in a browser. All selected charts and styles travel
+with it. Use the ranked index to jump to a target, Hide details to fold
+it, and Target index to return. Dark mode and checkmarks are temporary.
+Printing uses a light layout and includes all targets, even folded ones.
+Check site coordinates and personal comments before sharing. Large reports
+take more space with charts. Limit the selection or choose None to reduce it.
+The script writes and verifies a temporary .tgscripts-write- file beside
+the destination before replacing an older HTML report. A failed rollback
+leaves the previous file at the reported .tgscripts-recovery- path.
 
 Open a document icon file in PixInsight and double-click its dated icon
 on Workspace01. It carries the whole report and its images in one file.
@@ -399,7 +416,8 @@ files and report recovery paths if restoration fails. Backups with other names
 are untouched. To recover, copy the .bak file to a new .sol filename and Open it.
 No timestamped backup copies are created.
 The main tabs are Table, Finder chart, DSS survey image, Observing night
-and Image review.
+and Image review. Opening a report adds the Report tab between Observing
+night and Image review.
 With a Constellation filter active, choose Chart > All filtered objects on the
 Finder chart tab to show all current table rows together. The selected list and
 all other filters apply; export checks and highlighted rows do not limit it.
@@ -515,7 +533,7 @@ still open. To keep the open pixels or use one image from a multi-image
 file, leave Link file off. PixInsight marks a missing image with a red dot
 and a changed image with an amber dot.
 
-On face 5, use Link report to select a local Markdown, PDF or text file
+On face 5, use Link report to select a local Markdown, HTML, PDF or text file
 in place of a process icon. Choose Leave empty to clear the selection.
 Keep linked files at their original paths and keep an illustrated Markdown
 report's ABL-images- folder beside it. Recreate the cube if paths change.
@@ -1068,7 +1086,7 @@ the CPD interpretation for these live responses requires PTeam clarification.
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.
 Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.
 Collection and preview writes reject installation locations. On Windows, use direct local drive paths; network shares, substituted drives, symbolic links, junctions and ambiguous device names are refused. Cloud placeholders are supported. Linux/macOS checks resolve links and compare installation directory identities.
-Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.6.0.
+Local catalog lookup and bundled outline queries use PixInsight's installed libraries and configured databases without a network connection. They remain in the installation under their existing licenses. SIMBAD lookup sends only the requested identifiers and temporary row numbers as a VOTable with a fixed query over HTTPS to the /simbad/sim-tap/sync endpoint at simbad.cfa.harvard.edu, simbad.idia.ac.za or simbad.cds.unistra.fr. The request is built in memory. Automatic mode uses SIMBAD for missing names or unavailable local indexes. When filling only missing position angles, it also requests identifiers when no plausible local match supplies an angle. Objects awaiting manual review stay local. With Local catalogs only selected, all object lookups stay offline. DSS previews use archive.stsci.edu and send target coordinates and field dimensions. Requests identify PixInsight through CoreApplication.agentName followed by AstroBucketList/1.7.2.
 Save validation and recovery files use AstroBucketList-save-<unique-id> directories under the operating system temporary directory. Preview GIF and PNG files use AstroBucketList-<unique-id> filenames there. Successful saves remove their temporary copies, and closing the manager removes its preview files. The collection and its .bak backup use the selected destination. Preferences use PixInsight's per-user settings database.
 
 This product is based on software from the PixInsight project, developed

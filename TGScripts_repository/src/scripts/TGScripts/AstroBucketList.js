@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 #endif
 
-/* Astro Bucket List 1.6.0 — PixInsight 1.9.6 build 1727+, PJSR V8.
+/* Astro Bucket List 1.7.2 — PixInsight 1.9.6 build 1727+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.6.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.7.2. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.6.0 — portable data model and astronomy functions.
+/* Astro Bucket List 1.7.2 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.6.0', EXT = '_astroBucketList';
+   const VERSION = '1.7.2', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2164,7 +2164,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.6.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.7.2 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2172,7 +2172,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.6.0"
+#define VERSION "1.7.2"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3199,7 +3199,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.6.0';
+const ABL_VERSION='1.7.2';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -4569,8 +4569,8 @@ const ABL_PLANNING_VIEWS=[
    {key:'sequence',label:'Imaging sequence'},
    {key:'filters',label:'Altitude + filters'}
 ];
-// The first choice is the default for both linked Markdown images and
-// embedded PixInsight document images. The choice lasts for this session.
+// The first choice applies to Markdown, HTML and PixInsight documents.
+// Both the chart selection and preview format last for this session.
 const ABL_REPORT_IMAGES=[
    {label:'Altitude + filters and Finder chart',plot:true, finder:true},
    {label:'None',                              plot:false,finder:false},
@@ -4914,15 +4914,49 @@ function ablMarkdownNotes(lines,heading,value){
 function ablReportAlert(lines,kind,text){
    lines.push('','> [!'+kind+']','> '+text);
 }
-function ablMarkdownSequence(lines,tables,night,result,options){
+// Resolve the imaging limits, filter order and flip once per target. Both
+// report writers use the same run for all tables, alerts and plot stripes.
+function ablReportSequence(night,result,options){
    const {period}=night;
    const {imaging,site,roundFor,requested}=options;
+   const alerts=[];
+   if(!result.windows.length){
+      alerts.push(['WARNING',result.missing?'Missing coordinates. Set RA and Dec to calculate visibility.':
+         result.status+'. No imaging sequence is available for this night.']);
+      return {alerts};
+   }
+   if(!ablHasUsableTime(result,night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES))
+      alerts.push(['NOTE','Usable time is below the configured minimum. Check this shorter plan before imaging.']);
    // A valid shared range can miss this particular target.
    const session=ablClipSession(result,requested,true);
-   if(!session){ablReportAlert(lines,'WARNING','No usable time in this range. Adjust the imaging times or reset them to use the full night.');return null;}
+   if(!session){
+      alerts.push(['WARNING','No usable time in this range. Adjust the imaging times or reset them to use the full night.']);
+      return {alerts};
+   }
    const {mode,filters}=roundFor(result);
    const run=ablScheduleRoundSet(session,night,result,site,imaging,mode,filters);
-   const {ordered,plan,cut,finish,efficiency,localClock,pauses,waits,flipTime,reserved,budget}=run;
+   const {plan,cut,efficiency,pauses,waits}=run;
+   const stamp=t=>ablSequenceLocal(t,period).join(' ');
+   if(session.clipped)alerts.push(['NOTE','The requested times extend outside the usable windows. Only the overlap is scheduled.']);
+   if(!cut&&plan.overrun)alerts.push(['WARNING',ablSequenceDuration(plan.overrun/efficiency)+
+      ' past the usable window. Enable Cut final round to finish within the window.','Overrun']);
+   for(const [a,b] of pauses){
+      const wait=waits.find(([,end])=>end===a);
+      alerts.push(['IMPORTANT','· '+stamp(a)+' – '+stamp(b)+' local.'+
+         (wait?' Hold new exposures from '+stamp(wait[0])+'.':'')+' Check framing and guiding before resuming.','Meridian flip']);
+   }
+   if(!plan.seconds)alerts.push(['WARNING','No balanced group of whole exposures fits in the available time.']);
+   return {session,mode,run,alerts};
+}
+function ablMarkdownSequence(lines,tables,night,result,options){
+   const {period}=night;
+   const {session,mode,run,alerts}=ablReportSequence(night,result,options);
+   const notices=()=>{
+      for(const [kind,text,title] of alerts)
+         ablReportAlert(lines,kind,(title?'**'+title+'** ':'')+ablMarkdownText(text));
+   };
+   if(!run){notices();return null;}
+   const {ordered,plan,finish,localClock,pauses,waits,flipTime,reserved,budget}=run;
    const duration=ablSequenceDuration,stamp=t=>ablSequenceLocal(t,period).join(' ');
    const narrow=mode.startsWith('H')?' (H = Hα, '+(mode.includes('S')?'S = S II, ':'')+'O = O III)':'';
    lines.push('','### Imaging sequence · '+mode+narrow,'',
@@ -4932,16 +4966,8 @@ function ablMarkdownSequence(lines,tables,night,result,options){
    if(session.custom)lines.push('- **Imaging windows** '+session.windows.map(([a,b])=>stamp(a)+' – '+stamp(b)).join(' · '));
    if(plan.adjusted)lines.push('- Filter ratios adjusted for available darkness.');
    if(plan.reordered)lines.push('- Twilight priority applied. Rounds are grouped by integration time.');
-   if(session.clipped)ablReportAlert(lines,'NOTE','The requested times extend outside the usable windows. Only the overlap is scheduled.');
-   if(!cut&&plan.overrun)ablReportAlert(lines,'WARNING','**Overrun** '+duration(plan.overrun/efficiency)+
-      ' past the usable window. Enable Cut final round to finish within the window.');
-   for(const [a,b] of pauses){
-      const wait=waits.find(([,end])=>end===a);
-      ablReportAlert(lines,'IMPORTANT','**Meridian flip** · '+stamp(a)+' – '+stamp(b)+' local.'+
-         (wait?' Hold new exposures from '+stamp(wait[0])+'.':'')+' Check framing and guiding before resuming.');
-   }
-   if(!plan.seconds)ablReportAlert(lines,'WARNING','No balanced group of whole exposures fits in the available time.');
-   else{
+   notices();
+   if(plan.seconds){
       ablMarkdownTable(tables,['Done','Filter','Exposure (s)','Frames/round','Total frames','Integration','Rounds']);
       ordered.forEach((f,i)=>{
          const count=plan.totals[i];
@@ -4961,7 +4987,7 @@ function ablMarkdownSequence(lines,tables,night,result,options){
 // Each target is an alternative for this night. Use the already ranked
 // windows and read current metadata separately, since changing a comment
 // or imaging date does not invalidate the visibility calculation.
-function ablPlanningMarkdown(night,rows,scope='All results',options={}){
+function ablReportContext(night,options){
    const {period,preferences:p}=night,{site=p,from='',to='',imaging=ablImagingPreferences()}=options;
    // Validate once, even when no exported target has a usable interval.
    const requested=ablSessionRange(period,from,to);
@@ -4969,12 +4995,24 @@ function ablPlanningMarkdown(night,rows,scope='All results',options={}){
       const mode=ablTargetMode(r);
       return {mode,filters:ablPrepareRound(ablFilterInputs(mode,{}),imaging[mode],true,false)};
    });
-   const md=ablMarkdownText,duration=ms=>ablSequenceDuration(ms/1000);
+   const duration=ms=>ablSequenceDuration(ms/1000);
    const range=pair=>ablPlanningRange(pair,period,true);
    const heading=r=>ABL.objectHeading(r.record.designation,r.record.name);
    const moonLimit=band=>{const limit=ablPlanningMoonLimit(p,band);return limit?'≥ '+limit+'°':'off';};
    const moon=p.broadbandMoonSeparation==null&&p.narrowbandMoonSeparation==null?moonLimit('unclassified'):
       'broadband '+moonLimit('broadband')+' · narrowband '+moonLimit('narrowband')+' · unclassified '+moonLimit('unclassified');
+   return {period,p,site,from,to,imaging,requested,roundFor,duration,range,heading,moon};
+}
+const ABL_NIGHT_CHECKLIST=[
+   'Verify the site, local UTC offset and weather forecast.',
+   'Check the camera temperature, focus and guiding.',
+   'Confirm the filter order and exposure times before starting.',
+   'Review and back up the subframes after imaging.'
+];
+function ablPlanningMarkdown(night,rows,scope='All results',options={}){
+   const context=ablReportContext(night,options);
+   const {period,p,site,from,to,imaging,duration,range,heading,moon}=context;
+   const md=ablMarkdownText;
    const lines=['# Observing report · '+period.date,'',
       '**'+md(p.siteName)+'** · '+Math.abs(p.latitude).toFixed(5)+'° '+(p.latitude<0?'S':'N')+', '+
          Math.abs(p.longitude).toFixed(5)+'° '+(p.longitude<0?'W':'E')+' · '+p.height+' m  ',
@@ -4986,11 +5024,7 @@ function ablPlanningMarkdown(night,rows,scope='All results',options={}){
       '- **Meridian flip** '+(site.flipEnabled?site.flipDurationMinutes+' min at upper transit':'off')+
          ' · Imaging operations '+imaging.overhead+'%'];
    if(from||to)lines.push('- **Requested imaging time** '+md(from||'Auto')+' – '+md(to||'Auto')+' (local)');
-   lines.push('','## Night checklist','',
-      '- [ ] Verify the site, local UTC offset and weather forecast.',
-      '- [ ] Check the camera temperature, focus and guiding.',
-      '- [ ] Confirm the filter order and exposure times before starting.',
-      '- [ ] Review and back up the subframes after imaging.');
+   lines.push('','## Night checklist','',...ABL_NIGHT_CHECKLIST.map(s=>'- [ ] '+s));
    lines.push('','## Ranked targets · '+md(scope)+' ('+rows.length+')','',
       (rows.length>1?'Each sequence is an independent plan for the same night. ':'')+
       'Durations use h:mm:ss. Times are approximate and use the fixed site offset. A vertical bar in a sequence marks a gap.');
@@ -5021,15 +5055,7 @@ function ablPlanningMarkdown(night,rows,scope='All results',options={}){
       // Render each graph from the same run as its frame counts and round
       // times. Never borrow the selected row's plot for another target.
       const sequence=[],tables=[];
-      let schedule=null;
-      if(!r.windows.length)
-         ablReportAlert(lines,'WARNING',r.missing?'Missing coordinates. Set RA and Dec to calculate visibility.':
-            md(r.status)+'. No imaging sequence is available for this night.');
-      else{
-         if(!ablHasUsableTime(r,night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES))
-            ablReportAlert(lines,'NOTE','Usable time is below the configured minimum. Check this shorter plan before imaging.');
-         schedule=ablMarkdownSequence(sequence,tables,night,r,{imaging,site,roundFor,requested});
-      }
+      const schedule=ablMarkdownSequence(sequence,tables,night,r,context);
       const pictures=options.illustrate&&!r.missing?options.illustrate(r,index,schedule):{};
       // Put time-critical notices above the graph, and keep the chart
       // below the round table so it cannot separate times from exposures.
@@ -5089,8 +5115,9 @@ function ablExportPlan(night,rows,path,scope='All results',options={}){
    let ext=File.extractExtension(path).toLowerCase();
    if(ext==='.csv')TGFileProtection.writeTextFile(path,ablPlanningCSV(night,rows),'Observing plan export');
    else if(ext==='.pdf')ablWritePlanPDF(night,rows,path,scope,options);
+   else if(ext==='.html')ablExportPlanHTML(night,rows,path,scope,options);
    else if(ext==='.md'||ext==='.xpsm')ablExportReport(night,rows,path,scope,options,ext==='.xpsm');
-   else throw Error('Choose a filename ending in .csv, .pdf, .md or .xpsm.');
+   else throw Error('Choose a filename ending in .md, .html, .xpsm, .csv or .pdf.');
    return path;
 }
 
@@ -6260,7 +6287,7 @@ function ablRoundTableHTML(plan,filters,period,finish,localClock,pauses=[],waits
    let day='';
    ablVisitRoundRows(plan,filters,period,finish,localClock,pauses,waits,(number,from,to,notes,highlight)=>{
       const [date,start]=ablSequenceLocal(from,period),[endDate,end]=ablSequenceLocal(to,period);
-      notes=notes.replace(/^Meridian flip/,'<b>Meridian flip</b>').replace(/ × /g,'\u00a0×\u00a0');
+      notes=ABL.html(notes).replace(/^Meridian flip/,'<b>Meridian flip</b>').replace(/ × /g,'\u00a0×\u00a0');
       html+='<tbody class="'+(highlight?'warn ':'')+(day&&day!==date?'day':'')+'"><tr><td>'+
          number+'</td><td>'+(day===date?'':date)+
          '</td><td>'+start+'</td><td>'+end+(endDate!==date?'<small>'+endDate+'</small>':'')+'</td>';
@@ -6547,16 +6574,46 @@ class ABLSequencePanel extends Control { constructor(page){
 // WebView renders local Markdown and PDF documents directly from build 1729.
 // Keep the viewer lazy: a session spent browsing targets needs no web engine.
 function ablReportViewerAvailable(build=CoreApplication.versionBuild){return build>=1729;}
-class ABLReportPage extends Control { constructor(parent){
+const ABL_REPORT_TAB=4; // Insert between Observing night and Image review on first use.
+class ABLReportPage extends Control { constructor(parent,selectTab){
    super(parent);
    this.files=[];
-   this.back=ablButton(this,'Back to plan',()=>{parent.currentPageIndex=this.origin;});
+   this.back=ablButton(this,'Back to plan',()=>selectTab(this.origin));
    this.title=new Label(this);this.title.useRichText=false;
    this.reader=new WebView(this);
+   this.zoomLabel=new Label(this);
+   this.zoomLabel.textAlignment=TextAlignment.Right|TextAlignment.VertCenter;
+   this.zoomLabel.setFixedWidth(this.zoomLabel.font.width('Zoom 500%')+this.logicalPixelsToPhysical(8));
+   const showZoom=()=>{
+      const factor=this.reader.zoomFactor;
+      const text='Zoom '+Math.round(100*factor)+'%';
+      if(this.zoomLabel.text!==text)this.zoomLabel.text=text;
+      const changed=Math.abs(factor-1)>1e-6;
+      if(this.resetZoom.enabled!==changed)this.resetZoom.enabled=changed;
+   };
+   this.resetZoom=ablButton(this,'Reset to 100%',()=>{
+      this.reader.zoomFactor=1;
+      showZoom();
+   },'Restore the original report size without reloading the document.');
+   // WebView handles wheel zoom internally and has no zoom-change event.
+   // Read its scale only while a text report is visible. PDFs have their
+   // own zoom controls inside the embedded PDF viewer.
+   this.zoomTimer=new Timer(.12,true,this);
+   this.zoomTimer.onTimeout=showZoom;
+   const trackZoom=()=>{
+      this.zoomTimer.stop();
+      if(this.visible&&this.zoomLabel.visible){
+         showZoom();
+         this.zoomTimer.start();
+      }
+   };
+   this.onShow=trackZoom;
+   this.onHide=()=>this.zoomTimer.stop();
    this.reader.onLoadFinished=ok=>{
       this.title.text=ok?this.caption:'Cannot display this document. Check the file and try again.';
    };
    const bar=new HorizontalSizer;bar.spacing=10;bar.add(this.back);bar.add(this.title,100);
+   bar.add(this.zoomLabel);bar.add(this.resetZoom);
    this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=6;
    this.sizer.add(bar);this.sizer.add(this.reader,100);
    this.releasePreview=()=>{
@@ -6571,7 +6628,9 @@ class ABLReportPage extends Control { constructor(parent){
       this.title.text=caption;this.title.toolTip=files.length?'':path;
       this.reader.loadContent(File.fileURI(path));
       this.releasePreview();this.files=files;
-      parent.currentPageIndex=parent.numberOfPages-1;
+      this.zoomLabel.visible=this.resetZoom.visible=!/\.pdf$/i.test(path);
+      selectTab(ABL_REPORT_TAB);
+      trackZoom();
    };
 }}
 
@@ -6679,12 +6738,16 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       if(this.previewButton)this.previewButton.enabled=this.exportButton.enabled;
       if(this.planListButton)this.planListButton.enabled=enabled(this.exportScope.currentItem);
    };
+   const htmlSelected=()=>this.previewFormat?.currentItem===1;
    this.chooseExportPath=()=>{
       const d=new SaveFileDialog;d.caption='Export observing plan';
-      const formats=[['Markdown observing report','*.md'],['CSV table','*.csv'],['PDF document','*.pdf']];
-      if(ablLibraryAvailable())formats.splice(1,0,['PixInsight Markdown document','*.xpsm']);
+      const formats=[['Markdown observing report','*.md'],['Self-contained HTML report','*.html']];
+      if(htmlSelected())formats.reverse();
+      if(ablLibraryAvailable())formats.push(['PixInsight Markdown document','*.xpsm']);
+      formats.push(['CSV table','*.csv'],['PDF document','*.pdf']);
       d.filters=formats;
-      d.defaultExtension='md';d.overwritePrompt=true;d.initialPath='Observing-plan-'+this.date+'.md';
+      d.defaultExtension=htmlSelected()?'html':'md';d.overwritePrompt=true;
+      d.initialPath='Observing-plan-'+this.date+'.'+d.defaultExtension;
       return manager.executeDialog(d)?d.filePath:'';
    };
    this.exportPlan=(library=false,preview=false)=>{
@@ -6719,16 +6782,16 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          showMessage('Library saved to '+dialog.output+' · Open the .xpsm file in PixInsight on Workspace01.');return true;
       }
       const files=[];
-      const path=preview?ablReportTemp(files,'.md'):this.chooseExportPath();if(!path)return false;
+      const path=preview?ablReportTemp(files,htmlSelected()?'.html':'.md'):this.chooseExportPath();if(!path)return false;
       rows=currentRows();
-      const ext=File.extractExtension(path).toLowerCase(),markdown=ext==='.md'||ext==='.xpsm';
-      const options=markdown?{...this.sequence.reportOptions(),manager,
+      const ext=File.extractExtension(path).toLowerCase(),report=['.md','.html','.xpsm'].includes(ext);
+      const options=report?{...this.sequence.reportOptions(),manager,
          pictures:ABL_REPORT_IMAGES[this.reportImages.currentItem]}:ablPDFOptions(manager.previewPreferences);
       if(preview)options.previewFiles=files;
       const write=()=>ablExportPlan(night,rows,path,scope,options);
       let displayed=false;
       try{
-         if(markdown&&(preview||options.pictures.plot||options.pictures.finder)&&rows.length>1){
+         if(report&&(preview||ext==='.html'||options.pictures.plot||options.pictures.finder)&&rows.length>1){
             const progress=new ABLReportProgress(manager,rows.length,write,preview);
             options.progress=progress.updateProgress;
             const completed=manager.executeDialog(progress);
@@ -6741,14 +6804,14 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
             return true;
          }
       }finally{if(!displayed)for(const file of files)ablRemoveCubeTemp(file);}
-      if(this.openLastButton&&(ext==='.md'||ext==='.pdf')){
+      if(this.openLastButton&&['.md','.html','.pdf'].includes(ext)){
          this.lastReport=path;this.openLastButton.enabled=true;this.openLastButton.toolTip=path;
          if(this.openAfterExport.checked)manager.safe(()=>this.openLastReport());
       }
       showMessage((ext==='.xpsm'?'Document saved. Open in PixInsight: ':'Plan exported: ')+path+(options.report?' · '+options.report:''));return true;
    };
    this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),
-      'Export highlighted rows while planning continues. With no highlights, Results applies once planning finishes. Markdown saves charts next to the report by default. Choose a PixInsight document (.xpsm) for a single file with charts on build 1727 or later. CSV and PDF are also available. Reports include site coordinates.');
+      'Export highlighted targets or use Results after planning finishes. HTML embeds the charts in one offline file. Markdown keeps them in a separate folder. Reports include site coordinates.');
    this.libraryButton=ablButton(this.actionsGroup,'Export library…',()=>manager.safe(()=>this.exportPlan(true)),
       ablLibraryAvailable()?'Save a library for highlighted targets while planning continues. With no highlights, Results applies once planning finishes.':'Library export requires PixInsight 1.9.6 build 1727 or later.');
    this.libraryButton.enabled=false;
@@ -6780,15 +6843,19 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    if(ablReportViewerAvailable()){
       this.lastReport='';
       this.previewButton=ablButton(this.actionsGroup,'Preview report',()=>manager.safe(()=>this.exportPlan(false,true)),
-         'Preview the Markdown report for the same targets and images as Export plan.');
+         'Preview the selected format with the same targets and images as Export plan.');
+      this.previewFormat=new ComboBox(this.actionsGroup);
+      this.previewFormat.addItem('Markdown');this.previewFormat.addItem('HTML');
+      this.previewFormat.currentItem=0;this.previewFormat.adjustToContents();this.previewFormat.setFixedWidth();
+      this.previewFormat.toolTip='Choose the preview format and the initial file type for Export plan. HTML includes the charts in one file.';
       this.openLastReport=()=>manager.showReport(this.lastReport,'Observing report',3);
       this.openLastButton=ablButton(this.actionsGroup,'Open last report',()=>manager.safe(()=>this.openLastReport()),
-         'Open the most recent Markdown or PDF plan exported in this session.');
+         'Open the most recent Markdown, HTML or PDF plan exported in this session.');
       this.openLastButton.enabled=false;
       this.openAfterExport=new CheckBox(this.actionsGroup);this.openAfterExport.text='Open after export';
       this.openAfterExport.checked=false;
-      this.openAfterExport.toolTip='Show Markdown and PDF plans and Finder chart PDFs in the Report tab for this session.';
-      previewActions.push(this.previewButton);
+      this.openAfterExport.toolTip='Show Markdown, HTML and PDF plans and Finder chart PDFs in the Report tab for this session.';
+      previewActions.push(this.previewButton,this.previewFormat);
       openActions.push(this.openLastButton,this.openAfterExport);
    }
    addRow(this.actionsGroup,'',0,...previewActions,this.exportButton,this.libraryButton,this.planListButton);
@@ -6797,7 +6864,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.reportImages=new ComboBox(this.actionsGroup);
    for(const choice of ABL_REPORT_IMAGES)this.reportImages.addItem(choice.label);
    this.reportImages.currentItem=0;this.reportImages.adjustToContents();this.reportImages.setFixedWidth();
-   imagesLabel.toolTip=this.reportImages.toolTip='Markdown links to PNG files in a folder beside the report. PixInsight documents embed the images. Choose None for text only. CSV and PDF are unchanged.';
+   imagesLabel.toolTip=this.reportImages.toolTip='Markdown links to PNG files beside the report. HTML and PixInsight documents embed the images. Choose None for text only. CSV and PDF are unchanged.';
    addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view,imagesLabel,this.reportImages);
    addRow(this.actionsGroup,'',0,this.focusOnly,this.stopButton,this.retryButton,...openActions);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
@@ -9503,7 +9570,7 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.updateActions=()=>{
       if(this.building)return;
       const rows=this.selection(),one=rows.length===1?rows[0]:null,date=this.field?.date;
-      if(manager.tabs.currentPageIndex===4)manager.updateCubeButton?.();
+      if(manager.tabs.currentPageControl===this)manager.updateCubeButton?.();
       this.objectButton.enabled=!!one;this.objectButton.text=one?.existing?'Edit object…':'Add object…';
       this.tableButton.enabled=!!one?.existing;
       this.dateButton.enabled=!!date&&rows.every(r=>r.existing)&&rows.some(r=>!r.record.imaged||r.record.imagedOn!==date);
@@ -10030,9 +10097,9 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.cubeButton=ablTool(this,':/icons/polyhedron-cube.png','Export a PixInsight process cube for the current target.',()=>this.safe(()=>this.exportCube()));
    this.cubeTargetId=()=>{
       const tab=this.tabs.currentPageIndex;
-      if(tab===5)return null; // A report may cover several targets or a previous night.
+      if(this.reportPage&&this.tabs.currentPageControl===this.reportPage)return null; // A report can cover several targets.
       if(tab===3)return this.planningPage?.currentTargetId();
-      if(tab===4){
+      if(this.tabs.currentPageControl===this.imagePage){
          const rows=this.imagePage?.selection();
          return rows?.length===1&&rows[0].existing?rows[0].record.id:null;
       }
@@ -10190,12 +10257,19 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.finderPage=new ABLChartPage(this.tabs,this,true);this.dssPage=new ABLChartPage(this.tabs,this,false);
    this.planningPage=new ABLPlanningPage(this.tabs,this);
    this.imagePage=new ABLImageReviewPage(this.tabs,this);
+   // Image review moves one place when the first report opens. Track the
+   // controls themselves so changing the order cannot reroute their actions.
+   let previousPage=this.tablePage;
+   const selectTab=index=>{
+      this.tabs.currentPageIndex=index;
+      if(previousPage!==this.tabs.currentPageControl)this.tabs.onPageSelected();
+   };
    this.showReport=(path,caption,origin,files=[])=>{
-      if(!ablReportViewerAvailable()||!/\.(md|pdf)$/i.test(path)||!File.exists(path))
+      if(!ablReportViewerAvailable()||!/\.(md|html|pdf)$/i.test(path)||!File.exists(path))
          throw Error('The report is unavailable. Export the plan again or check the saved file.\n\n'+path);
       if(!this.reportPage){
-         this.reportPage=new ABLReportPage(this.tabs);
-         this.tabs.addPage(this.reportPage,'Report');
+         this.reportPage=new ABLReportPage(this.tabs,selectTab);
+         this.tabs.insertPage(ABL_REPORT_TAB,this.reportPage,'Report');
       }
       if(!files.length)caption+=' · '+File.extractName(path)+File.extractExtension(path);
       this.reportPage.display(path,caption,origin,files);
@@ -10320,7 +10394,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       if(!code)p.scopeSelect.currentItem=0;
       let group=code&&p.scopeSelect.currentItem===1?{title:this.constellationFilter.itemText(this.constellationFilter.currentItem),targets:ablTableChartTargets(this.nodes.map(n=>n.record))}:null;
       p.setObject(r?r.object:null,group);this.dssPage.setObject(r?r.object:null);this.planningPage.setRecords(this.nodes.map(n=>n.record),r?r.id:'');
-      if(this.tabs.currentPageIndex===4)this.imagePage.syncCollection();
+      if(this.tabs.currentPageControl===this.imagePage)this.imagePage.syncCollection();
       const angle=r?.positionAngleDeg==null?'Unknown':r.positionAngleDeg+'° ('+r.positionAngleSource+')';
       this.details.text=r?ABL.html([ABL.objectHeading(r.designation,r.name),r.constellation+' · '+r.monthName+' · '+(r.imaged?'Imaged '+r.imagedOn:'Not yet imaged'),'Target band: '+r.bandLabel+' ('+(r.bandMode==='manual'?'Manual':'Automatic')+')','Apparent size: '+r.sizeText+' · Position angle: '+angle,r.catalogSummary,r.notes].filter(Boolean).join('\n')):'Check objects for list actions or export. Use Edit object to record imaging status and date.';
       if(this.updateMinimumSize)this.updateMinimumSize();
@@ -10519,7 +10593,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    };
    this.onClose=()=>this.canClose();
    this.cleanup=()=>{
-      this.reportPage?.releasePreview();this.reportPlots?.clear();
+      this.reportPage?.zoomTimer.stop();this.reportPage?.releasePreview();this.reportPlots?.clear();
       this.planningPage.dispose();this.finderPage.disposed=this.dssPage.disposed=true;
       this.finderPage.redrawTimer.stop();this.dssPage.redrawTimer.stop();this.stateRefreshTimer.stop();
       this.selectionUpdateTimer.stop();this.rowClick=null;this.imagePage.clearPreview();
@@ -10582,18 +10656,17 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       this.planningPage.graph.update();
    });
    this.onResize=()=>{this.refreshDisplay();this.updateMinimumSize();};
-   let previousPage=0;
    this.tabs.onPageSelected=()=>{
-      const returning=previousPage===5;
-      previousPage=this.tabs.currentPageIndex;
+      const returning=previousPage===this.reportPage;
+      const page=this.tabs.currentPageControl;
+      previousPage=page;
       this.refreshDisplay();
       this.updateMinimumSize();
       this.planningPage.clockTimer.stop();
       for(let page of [this.finderPage,this.dssPage,this.planningPage])page.redrawTimer.stop();
-      const page=[null,this.finderPage,this.dssPage,this.planningPage,this.imagePage][this.tabs.currentPageIndex];
       // Coming back from the viewer must not reselect the Table target.
       if(page===this.planningPage)page.activate(returning);
-      else if(page)page.activate();
+      else if(page===this.finderPage||page===this.dssPage||page===this.imagePage)page.activate();
       this.updateImageAction();this.updateFinderActions();
    };
    this.onHide=()=>{this.finderPage.redrawTimer.stop();this.dssPage.redrawTimer.stop();this.planningPage.redrawTimer.stop();this.planningPage.clockTimer.stop();};
@@ -10676,15 +10749,16 @@ function ablCubeSnapshot(path,id,image,window=null){
 
 // Stream large masters in bounded chunks. The first pass supplies XPSM's
 // required checksum. Recheck each attachment in the finished staging file.
-function ablCubeStream(file,size,output=null){
+function ablCubeStream(file,size,output=null,progress=null){
    const hash=new CryptographicHash(CryptographicHash.SHA256);
    hash.initialize();
    while(size>0){
       const count=Math.min(size,4*1024*1024),bytes=file.read(DataType.ByteArray,count);
-      if(bytes.length!==count)throw Error('Incomplete XPSM data.');
+      if(bytes.length!==count)throw Error('Incomplete file data.');
       hash.update(bytes);
       if(output)output.write(bytes);
       size-=count;
+      if(progress)progress(size);
    }
    return hash.finalize().toHex();
 }
@@ -10773,7 +10847,15 @@ function ablWriteXpsmFile(path,header,end,parts,progress){
 // Stage beside the destination to allow same-volume renames. Avoid reading
 // the previous cube into memory. Keep the recovery file if rollback fails.
 function ablPublishCube(path,header,end,parts,progress=null){
-   const check=p=>TGFileProtection.assertOutsideInstallation(p,'PixInsight icon export');
+   ablPublishStaged(path,'PixInsight icon export',staged=>{
+      ablWriteXpsmFile(staged,header,end,parts,progress);
+      if(progress)progress('Finishing');
+   });
+}
+// Both XPSM and illustrated HTML can exceed the size of a single JS string.
+// The writer verifies its staging file before the first destination rename.
+function ablPublishStaged(path,label,write){
+   const check=p=>TGFileProtection.assertOutsideInstallation(p,label);
    path=check(path);
    const directory=File.extractDrive(path)+File.extractDirectory(path);
    const unique=prefix=>{
@@ -10784,9 +10866,7 @@ function ablPublishCube(path,header,end,parts,progress=null){
    const staged=unique('.tgscripts-write-');
    let recovery='';
    try{
-      ablWriteXpsmFile(staged,header,end,parts,progress);
-      // A cancellation can still discard staging until the first rename.
-      if(progress)progress('Finishing');
+      write(staged);
       check(path);check(staged);
       if(File.exists(path)){
          const file=unique('.tgscripts-recovery-');
@@ -10897,7 +10977,7 @@ function ablValidateCubeOptions(options,record,build=CoreApplication.versionBuil
    if(links.master&&links.master.url===links.final?.url)throw Error('Choose different files for the linked master and final images.');
    if(reportPath){
       if(options.icon)throw Error('Choose either a process icon or a linked report for face 5.');
-      if(!/\.(md|markdown|pdf|txt)$/i.test(reportPath))throw Error('Choose a Markdown, PDF or text report.');
+      if(!/\.(md|markdown|html|pdf|txt)$/i.test(reportPath))throw Error('Choose a Markdown, HTML, PDF or text report.');
       links.report=ablCubeLinkFile(reportPath,'report');
    }
    return links;
@@ -11113,6 +11193,244 @@ function ablReportIllustrations(schedule,pictures,tick,store,native){
    return entries;
 }
 
+// A portable field copy. The page uses native links and checkboxes, no
+// scripts. CSS hides folded sections on screen only, so every target prints.
+const ABL_REPORT_STYLES=`
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.sheet{--ink:#172e42;--soft:#486177;--accent:#006d71;--paper:#fff;--bg:#edf2f5;--line:#d6e0e7;
+ --band:#f1f6f8;--notice:#fff5da;--warn:#884500;background:var(--bg);color:var(--ink);min-height:100vh;padding:0 20px}
+.switch{position:absolute;width:1px;height:1px;opacity:0}
+main{max-width:1060px;margin:auto;padding:22px 0}
+nav,.heading,.bar,.sub{display:flex;align-items:center;gap:8px 20px;justify-content:space-between;flex-wrap:wrap}
+nav{margin-bottom:16px}nav b,.eyebrow{letter-spacing:.14em;text-transform:uppercase;font-size:12px;color:var(--accent)}
+nav b:before{content:"✦";font-size:20px;vertical-align:-1px;margin-right:8px}
+label{cursor:pointer}nav label,.fold{font-size:13px;font-weight:600;padding:5px 12px;border:1px solid var(--line);border-radius:20px;background:var(--paper)}
+nav label:before{content:"☾  "}a{color:var(--accent);text-underline-offset:3px}
+a:focus-visible,.switch:focus-visible+.sheet nav label,.switch:focus-visible+.bar label{outline:3px solid #d59b23}
+header,article,.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;margin:0 0 18px;padding:22px 26px}
+.heading{background:#142c42;color:white;padding:23px 26px;margin:-23px -27px 18px;border-radius:12px 12px 0 0}
+.heading .eyebrow{color:#8eddd5}.heading small{color:#d1dfed}.heading .site{text-align:right;max-width:55%}
+.site strong{font-size:18px}.site small,td small{display:block}
+h1,h2,h3,p,dl,figure{margin:0}h1{font-size:clamp(23px,3vw,32px);line-height:1.3}
+h2{font-size:21px;line-height:1.35}h3{font-size:16px;margin:18px 0 8px}p{margin-top:8px}
+small,.meta,footer,figcaption,.sub{color:var(--soft);font-size:13px}
+dl,.tasks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}
+dt{color:var(--soft);font-size:13px}dd{margin:1px 0 0;font-weight:600}
+.tasks{font-size:14px;gap:6px 24px}.tasks label{display:flex;gap:6px;align-items:baseline}
+input{accent-color:var(--accent)}input:checked+span{text-decoration:line-through;color:var(--soft)}
+.scroll{overflow-x:auto;margin-top:12px}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}
+th,td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{background:var(--band);font-size:13px;color:var(--soft);font-weight:600}
+td:first-child a{font-weight:600}.index td:first-child{width:32%}.index td:nth-child(4){min-width:170px}
+article{scroll-margin:12px}article:target{border-color:var(--accent)}
+.bar h2{flex:1;min-width:150px}.bar a,.fold{white-space:nowrap;font-size:13px}
+.rank{color:var(--accent);font-weight:600;margin-right:9px}
+.fold:before{content:"−  Hide details"}.sub{justify-content:flex-start;margin:5px 0 14px}
+.info{border-block:1px solid var(--line);padding:14px 0;gap:9px 22px}.info dd{font-weight:400}
+.notes{white-space:pre-wrap;padding-left:13px;border-left:3px solid var(--line)}
+.alert{padding:10px 14px;background:var(--band);border-left:4px solid var(--accent)}
+.alert b{margin-right:5px}.WARNING,.IMPORTANT,.warn{background:var(--notice);color:var(--warn);border-color:var(--warn)}
+figure{margin:16px auto}figure img{display:block;width:100%;height:auto;border-radius:5px}
+figcaption{margin-bottom:6px}.finder{max-width:860px}
+.order{margin:14px 0 6px}.chip{padding:2px 6px;border-radius:4px;background:var(--band);font-weight:600}
+.R,.H{background:#ffe0e4;color:#8f2337}.B{background:#dfeaff;color:#244b92}.G{background:#d7f0e2;color:#17633f}
+.S{background:#ffefd6;color:#805000}.O{background:#d7f3f6;color:#126675}
+footer{margin-top:12px;break-before:avoid}summary{cursor:pointer}
+@media screen{
+ .switch:checked+.sheet{color-scheme:dark;--ink:#e0e7ec;--soft:#a2b3c2;--accent:#7ed4ca;--paper:#15232f;--bg:#09121b;
+  --line:#324655;--band:#203241;--notice:#382e23;--warn:#ffcc88}
+ .switch:checked+.sheet nav label:before{content:"☀  "}.switch:checked+.sheet nav label{color:var(--accent)}
+ nav .light,.switch:checked+.sheet nav .dark{display:none}.switch:checked+.sheet nav .light{display:inline}
+ .switch:checked~.body{display:none}.switch:checked+.bar .fold:before{content:"+  Show details"}
+ .switch:checked+.sheet img{opacity:.82}
+ .scroll table{min-width:570px;overflow-wrap:normal}.scroll td:first-child,.scroll .note{overflow-wrap:anywhere}
+}
+@media screen and (max-width:720px){
+ .sheet{padding:0 9px}main{padding-top:12px}header,.card,article{padding:15px}
+ .heading{padding:16px;margin:-16px -16px 14px}.heading .site{text-align:left;max-width:100%}
+ dl,.tasks{grid-template-columns:1fr;gap:8px}.bar{gap:9px}.bar h2{flex-basis:100%}
+ th,td{padding:7px}.scroll{font-size:13px}.index td:first-child{min-width:150px}
+}
+@media print{
+ @page{margin:13mm}
+ .sheet{background:white;padding:0;color:black}body{font-size:10pt}main{padding:0}
+ nav label,.fold,.bar a,.switch{display:none}header,.card,article{padding:0;border:none}
+ .heading{margin:0 0 10px;padding:0;background:white;color:black}.heading small,.heading .eyebrow{color:#33485e}
+ article{break-before:page}.scroll{overflow:visible}table{table-layout:auto;font-size:9pt}th,td{font-size:9pt;padding:4px}
+ tr,figure,.alert,.info{break-inside:avoid}h2,h3,figcaption{break-after:avoid}
+ figure img{max-height:210mm;object-fit:contain}a{color:inherit;text-decoration:none}
+}
+`;
+
+function ablHTMLFacts(fields,style=''){
+   return '<dl class="'+style+'">'+fields.filter(([,v])=>v!==null&&v!==undefined&&v!=='').map(([label,v])=>
+      '<div><dt>'+ABL.html(label)+'</dt><dd>'+ABL.html(v)+'</dd></div>').join('')+'</dl>';
+}
+
+function ablHTMLStart(write,night,rows,scope,context){
+   const {period,p,site,from,to,imaging,duration,range,heading,moon}=context;
+   const esc=ABL.html;
+   const dates=period.date+' – '+ablPlanningDateTime(period.end,period).slice(0,10);
+   const coords=Math.abs(p.latitude).toFixed(5)+'° '+(p.latitude<0?'S':'N')+', '+
+      Math.abs(p.longitude).toFixed(5)+'° '+(p.longitude<0?'W':'E')+' · '+p.height+' m';
+   const limits=[
+      ['Darkness (Sun ≤ '+p.sunAltitude+'°)',night.darkIntervals.map(range).join(' · ')||'None'],
+      ['Minimum altitude',p.minAltitude+'° · Custom horizon '+(p.horizonEnabled?p.horizonSource||'enabled':'off')],
+      ['Minimum usable time',ablMinimumTimeText(night.minimumUsableMinutes??ABL_DEFAULT_USABLE_MINUTES)],
+      ['Meridian flip and operations',(site.flipEnabled?site.flipDurationMinutes+' min at upper transit':'Flip off')+
+         ' · '+imaging.overhead+'% operations'],
+      ['Moon separation when up',moon]
+   ];
+   if(from||to)limits.push(['Requested imaging time (local)',(from||'Auto')+' – '+(to||'Auto')]);
+   write('<!doctype html>\n<html lang="en"><head><meta charset="utf-8">'+
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">'+
+      '<meta name="viewport" content="width=device-width, initial-scale=1">'+
+      '<title>Observing report · '+esc(period.date)+' · '+esc(p.siteName)+'</title><style>'+ABL_REPORT_STYLES+'</style></head>\n'+
+      '<body><input class="switch" id="dark" type="checkbox"><div class="sheet"><main>'+
+      '<nav><b>Astro Bucket List</b><label for="dark"><span class="dark">Dark mode</span><span class="light">Light mode</span></label></nav>'+
+      '<header><div class="heading"><div><div class="eyebrow">Observing report</div><h1>'+esc(dates)+'</h1>'+
+      '<small>'+esc(ablPlanningTimeContext(period))+'</small></div><div class="site"><strong>'+esc(p.siteName)+
+      '</strong><small>'+esc(coords)+'</small></div></div>'+ablHTMLFacts(limits)+
+      '<h3>Night checklist</h3><div class="tasks">'+ABL_NIGHT_CHECKLIST.map(task=>
+         '<label><input type="checkbox"><span>'+esc(task)+'</span></label>').join('')+'</div></header>\n'+
+      '<section class="card" id="index"><div class="bar"><h2>Ranked targets · '+rows.length+'</h2><span class="meta">'+esc(scope)+'</span></div>'+
+      '<p class="meta">'+(rows.length>1?'Each target is an independent plan for the same night. ':'')+
+      'Times are approximate and local to the site. Durations use h:mm:ss.</p>'+
+      '<div class="scroll"><table class="index"><thead><tr><th>Object</th><th>Band</th><th>Usable</th>'+
+      '<th>Best window (local)</th><th>Status</th></tr></thead><tbody>');
+   for(const [i,r] of rows.entries())write('<tr><td><a href="#target-'+(i+1)+'">'+esc(heading(r))+'</a></td><td>'+
+      esc(ABL.BAND_LABELS[r.band])+'</td><td>'+(r.missing?'—':duration(r.usable))+'</td><td>'+
+      (r.best?esc(range(r.best)):'—')+'</td><td>'+esc(r.status)+'</td></tr>\n');
+   // Keep the attribution with the index instead of printing it on a
+   // separate page when the final Finder chart fills its page.
+   const simbad=rows.some(r=>{
+      const m=r.record.object[ABL.EXT];
+      return m?.catalogProvider==='simbad'||/SIMBAD/i.test(m?.catalogSource||'');
+   });
+   write('</tbody></table></div><footer>Generated by Astro Bucket List '+ABL_VERSION+' for PixInsight. Checkmarks are temporary.'+
+      (simbad?' This report uses data from SIMBAD, operated at CDS, Strasbourg, France.':'')+
+      '</footer></section>\n');
+}
+
+function ablHTMLTarget(write,r,number,context){
+   const {period,duration,range,heading}=context,rec=r.record,esc=ABL.html;
+   const m=rec.object[ABL.EXT]||{},pos=ABL.position(rec.object);
+   const fields=[
+      ['J2000',r.missing?null:'RA '+ABL.formatRA(pos.ra)+' · Dec '+ABL.formatDec(pos.dec)],
+      ['Apparent size',[rec.size?rec.sizeText:'',Number.isFinite(rec.positionAngleDeg)?'PA '+rec.positionAngleDeg+'°':''].filter(Boolean).join(' · ')],
+      ['Suggested filters',rec.filters],
+      ['Catalog',[m.catalogMainId,m.catalogSource].filter(Boolean).join(' · ')],
+      ['Moon',ablTargetMoonLimitText(r)+(Number.isFinite(r.moonMinimum)?' · Closest separation '+r.moonMinimum.toFixed(1)+'°':'')]
+   ];
+   if(!r.missing){
+      if(r.peak)fields.push(['Peak in darkness',r.peak.value.toFixed(1)+'° at '+ablPlanningDateTime(r.peak.time,period)]);
+      fields.push(['Visibility','Above minimum '+duration(r.above)+' · Clear horizon '+duration(r.clear)+' · Dark time '+duration(r.dark)],
+         ['Usable windows',r.windows.map(range).join(' · ')||'None']);
+   }
+   write('<article id="target-'+number+'"><input class="switch" type="checkbox" id="fold-'+number+
+      '" aria-label="Collapse target '+number+'"><div class="bar"><h2><span class="rank">'+number+'</span>'+esc(heading(r))+
+      '</h2><a href="#index">Target index ↑</a><label class="fold" for="fold-'+number+'"></label></div>'+
+      '<p class="sub">'+[rec.objectType,rec.constellation,rec.imaged?'Imaged '+(rec.imagedOn||''):'Not imaged',r.status,
+         r.missing?'':duration(r.usable)+' usable'].filter(Boolean).map(esc).join(' · ')+'</p>'+
+      '<div class="body">'+ablHTMLFacts(fields,'info'));
+   for(const [label,text] of [['Catalog information',rec.catalogSummary===rec.objectType?'':rec.catalogSummary],['Comments',rec.comments]])
+      if(text?.trim())write('<h3>'+label+'</h3><p class="notes">'+esc(text.trim())+'</p>');
+}
+
+function ablHTMLSequence(write,sequence,period,plot){
+   const {run,session,mode,alerts}=sequence,esc=ABL.html;
+   if(run){
+      const {plan,reserved,flipTime,budget}=run;
+      const narrow=mode.startsWith('H')?' (H = Hα, '+(mode.includes('S')?'S = S II, ':'')+'O = O III)':'';
+      write('<h3>Imaging sequence · '+esc(mode+narrow)+'</h3>'+ablHTMLFacts([
+         ['Planned integration',ablSequenceDuration(plan.seconds)],
+         ['Operation time',ablOverheadMinutes(reserved)+(flipTime?' including '+ablOverheadMinutes(flipTime)+' for the flip':'')],
+         [session.custom?'Usable in range':'Usable',ablSequenceDuration(session.usable/1000)],
+         ['Exposure budget',ablSequenceDuration(budget/1000)]
+      ]));
+      if(session.custom){
+         const stamp=t=>ablSequenceLocal(t,period).join(' ');
+         write('<p>Imaging windows · '+esc(session.windows.map(([a,b])=>stamp(a)+' – '+stamp(b)).join(' · '))+'</p>');
+      }
+      if(plan.adjusted)write('<p>Filter ratios adjusted for available darkness.</p>');
+      if(plan.reordered)write('<p>Twilight priority applied. Rounds are grouped by integration time.</p>');
+   }
+   for(const [kind,text,title] of alerts)write('<p class="alert '+kind+'"><b>'+esc(title||kind)+'</b>'+esc(text)+'</p>');
+   plot(run?ablPlotSchedule(run):null);
+   if(!run)return;
+   const {ordered,plan,finish,localClock,pauses,waits}=run;
+   if(plan.seconds){
+      write('<h3>Exposure checklist</h3><div class="scroll"><table><thead><tr><th>Done</th><th>Filter</th>'+
+         '<th>Exposure (s)</th><th>Frames/round</th><th>Total frames</th><th>Integration</th><th>Rounds</th></tr></thead><tbody>');
+      for(const [i,f] of ordered.entries()){
+         const total=plan.totals[i],name=esc(f.name);
+         write('<tr><td>'+(total?'<input type="checkbox" aria-label="Completed '+name+'">':'—')+
+            '</td><td><b class="chip '+name+'">'+name+'</b></td><td>'+esc(f.seconds)+'</td><td>'+esc(f.frames)+
+            '</td><td>'+total+'</td><td>'+ablSequenceDuration(total*f.seconds)+'</td><td>'+ablFilterRounds(total,f.frames)+'</td></tr>');
+      }
+      write('</tbody></table></div>'+ablSessionSequenceHTML(plan.blocks,ordered));
+   }
+   // The live sequence panel already handles gaps, waits and dates across midnight.
+   if(plan.seconds||pauses.length)write('<h3>Round times · local</h3><div class="scroll">'+
+      ablRoundTableHTML(plan,ordered,period,finish,localClock,pauses,waits)+'</div>');
+}
+
+// Stream one inline PNG at a time. Never include a temporary path, collection
+// filename, network resource or user-supplied markup in a report link.
+function ablWritePlanHTML(write,night,rows,scope,context,options,update){
+   const images=options.pictures??ABL_REPORT_IMAGES[0];
+   ablHTMLStart(write,night,rows,scope,context);
+   for(const [i,row] of rows.entries()){
+      const tick=phase=>update((i+1)+' / '+rows.length+' · '+row.record.designation+' · '+phase,.9*i/rows.length);
+      tick('Preparing target');
+      ablHTMLTarget(write,row,i+1,context);
+      const figure=(caption,kind,bytes)=>{
+         write('<figure class="'+kind+'"><figcaption>'+caption+'</figcaption><img loading="lazy" alt="'+caption+'" src="data:image/png;base64,');
+         write(bytes.toBase64());
+         write('"></figure>\n');
+      };
+      ablHTMLSequence(write,ablReportSequence(night,row,context),context.period,schedule=>{
+         if(!row.missing&&images.plot){
+            tick('Altitude plot');
+            figure(schedule?'Altitude and filter sequence':'Altitude plot','plot',
+               ablReportPlotBytes(options.manager,night,row,context.site,schedule));
+         }
+      });
+      if(!row.missing&&images.finder){
+         tick('Finder chart');
+         figure('Finder chart','finder',ablReportFinderBytes(options.manager,row.record));
+      }
+      write('</div></article>\n');
+   }
+   write('</main></div></body></html>\n');
+}
+
+function ablExportPlanHTML(night,rows,path,scope,options){
+   const context=ablReportContext(night,options);
+   const update=(label,fraction)=>{
+      if((options.progress&&!options.progress(label,fraction))||console.abortRequested)throw Error('Cancelled.');
+   };
+   ablPublishStaged(path,'HTML observing report',staged=>{
+      const file=new File,hash=new CryptographicHash(CryptographicHash.SHA256);
+      let size=0;
+      try{
+         file.createForWriting(staged);hash.initialize();
+         const write=text=>{
+            const bytes=ByteArray.stringToUTF8(text);
+            file.write(bytes);hash.update(bytes);size+=bytes.length;
+         };
+         ablWritePlanHTML(write,night,rows,scope,context,options,update);
+         file.close();
+         update('Verifying HTML report…',.9);
+         file.openForReading(staged);
+         if(file.size!==size||ablCubeStream(file,size,null,left=>update('Verifying HTML report…',1-.1*left/size))!==hash.finalize().toHex())
+            throw Error('Cannot verify the HTML observing report.');
+      }finally{if(file.isOpen)file.close();}
+      update('Finishing HTML report…',1);
+   });
+}
+
 function ablExportReport(night,rows,path,scope,options,native){
    if(native&&!ablLibraryAvailable())throw Error('Document icons require PixInsight 1.9.6 build 1727 or later.');
    const pictures=options.pictures??ABL_REPORT_IMAGES[0];
@@ -11208,19 +11526,20 @@ class ABLReportProgress extends Dialog { constructor(manager,count,write,preview
       label.text=text;fraction=value;meter.update();CoreApplication.processEvents();
       return !stopped;
    };
-   this.timer=new Timer(.01,false,this);
-   // updateProgress pumps the event loop. A queued timer callback must
-   // never enter the same export twice, even if the dialog is shown again.
-   let started=false;
+   // Allow the native modal loop to start after layout changes. A show
+   // event or timer tick during processEvents must never repeat the write.
+   // If the dialog is still visible after completion, retry only the close.
+   this.timer=new Timer(.1,true,this);
+   let finished=false,success=false;
    this.timer.onTimeout=()=>{
-      if(started)return;
-      started=true;
-      if(stopped)return this.cancel();
-      let success=false;
-      running=true;
-      try{ablBusy(null,preview?'Preparing report preview…':'Exporting observing report…',write,false);success=true;}
-      catch(e){if(!stopped&&!console.abortRequested)this.failure=e;}
-      finally{running=false;}
+      if(running)return;
+      if(!finished&&!stopped){
+         running=true;
+         try{ablBusy(null,preview?'Preparing report preview…':'Exporting observing report…',write,false);success=true;}
+         catch(e){if(!stopped&&!console.abortRequested)this.failure=e;}
+         finally{running=false;}
+      }
+      finished=true;
       if(success)this.ok();else this.cancel();
    };
    this.onClose=()=>{if(!running)return true;stop();return false;};
@@ -11467,9 +11786,9 @@ class ABLCubeDialog extends Dialog { constructor(manager,record){
    this.reportButton=ablButton(group,'Link report…',()=>manager.safe(()=>{
       const file=new OpenFileDialog;
       file.caption='Link an observing report';file.multipleSelections=false;
-      file.filters=[['Observing reports','*.md','*.markdown','*.pdf','*.txt']];
+      file.filters=[['Observing reports','*.md','*.markdown','*.html','*.pdf','*.txt']];
       if(manager.executeDialog(file))this.setReportPath(file.filePath);
-   }),'Choose a saved Markdown, PDF or text file for face 5 instead of a process icon.');
+   }),'Choose a saved Markdown, HTML, PDF or text file for face 5 instead of a process icon.');
    this.icon=select(references?'5   Process or report':'5   Process icon',ProcessInstance.icons().sort(),this.reportButton);
    const reportSelected=()=>reportIndex>=0&&this.icon.currentItem===reportIndex;
    this.icon.onItemSelected=()=>{
