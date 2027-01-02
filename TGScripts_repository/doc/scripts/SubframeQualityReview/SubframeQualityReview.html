@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.5.4." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.6.0." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.5.4. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.6.0. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -847,6 +847,8 @@
 <p>Region rotation and subframe rotation are alternatives. Enabling region rotation while Rotate subframes is selected changes Blink mode to Best scoring subframe. Choosing Rotate subframes switches region rotation off. Region rotation is off by default, and its choice is saved in process instances.</p>
 <p>Interval (s) sets how long each displayed view remains visible, for reference blinking, subframe rotation, and region rotation. Choose 0.10 to 10 seconds; smaller values give faster playback. The default is 0.75 seconds. Regional blinking displays the image for one interval and the reference for another before advancing. You can change the interval while playing without losing your zoom or pan position. In subframe rotation mode, loading the next image adds time depending on image size and storage speed. The interval is saved with New Instance settings.</p>
 <p>On all three Blink tabs, a divider separates the zoom and pan buttons from Display STF, Align brightness and Remove linear gradient. Enable Remove linear gradient to compare frames with different sky gradients, for example across a meridian flip. It estimates the background slope across each full image, separately for each color channel, and removes it before brightness alignment and STF. Center views, corners and mosaics share the same full-frame correction. The background level at the image center is preserved. Earlier builds label the brightness option <em>Align preview brightness</em>.</p>
+<p>On all three tabs, <em>Display STF</em> and <em>Align brightness</em> sample the same positions in both previews, ignoring black registration borders, missing data and masked areas. This keeps the sky comparable even when most of a frame is empty. The four tiles of a corner mosaic share one stretch. If there is too little overlap in a channel, the script skips brightness alignment for that channel and stretches each side using its own available samples.</p>
+<p>The mask overlay on <em>Rejected originals</em> can be hidden without changing the stretch. In <em>Trail mask / original</em>, both sides share the same rendering outside the trail, and difference views still reveal the removed pixels.</p>
 <p>On PixInsight build 1727 or later, enable <em>Local contrast</em> in <em>Normal view</em> or <em>Split view</em> to bring out faint trails, thin clouds and subtle changes near registration borders. The option starts off and is saved separately for each tab. It enhances both previews after any gradient correction and brightness alignment. With <em>Display STF</em> on, it works on the stretched preview. With STF off, it uses the filter's linear mode. Each corner of a mosaic is filtered independently to avoid artifacts at the joins.</p>
 <p>Large previews take longer to load with local contrast enabled. Play and Step reuse the rendered pair. Switching to a difference view suspends local contrast for both images and keeps your setting for the return to <em>Normal view</em> or <em>Split view</em>. The enhancement changes only the display. Object SNR, quality measurements, scores, saved masks and integration use the original data.</p>
 <p>On any of the three Blink tabs, open the <em>Normal view</em> selector above the image and choose <em>Split view</em>. Drag the vertical line across a star or trail to compare the same detail in the two previews. Zoom and pan move both images together. The caption identifies the left and right images. Play swaps the sides at the selected interval. Step swaps them once and pauses.</p>
@@ -1476,7 +1478,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2026-12-30 14:45:19 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2027-01-02 19:25:43 UTC</p>
 </div>
 <br/>
 <br/>

@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.5.4.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.6.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -548,6 +548,10 @@ Region rotation and subframe rotation are alternatives. Enabling region rotation
 Interval (s) sets how long each displayed view remains visible, for reference blinking, subframe rotation, and region rotation. Choose 0.10 to 10 seconds; smaller values give faster playback. The default is 0.75 seconds. Regional blinking displays the image for one interval and the reference for another before advancing. You can change the interval while playing without losing your zoom or pan position. In subframe rotation mode, loading the next image adds time depending on image size and storage speed. The interval is saved with New Instance settings.
 
 On all three Blink tabs, a divider separates the zoom and pan buttons from Display STF, Align brightness and Remove linear gradient. Enable Remove linear gradient to compare frames with different sky gradients, for example across a meridian flip. It estimates the background slope across each full image, separately for each color channel, and removes it before brightness alignment and STF. Center views, corners and mosaics share the same full-frame correction. The background level at the image center is preserved. Earlier builds label the brightness option \e{Align preview brightness}.
+
+On all three tabs, \e{Display STF} and \e{Align brightness} sample the same positions in both previews, ignoring black registration borders, missing data and masked areas. This keeps the sky comparable even when most of a frame is empty. The four tiles of a corner mosaic share one stretch. If there is too little overlap in a channel, the script skips brightness alignment for that channel and stretches each side using its own available samples.
+
+The mask overlay on \e{Rejected originals} can be hidden without changing the stretch. In \e{Trail mask / original}, both sides share the same rendering outside the trail, and difference views still reveal the removed pixels.
 
 On PixInsight build 1727 or later, enable \e{Local contrast} in \e{Normal view} or \e{Split view} to bring out faint trails, thin clouds and subtle changes near registration borders. The option starts off and is saved separately for each tab. It enhances both previews after any gradient correction and brightness alignment. With \e{Display STF} on, it works on the stretched preview. With STF off, it uses the filter's linear mode. Each corner of a mosaic is filtered independently to avoid artifacts at the joins.
 

@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.5.4 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.6.0 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.5.4';
+const SQR_VERSION='1.6.0';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -7644,7 +7644,7 @@ function sqrBlinkCaption(bitmap){
 // Separate preview settings from the native zoom and pan tools on all Blink tabs.
 function sqrAppendBlinkOptions(view,selector,stretch,align,gradient,...controls){
    const bar=view.toolBar_Control.sizer;
-   stretch.toolTip='Display STF uses the reference stretch for Normal and Split views. In difference views, it amplifies changes around zero.';
+   stretch.toolTip='Display STF uses shared sky coverage and ignores registration gaps and masks. Difference views amplify changes around zero.';
    const divider=new Label(view.toolBar_Control);
    divider.setScaledFixedSize(1,18);
    divider.styleSheet='QLabel { background-color: palette(mid); }';
@@ -7758,26 +7758,154 @@ function sqrAssignPreview(image,source,rect){
    image.allocate(2*width,2*height,channels,source.colorSpace);
    for(let i=0;i<4;++i)image.apply(source,ImageOp.Mov,new Point((i%2)*width,Math.floor(i/2)*height),0,new Rect(...rect[i]),0,channels-1);
 }
+// Remember missing samples before background alignment can lift them above
+// zero. Most measured crops have full coverage. Scan strips only when the
+// native range check finds exceptions, and keep at most one bit per sample.
+function sqrBlinkGaps(image){
+   const w=image.width,h=image.height,rows=Math.max(1,Math.floor(262144/w)),gaps=[];
+   image.pushSelections();
+   try{
+      image.rangeClipLow=0;image.rangeClipHigh=1;image.rangeClippingEnabled=true;
+      let pixels;
+      for(let c=0;c<image.numberOfNominalChannels;++c){
+         if(image.count(0,0,w,h,c,c)===w*h)continue;
+         for(let y=0;y<h;y+=rows){
+            const area=new Rect(0,y,w,Math.min(y+rows,h)),n=w*area.height;
+            if(image.count(area,c,c)===n)continue;
+            pixels??=new Float32Array(w*Math.min(h,rows));
+            image.getSamples(pixels,area,c);
+            let bits=null,invalid=false;
+            for(let i=0;i<n;++i)if(pixels[i]===0||!Number.isFinite(pixels[i])){
+               if(!bits)bits=new Uint8Array(Math.ceil(n/8));
+               bits[i>>3]|=1<<(i&7);
+               if(pixels[i]!==0){pixels[i]=0;invalid=true;}
+            }
+            if(invalid)image.setSamples(pixels,area,c);
+            if(bits)gaps.push({area,c,bits,n});
+         }
+      }
+   }finally{image.popSelections();}
+   return gaps;
+}
+function sqrRestoreBlinkGaps(image,gaps){
+   if(!gaps?.length)return;
+   const pixels=new Float32Array(gaps.reduce((n,g)=>Math.max(n,g.n),0));
+   for(const {area,c,bits,n} of gaps){
+      image.getSamples(pixels,area,c);
+      for(let i=0;i<n;++i)if(bits[i>>3]&(1<<(i&7)))pixels[i]=0;
+      image.setSamples(pixels,area,c);
+   }
+}
+// Both sides sample identical pixel centers. A reference can therefore be
+// matched to the next light without retaining a full-resolution linear image.
+// One grid covers the whole assembled mosaic, preserving corner differences.
+function sqrBlinkSamples(image,rect,bands,excluded){
+   const w=image.width,h=image.height,nx=Math.min(w,512),ny=Math.min(h,512);
+   const row=new Float32Array(w),grid=[];
+   for(let c=0;c<image.numberOfNominalChannels;++c){
+      const a=new Float32Array(nx*ny);
+      for(let j=0;j<ny;++j){
+         const y=Math.floor((j+.5)*h/ny);
+         image.getSamples(row,0,y,w,y+1,c);
+         for(let i=0;i<nx;++i)a[j*nx+i]=row[Math.floor((i+.5)*w/nx)];
+      }
+      grid.push(a);
+   }
+   // Exclude the exact mask footprints from statistics, without burning a
+   // trail into the data sent to Local contrast or hiding a recovery overlay.
+   const skip=(x0,y0,x1,y1)=>{
+      const left=Math.ceil(x0*nx/w-.5),right=Math.ceil(x1*nx/w-.5);
+      for(let j=Math.ceil(y0*ny/h-.5);j<Math.ceil(y1*ny/h-.5);++j)
+         for(const a of grid)a.fill(0,j*nx+left,j*nx+right);
+   };
+   if(bands?.length)sqrApplyTrailBands({numberOfNominalChannels:1,
+      setSamples:(_,r)=>skip(r.x0,r.y0,r.x1,r.y1)},bands,rect);
+   for(const box of excluded||[])sqrPreviewRects(rect,box,skip);
+   return grid;
+}
+function sqrBlinkStats(grid,other,previous){
+   return grid.map((a,c)=>{
+      const b=other?.[c],values=new Float32Array(a.length);
+      let n=0,coverage=null;
+      for(let i=0;i<a.length;++i)if(a[i]&&Number.isFinite(a[i])){
+         if(!b||b[i]&&Number.isFinite(b[i]))values[n++]=a[i];
+         else if(previous!==undefined){
+            // Only cached references need to remember which samples were lost.
+            if(!coverage)coverage=new Uint8Array(Math.ceil(a.length/8));
+            coverage[i>>3]|=1<<(i&7);
+         }
+      }
+      const old=previous?.[c];
+      if(old&&(!coverage&&!old.coverage||coverage&&old.coverage&&coverage.every((v,i)=>v===old.coverage[i])))return old;
+      // Tiny or empty intersections cannot support a reliable brightness fit.
+      const matched=!!b&&n>=Math.min(32,a.length);
+      if(b&&!matched){
+         n=0;
+         for(const v of a)if(v&&Number.isFinite(v))values[n++]=v;
+      }
+      if(!n)return {median:0,mad:0,matched:false,coverage};
+      const samples=new Vector(values.subarray(0,n)),median=samples.median();
+      return {median,mad:samples.MAD(median),matched,coverage};
+   });
+}
+function sqrBlinkStretch(image,stats){
+   const center=new Vector(stats.map(s=>s.median)),sigma=new Vector(stats.map(s=>1.4826022185*s.mad));
+   const stretch=image.computeAutoStretch(center,sigma);
+   for(let c=0;c<stats.length;++c)if(stats[c].median<=0||stats[c].median>=1)stretch[c]=[.5,0,1,0,1];
+   return stretch;
+}
+// An empty reference or a disjoint crop must not wash out the current light.
+function sqrBlinkImageStretch(image,stats,stretch){
+   if(!stretch||stats.every(s=>s.matched))return stretch;
+   const own=sqrBlinkStretch(image,stats);
+   return stretch.map((channel,c)=>stats[c]&&!stats[c].matched?own[c]:channel);
+}
+function sqrAlignBlink(image,stats,reference){
+   let changed=false;
+   for(let c=0;c<stats.length;++c){
+      const a=stats[c],b=reference[c];
+      if(!a.matched)continue;
+      const scale=a.mad>0&&b.mad>0?Math.max(.1,Math.min(10,b.mad/a.mad)):1;
+      if(scale===1&&a.median===b.median)continue;
+      const whole=new Rect(0,0,image.width,image.height);
+      image.apply(a.median,ImageOp.Sub,whole,c,c);
+      image.apply(scale,ImageOp.Mul,whole,c,c);
+      image.apply(b.median,ImageOp.Add,whole,c,c);
+      changed=true;
+   }
+   return changed;
+}
+
 // Work on the floating-point preview, before any screen stretch, clipping
 // or quantization. Use the same gain across channels and both signs. With
 // STF on, scale around zero instead of stretching away the sign. A sparse
 // change (e.g. just a trail mask) can have a median absolute value of zero.
-function sqrBlinkDifference(image,reference,mode,stretch){
+function sqrBlinkDifference(image,reference,mode,stretch,gaps,refGaps,a,b){
    image.apply(reference,mode==='absolute'?ImageOp.Dif:ImageOp.Sub);
+   sqrRestoreBlinkGaps(image,gaps);sqrRestoreBlinkGaps(image,refGaps);
    let gain=1;
    if(stretch){
-      const limit=6*image.MAD(0)||Math.max(Math.abs(image.minimum()),Math.abs(image.maximum()));
+      // Include genuine zero residuals, but never let registration padding
+      // drive the difference scale. Sparse trail changes use the peak fallback.
+      const residual=sqrBlinkSamples(image,null),values=new Float32Array(residual.length*residual[0].length);
+      let n=0;
+      for(let c=0;c<residual.length;++c)for(let i=0;i<residual[c].length;++i)
+         if(a[c][i]&&b[c][i])values[n++]=residual[c][i];
+      const limit=(n&&6*new Vector(values.subarray(0,n)).MAD(0))||Math.max(Math.abs(image.minimum()),Math.abs(image.maximum()));
       if(limit>0)gain=1/Math.max(1e-6,Math.min(1,limit));
    }
    if(mode==='negative')gain=-gain;
    if(mode==='signed')gain*=.5;
    if(gain!==1)image.apply(gain,ImageOp.Mul);
-   if(mode==='signed')image.apply(.5,ImageOp.Add);
+   if(mode==='signed'){
+      image.apply(.5,ImageOp.Add);
+      sqrRestoreBlinkGaps(image,gaps);sqrRestoreBlinkGaps(image,refGaps);
+   }
    // The final preview truncation clips the unwanted half in one-sided views.
 }
 // Finish only a private preview crop. All shared brightness and stretch
 // statistics have already been computed from the unenhanced pixels.
-function sqrFinishBlinkPreview(image,stretch,contrast,rect,bands){
+function sqrFinishBlinkPreview(image,stretch,contrast,rect,bands,gaps){
    if(stretch)image.applyDisplayFunction(stretch);
    if(contrast&&typeof image.localLaplacianFilter==='function'){
       // Favor extended detail over pixel noise and protect bright star cores.
@@ -7795,6 +7923,7 @@ function sqrFinishBlinkPreview(image,stretch,contrast,rect,bands){
       }else image.localLaplacianFilter(params);
    }
    image.truncate();
+   if(contrast)sqrRestoreBlinkGaps(image,gaps);
    sqrApplyTrailBands(image,bands,rect);
    return image.render();
 }
@@ -7808,61 +7937,71 @@ function sqrRenderFrames(a,b,o,rect,bands=null,refBands=null,gradients=null){
          throw new Error('Reference and registered frame must have identical dimensions and channels.');
       const difference=b&&!o.rawGrid?sqrDifferenceMode(o.blinkView):null;
       sqrAssignPreview(da,a,rect);if(b)sqrAssignPreview(db,b,rect);
+      const refGaps=b?sqrBlinkGaps(db):null;
+      // In a saved repair, zeros in the trail itself are the signal to show.
+      const gaps=b&&o.reference==='trail'?refGaps:sqrBlinkGaps(da);
       if(o.removeGradient){
          sqrFlattenPreview(da,a,rect,gradients?gradients[0]:sqrBlinkGradient(a));
          if(b)sqrFlattenPreview(db,b,rect,gradients?gradients[1]:sqrBlinkGradient(b));
       }
-      if(b&&o.alignBrightness){
-         // Robust affine background/contrast alignment for display only.
-         for(let c=0;c<da.numberOfNominalChannels;++c){
-            let whole=new Rect(0,0,da.width,da.height),ma=da.median(whole,c,c),mb=db.median(whole,c,c),sa=da.MAD(ma,whole,c,c),sb=db.MAD(mb,whole,c,c);
-            let scale=sa>0&&sb>0?Math.max(.1,Math.min(10,sb/sa)):1;
-            if(!difference||scale!==1||ma!==mb){
-               da.apply(ma,ImageOp.Sub,whole,c,c);da.apply(scale,ImageOp.Mul,whole,c,c);da.apply(mb,ImageOp.Add,whole,c,c);
-            }
-         }
-      }
-      const stretch=o.displaySTF?(db||da).computeAutoStretch():null;
+      const calibrate=o.displaySTF||b&&o.alignBrightness;
+      const grid=calibrate?sqrBlinkSamples(da,rect,bands,o.excluded):null;
+      const refGrid=calibrate&&b?sqrBlinkSamples(db,rect,refBands):null;
+      const stats=grid?sqrBlinkStats(grid,refGrid):null;
+      const refStats=refGrid?sqrBlinkStats(refGrid,grid):null;
+      if(b&&o.alignBrightness&&sqrAlignBlink(da,stats,refStats)&&!difference)
+         sqrRestoreBlinkGaps(da,gaps);
+      const stretch=o.displaySTF?sqrBlinkStretch(db||da,refStats||stats):null;
       if(difference){
          // A masked pixel belongs to its own input. Reapplying that mask to
          // the result would hide precisely the trail the user wants to see.
          sqrApplyTrailBands(da,bands,rect);sqrApplyTrailBands(db,refBands,rect);
-         sqrBlinkDifference(da,db,difference,o.displaySTF);
+         sqrBlinkDifference(da,db,difference,o.displaySTF,gaps,refGaps,grid,refGrid);
          da.truncate();frames.push(da.render());
-      }else frames.push(sqrFinishBlinkPreview(da,stretch,o.localContrast,rect,bands));
+      }else frames.push(sqrFinishBlinkPreview(da,b?sqrBlinkImageStretch(da,stats,stretch):stretch,o.localContrast,rect,bands,gaps));
       frames[0].sqrDifference=difference;
-      if(db)frames.push(sqrFinishBlinkPreview(db,stretch,!difference&&o.localContrast,rect,refBands));
+      if(db)frames.push(sqrFinishBlinkPreview(db,stretch,!difference&&o.localContrast,rect,refBands,refGaps));
       for(let frame of frames)frame.sqrChannels=da.numberOfNominalChannels;
       return frames;
    }catch(e){for(let frame of frames)frame.clear();throw e;}finally{da.free();if(db)db.free();}
 }
-/** Keep one reference bitmap and its numeric display calibration. No Image is
- * retained. The fingerprint, crop and display options invalidate the entry;
- * returned reference bitmaps are borrowed and released by the dialog cache. */
-function sqrReferenceDisplay(path,o,rect,cache,bands){
-   let key=JSON.stringify([sqrKey(path),sqrFingerprint(path),rect,!!o.alignBrightness,!!o.displaySTF,!!o.removeGradient,!!o.localContrast,bands]);
-   if(cache.data?.key===key)return cache.data;
+// Cache only a rendered reference and bounded linear samples. A light with
+// different coverage can change the reference stretch, even for the same path.
+function sqrReferenceDisplay(path,o,rect,cache,bands,other){
+   const key=JSON.stringify([sqrKey(path),sqrFingerprint(path),rect,!!o.removeGradient,bands]);
+   const old=cache.data?.key===key?cache.data:null;
+   const contrast=!!o.localContrast;
+   let grid=old?.grid,stats=grid&&other?sqrBlinkStats(grid,other,old.stats):old?.stats;
+   if(old&&(!other||grid)&&contrast===old.contrast&&!!o.displaySTF===!!old.stretch&&
+      (!o.displaySTF||stats.every((s,c)=>s.median===old.stats[c].median&&s.mad===old.stats[c].mad))){
+      old.stats=stats;
+      return old;
+   }
    if(cache.data){cache.data.bitmap.clear();cache.data=null;}
    let source=null,crop=new Image,bitmap=null;
    try{
       source=sqrReadImage(path,true);
       let width=source.width,height=source.height,channels=source.numberOfNominalChannels;
-      const gradient=o.removeGradient?sqrBlinkGradient(source):null;
+      const gradient=o.removeGradient?(old?.gradient||sqrBlinkGradient(source)):null;
       sqrAssignPreview(crop,source,rect);
+      const gaps=sqrBlinkGaps(crop);
       if(gradient)sqrFlattenPreview(crop,source,rect,gradient);
       source.free();source=null;
-      let whole=new Rect(0,0,crop.width,crop.height),stats=[];
-      if(o.alignBrightness)for(let c=0;c<channels;++c){let median=crop.median(whole,c,c);stats.push({median,mad:crop.MAD(median,whole,c,c)});}
-      let stretch=o.displaySTF?crop.computeAutoStretch():null;
-      bitmap=sqrFinishBlinkPreview(crop,stretch,o.localContrast,rect,bands);bitmap.sqrChannels=channels;
-      return cache.data={key,width,height,channels,stats,stretch,bitmap,gradient};
+      if(!grid&&other){
+         grid=sqrBlinkSamples(crop,rect,bands);
+         stats=sqrBlinkStats(grid,other,[]);
+      }
+      const stretch=o.displaySTF?sqrBlinkStretch(crop,stats):null;
+      bitmap=sqrFinishBlinkPreview(crop,stretch,o.localContrast,rect,bands,gaps);bitmap.sqrChannels=channels;
+      return cache.data={key,width,height,channels,grid,stats,stretch,bitmap,gradient,contrast};
    }catch(e){if(bitmap)bitmap.clear();throw e;}finally{if(source)source.free();crop.free();}
 }
 function sqrFrames(path,reference,o,rect,isMaster=false,cache=null,bands=null,refBands=null){
    // The trail comparison renders both sides from one original below.
    if(cache&&o.reference!=='trail'&&!sqrDifferenceMode(o.blinkView)){
-      const display=sqrReferenceDisplay(reference,o,rect,cache,refBands);
-      return [sqrRotationFrame(path,o,rect,display,isMaster,bands).bitmap,display.bitmap];
+      const load=grid=>sqrReferenceDisplay(reference,o,rect,cache,refBands,grid);
+      const frame=sqrRotationFrame(path,o,rect,null,isMaster,bands,load);
+      return [frame.bitmap,frame.display.bitmap];
    }
    // Difference views require linear pixels. Trail views own both bitmaps.
    if(cache?.data){cache.data.bitmap.clear();cache.data=null;}
@@ -7891,8 +8030,9 @@ function sqrTrailPreviewPair(source,rect,o,bands,gradient){
    try{
       sqrAssignPreview(crop,source,rect);
       if(gradient)sqrFlattenPreview(crop,source,rect,gradient);
-      const stretch=o.displaySTF?crop.computeAutoStretch():null;
-      original=sqrFinishBlinkPreview(crop,stretch,o.localContrast,rect);
+      const gaps=sqrBlinkGaps(crop);
+      const stretch=o.displaySTF?sqrBlinkStretch(crop,sqrBlinkStats(sqrBlinkSamples(crop,rect,bands))):null;
+      original=sqrFinishBlinkPreview(crop,stretch,o.localContrast,rect,null,gaps);
       sqrApplyTrailBands(crop,bands,rect);
       const repaired=crop.render();
       repaired.sqrChannels=original.sqrChannels=crop.numberOfNominalChannels;
@@ -7923,26 +8063,31 @@ function sqrRegionFrames(path,reference,o,regions,isMaster=false,bands=null,refB
  * The first displayed subframe supplies the common brightness/STF baseline.
  * Subsequent steps read only their own image; no master or full sequence is held.
  * A changed group, region or display option starts a new calibration. */
-function sqrRotationFrame(path,o,rect,display=null,isMaster=false,bands=null){
+function sqrRotationFrame(path,o,rect,display=null,isMaster=false,bands=null,loadReference=null){
    let source=null,image=new Image;
    try{
       source=sqrPreviewSource(path,isMaster,o);let channels=source.numberOfNominalChannels;
-      if(display&&(source.width!==display.width||source.height!==display.height||channels!==display.channels))
-         throw new Error(display.bitmap?'Reference and registered frame must have identical dimensions and channels.':'Rotating subframes must have identical dimensions and channels.');
       sqrAssignPreview(image,source,rect);
-      if(o.removeGradient){
-         // A masked copy and its original share one sky model.
-         const gradient=o.reference==='trail'&&display?.gradient?display.gradient:sqrBlinkGradient(source);
-         sqrFlattenPreview(image,source,rect,gradient);
+      const gaps=sqrBlinkGaps(image);
+      if(o.removeGradient)sqrFlattenPreview(image,source,rect,sqrBlinkGradient(source));
+      const width=source.width,height=source.height;
+      source.free();source=null;
+      const grid=o.displaySTF||o.alignBrightness?sqrBlinkSamples(image,rect,bands,o.excluded):null;
+      if(loadReference)display=loadReference(grid);
+      else if(display?.path&&(!File.exists(display.path)||sqrFingerprint(display.path)!==display.fingerprint))display=null;
+      if(display&&(width!==display.width||height!==display.height||channels!==display.channels))
+         throw new Error(display.bitmap?'Reference and registered frame must have identical dimensions and channels.':'Rotating subframes must have identical dimensions and channels.');
+      const stats=grid?sqrBlinkStats(grid,display?.grid):null;
+      if(!display)display={width,height,channels,grid,stats,path,fingerprint:sqrFingerprint(path),
+         stretch:o.displaySTF?sqrBlinkStretch(image,stats):null};
+      else if(o.alignBrightness){
+         // List rotation holds the first stretch fixed. Match the sky only
+         // where both lights have data, even when their borders differ.
+         if(!loadReference)display.stats=sqrBlinkStats(display.grid,grid,display.stats);
+         if(sqrAlignBlink(image,stats,display.stats))sqrRestoreBlinkGaps(image,gaps);
       }
-      let whole=new Rect(0,0,image.width,image.height),stats=[];
-      if(o.alignBrightness)for(let c=0;c<channels;++c){let median=image.median(whole,c,c);stats.push({median,mad:image.MAD(median,whole,c,c)});}
-      if(!display)display={width:source.width,height:source.height,channels,stats,stretch:o.displaySTF?image.computeAutoStretch():null};
-      else if(o.alignBrightness)for(let c=0;c<channels;++c){
-         let a=stats[c],b=display.stats[c],scale=a.mad>0&&b.mad>0?Math.max(.1,Math.min(10,b.mad/a.mad)):1;
-         image.apply(a.median,ImageOp.Sub,whole,c,c);image.apply(scale,ImageOp.Mul,whole,c,c);image.apply(b.median,ImageOp.Add,whole,c,c);
-      }
-      const bitmap=sqrFinishBlinkPreview(image,display.stretch,o.localContrast,rect,bands);
+      const stretch=display.grid===grid?display.stretch:sqrBlinkImageStretch(image,stats,display.stretch);
+      const bitmap=sqrFinishBlinkPreview(image,stretch,o.localContrast,rect,bands,gaps);
       bitmap.sqrChannels=channels;return {bitmap,display};
    }finally{if(source)source.free();image.free();}
 }
@@ -8576,12 +8721,16 @@ class SQRComparisonBlink {
       const options={displaySTF:this.stretch.checked,alignBrightness:this.align.checked,blinkView:ref&&this.aligned?sqrDifferenceMode(this.difference.choice):null,
          removeGradient:p.removeGradient.checked,localContrast:this.difference.contrast.checked,rawGrid:this.aligned?null:[group.width,group.height]};
       const mode=JSON.stringify([rects,options,this.mode.currentItem,this.rotation.currentItem,group.master]);
-      const key=JSON.stringify([mode,path,sqrFingerprint(path),ref,ref?sqrFingerprint(ref):'']);
+      // The unmasked recovery preview stays visible under its optional overlay.
+      // Exclude the proposed obstruction even when that overlay is hidden.
+      if(!this.masters)options.excluded=p.entry?.borderMask?.rects;
+      const refBands=this.best&&ref?sqrBlinkBands(group.rows.find(r=>r.registered.path===ref)):null;
+      const key=JSON.stringify([mode,path,sqrFingerprint(path),ref,ref?sqrFingerprint(ref):'',options.excluded,refBands]);
       if(this.key!==key){
          this.clear(!!ref&&!this.rotating);
          this.rects=rects;
-         if(this.rotating)this.pairs=sqrRegionFrames(path,ref,options,rects,this.masters);
-         else if(ref)this.pairs=[sqrFrames(path,ref,options,rects[0],this.masters,p.referenceCache)];
+         if(this.rotating)this.pairs=sqrRegionFrames(path,ref,options,rects,this.masters,null,refBands);
+         else if(ref)this.pairs=[sqrFrames(path,ref,options,rects[0],this.masters,p.referenceCache,null,refBands)];
          else{
             const baseline=this.sequence&&this.sequenceDisplay?.mode===mode?this.sequenceDisplay.display:null;
             const frame=sqrRotationFrame(path,options,rects[0],baseline,this.masters);
@@ -10460,7 +10609,7 @@ class SQRDialog extends Dialog {
          if(reference&&!reference.path){this.clearPreviewKeepingView();this.status.text='No matching reference is available. Choose another reference or Rotate regions: Image only.';return false;}
          let o=this.options();
          if(o.reference==='trail')o.alignBrightness=false;
-         const key=JSON.stringify([r.registered.path,!!r.isMaster,reference?.path||'',sqrDifferenceMode(o.blinkView),o.reference,sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness,o.removeGradient,o.localContrast]);
+         const key=JSON.stringify([r.registered.path,sqrFingerprint(r.registered.path),!!r.isMaster,reference?.path||'',reference?.path?sqrFingerprint(reference.path):'',sqrDifferenceMode(o.blinkView),o.reference,sqrBlinkBands(r),sqrBlinkBands(reference?.row),g.regions,o.displaySTF,o.alignBrightness,o.removeGradient,o.localContrast]);
          if(this.regionFramesKey!==key){this.clearRegionFrames();this.regionFrames=sqrRegionFrames(r.registered.path,reference?.path||'',o,g.regions,!!r.isMaster,r.trailBands,reference?.row?.trailBands);this.regionFramesKey=key;}
          this.frames=this.regionFrames[this.region.currentItem];this.framesFromRegions=true;this.loadedReference=reference;this.frame=0;
          this.setPreviewImage(this.frames[0],keepView);
