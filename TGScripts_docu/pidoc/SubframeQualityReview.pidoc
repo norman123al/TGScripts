@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.7.0.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.8.1.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -33,6 +33,19 @@ In contained windowing mode, click the + button in the title bar to fill the Pix
 Corner measurements automatically adapt parallel processing to the available CPU and memory. No additional settings are required.
 
 To reuse a review setup, drag the New Instance triangle onto the workspace. Run the saved icon globally to restore the folders, review settings and imported WBPP setup. Measurements and pending rejection decisions stay in memory until you close the dialog. Measure again to populate the review table.
+}
+
+\section{Compare side by side}{
+On PixInsight build 1729 or later, you can work in the main review while \e{Compare SNR}, \e{Recommend rejection}, the Quality indicators information window and \e{Session report} are open. In contained windowing mode, drag a comparison by its title bar to leave the Review table visible. Click a row or switch tabs while the comparison stays open. Click the same button again to bring an existing window to the front. Earlier builds open one dialog at a time.
+
+\list[spaced]{
+   {\e{Compare SNR} stays open when you double-click a reviewed master or click \e{Blink selected}. You can select a master from another tab to return to \e{Blink masters}.}
+   {\e{Recommend rejection} keeps its analysis when you sort or inspect frames. Changing a decision or score that affects the analysis clears the proposal. Run \e{Analyze} again before applying it. While test integrations run, other controls pause and \e{Stop} remains available.}
+   {The information window follows the indicator selected in \e{Quality indicators}.}
+   {\e{Session report} preserves the decisions and measurements shown when it opened. Click \e{Refresh} in the report to capture the latest results and current group.}
+}
+
+Changing groups closes the SNR and recommendation windows. Changing the object region closes comparisons that depend on the old region. Resetting the review, refreshing the file list or closing the main window closes all comparison windows.
 }
 
 \section{Import a WBPP setup}{
@@ -819,7 +832,7 @@ Hover over a guiding column for its category, sample count, coverage, and thresh
 \section{Session report}{
 After importing WBPP or loading the file list, click \e{Session report…} on the bottom toolbar. The preview covers all groups, including lights hidden by Review filters. Select \e{Current group only} to restrict the report to the selected group. Clear \e{Include subframe details} for a shorter summary. The preview limits detailed tables to 100 lights. Saved reports include every light in the selected scope when details are enabled.
 
-Choose \e{Save Markdown…} for editable text with pipe tables or \e{Save HTML…} for a self-contained page with links to each group and a print layout. Both exports use the same snapshot. Close and reopen the report after changing decisions or taking measurements. On PixInsight build 1729 or later, use \e{File > Open Location} to read either saved format in the integrated browser.
+Choose \e{Save Markdown…} for editable text with pipe tables or \e{Save HTML…} for a self-contained page with links to each group and a print layout. Both exports use the same snapshot. After changing decisions or taking measurements, click \e{Refresh} in the report on build 1729 or later. On earlier builds, close and reopen the report. On PixInsight build 1729 or later, use \e{File > Open Location} to read either saved format in the integrated browser.
 
 Kept exposure reflects the current Review decisions. Moved originals have their own count. A REVIEW flag alone does not reject a light. Approved recoveries count toward the totals and show estimated scores when available. They do not affect medians or the best retained subframe. The WBPP master appears only for comparison. Missing values are shown as dashes. Before measurement the report can still record file counts, exposure and decisions.
 

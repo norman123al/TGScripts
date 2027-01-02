@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.7.0." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.8.1." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.7.0. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.8.1. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -37,34 +37,35 @@
 <ul>
 <li class="pidoc_tocItem"><a href="#__Description__">1&emsp;Description</a></li>
 <li class="pidoc_tocItem"><a href="#__Start_and_complete_a_review__">2&emsp;Start and complete a review</a></li>
-<li class="pidoc_tocItem"><a href="#__Import_a_WBPP_setup__">3&emsp;Import a WBPP setup</a></li>
-<li class="pidoc_tocItem"><a href="#__WBPP_run_log__">4&emsp;WBPP run log</a></li>
-<li class="pidoc_tocItem"><a href="#__Rejected_originals__">5&emsp;Rejected originals</a></li>
-<li class="pidoc_tocItem"><a href="#__Repair_a_trail_and_create_a_reviewed_master_light__">6&emsp;Repair a trail and create a reviewed master light</a></li>
-<li class="pidoc_tocItem"><a href="#__Blink_masters__">7&emsp;Blink masters</a></li>
-<li class="pidoc_tocItem"><a href="#__Input_files_and_observing_conditions__">8&emsp;Input files and observing conditions</a></li>
-<li class="pidoc_tocItem"><a href="#__Review_configuration__">9&emsp;Review configuration</a></li>
-<li class="pidoc_tocItem"><a href="#__Quality_evaluation_controls__">10&emsp;Quality evaluation controls</a></li>
-<li class="pidoc_tocItem"><a href="#__What_is_measured__">11&emsp;What is measured</a></li>
-<li class="pidoc_tocItem"><a href="#__Rejection_recommendation__">12&emsp;Rejection recommendation</a></li>
-<li class="pidoc_tocItem"><a href="#__Sky_brightness__">13&emsp;Sky brightness</a></li>
-<li class="pidoc_tocItem"><a href="#__Transparency__">14&emsp;Transparency</a></li>
-<li class="pidoc_tocItem"><a href="#__Cloud_extinction__">15&emsp;Cloud extinction</a></li>
-<li class="pidoc_tocItem"><a href="#__Sky_quality__">16&emsp;Sky quality</a></li>
-<li class="pidoc_tocItem"><a href="#__Score_and_Belowmean_Quality__">17&emsp;Score and Below-mean Quality</a></li>
-<li class="pidoc_tocItem"><a href="#__R4_Rank_of_ranks__">18&emsp;R4: Rank of ranks</a></li>
-<li class="pidoc_tocItem"><a href="#__Review_and_measurements__">19&emsp;Review and measurements</a></li>
-<li class="pidoc_tocItem"><a href="#__Blink_frame_and_reference__">20&emsp;Blink frame and reference</a></li>
-<li class="pidoc_tocItem"><a href="#__Quality_indicators_and_acquisition_order__">21&emsp;Quality indicators and acquisition order</a></li>
-<li class="pidoc_tocItem"><a href="#__Skybackground_comparison__">22&emsp;Sky-background comparison</a></li>
-<li class="pidoc_tocItem"><a href="#__FWHM_grading__">23&emsp;FWHM grading</a></li>
-<li class="pidoc_tocItem"><a href="#__Correlation_plot__">24&emsp;Correlation plot</a></li>
-<li class="pidoc_tocItem"><a href="#__Log_folder_timing_and_autofocus_markers__">25&emsp;Log folder, timing, and autofocus markers</a></li>
-<li class="pidoc_tocItem"><a href="#__Guiding_measurements_and_quality__">26&emsp;Guiding measurements and quality</a></li>
-<li class="pidoc_tocItem"><a href="#__Session_report__">27&emsp;Session report</a></li>
-<li class="pidoc_tocItem"><a href="#__Move_rejected_originals__">28&emsp;Move rejected originals</a></li>
-<li class="pidoc_tocItem"><a href="#__Common_questions__">29&emsp;Common questions</a></li>
-<li class="pidoc_tocItem"><a href="#__File_locations_and_network_access__">30&emsp;File locations and network access</a></li>
+<li class="pidoc_tocItem"><a href="#__Compare_side_by_side__">3&emsp;Compare side by side</a></li>
+<li class="pidoc_tocItem"><a href="#__Import_a_WBPP_setup__">4&emsp;Import a WBPP setup</a></li>
+<li class="pidoc_tocItem"><a href="#__WBPP_run_log__">5&emsp;WBPP run log</a></li>
+<li class="pidoc_tocItem"><a href="#__Rejected_originals__">6&emsp;Rejected originals</a></li>
+<li class="pidoc_tocItem"><a href="#__Repair_a_trail_and_create_a_reviewed_master_light__">7&emsp;Repair a trail and create a reviewed master light</a></li>
+<li class="pidoc_tocItem"><a href="#__Blink_masters__">8&emsp;Blink masters</a></li>
+<li class="pidoc_tocItem"><a href="#__Input_files_and_observing_conditions__">9&emsp;Input files and observing conditions</a></li>
+<li class="pidoc_tocItem"><a href="#__Review_configuration__">10&emsp;Review configuration</a></li>
+<li class="pidoc_tocItem"><a href="#__Quality_evaluation_controls__">11&emsp;Quality evaluation controls</a></li>
+<li class="pidoc_tocItem"><a href="#__What_is_measured__">12&emsp;What is measured</a></li>
+<li class="pidoc_tocItem"><a href="#__Rejection_recommendation__">13&emsp;Rejection recommendation</a></li>
+<li class="pidoc_tocItem"><a href="#__Sky_brightness__">14&emsp;Sky brightness</a></li>
+<li class="pidoc_tocItem"><a href="#__Transparency__">15&emsp;Transparency</a></li>
+<li class="pidoc_tocItem"><a href="#__Cloud_extinction__">16&emsp;Cloud extinction</a></li>
+<li class="pidoc_tocItem"><a href="#__Sky_quality__">17&emsp;Sky quality</a></li>
+<li class="pidoc_tocItem"><a href="#__Score_and_Belowmean_Quality__">18&emsp;Score and Below-mean Quality</a></li>
+<li class="pidoc_tocItem"><a href="#__R4_Rank_of_ranks__">19&emsp;R4: Rank of ranks</a></li>
+<li class="pidoc_tocItem"><a href="#__Review_and_measurements__">20&emsp;Review and measurements</a></li>
+<li class="pidoc_tocItem"><a href="#__Blink_frame_and_reference__">21&emsp;Blink frame and reference</a></li>
+<li class="pidoc_tocItem"><a href="#__Quality_indicators_and_acquisition_order__">22&emsp;Quality indicators and acquisition order</a></li>
+<li class="pidoc_tocItem"><a href="#__Skybackground_comparison__">23&emsp;Sky-background comparison</a></li>
+<li class="pidoc_tocItem"><a href="#__FWHM_grading__">24&emsp;FWHM grading</a></li>
+<li class="pidoc_tocItem"><a href="#__Correlation_plot__">25&emsp;Correlation plot</a></li>
+<li class="pidoc_tocItem"><a href="#__Log_folder_timing_and_autofocus_markers__">26&emsp;Log folder, timing, and autofocus markers</a></li>
+<li class="pidoc_tocItem"><a href="#__Guiding_measurements_and_quality__">27&emsp;Guiding measurements and quality</a></li>
+<li class="pidoc_tocItem"><a href="#__Session_report__">28&emsp;Session report</a></li>
+<li class="pidoc_tocItem"><a href="#__Move_rejected_originals__">29&emsp;Move rejected originals</a></li>
+<li class="pidoc_tocItem"><a href="#__Common_questions__">30&emsp;Common questions</a></li>
+<li class="pidoc_tocItem"><a href="#__File_locations_and_network_access__">31&emsp;File locations and network access</a></li>
 </ul>
 </div>
 
@@ -106,8 +107,25 @@
    </div>
 </div>
 
+<div class="pidoc_section" id="__Compare_side_by_side__">
+   <h3 class="pidoc_sectionTitle">3&emsp;Compare side by side</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Compare_side_by_side', this );">[hide]</p>
+   <div id="Compare_side_by_side">
+<p>On PixInsight build 1729 or later, you can work in the main review while <em>Compare SNR</em>, <em>Recommend rejection</em>, the Quality indicators information window and <em>Session report</em> are open. In contained windowing mode, drag a comparison by its title bar to leave the Review table visible. Click a row or switch tabs while the comparison stays open. Click the same button again to bring an existing window to the front. Earlier builds open one dialog at a time.</p>
+
+<ul class="pidoc_list">
+<li><em>Compare SNR</em> stays open when you double-click a reviewed master or click <em>Blink selected</em>. You can select a master from another tab to return to <em>Blink masters</em>.</li>
+<li class="pidoc_spaced_list_item"><em>Recommend rejection</em> keeps its analysis when you sort or inspect frames. Changing a decision or score that affects the analysis clears the proposal. Run <em>Analyze</em> again before applying it. While test integrations run, other controls pause and <em>Stop</em> remains available.</li>
+<li class="pidoc_spaced_list_item">The information window follows the indicator selected in <em>Quality indicators</em>.</li>
+<li class="pidoc_spaced_list_item"><em>Session report</em> preserves the decisions and measurements shown when it opened. Click <em>Refresh</em> in the report to capture the latest results and current group.</li>
+</ul>
+
+<p>Changing groups closes the SNR and recommendation windows. Changing the object region closes comparisons that depend on the old region. Resetting the review, refreshing the file list or closing the main window closes all comparison windows.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Import_a_WBPP_setup__">
-   <h3 class="pidoc_sectionTitle">3&emsp;Import a WBPP setup</h3>
+   <h3 class="pidoc_sectionTitle">4&emsp;Import a WBPP setup</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Import_a_WBPP_setup', this );">[hide]</p>
    <div id="Import_a_WBPP_setup">
 <p>With WBPP output empty, click Import WBPP in Input files and observing conditions. Loaded WBPP process icons appear automatically in the WBPP instance selector. Click <em>Open .xpsm</em> to add WBPP setups from a saved process-icon file or library to the same selector. You can open more than one file; loaded icons and entries from other files remain available. Entries identify their source, and hovering over the selector shows the full source path. Opening the same file again refreshes its entries without adding duplicates. Choose the setup for the completed run, check the output folder and number of enabled lights, then click Import.</p>
@@ -121,7 +139,7 @@
 </div>
 
 <div class="pidoc_section" id="__WBPP_run_log__">
-   <h3 class="pidoc_sectionTitle">4&emsp;WBPP run log</h3>
+   <h3 class="pidoc_sectionTitle">5&emsp;WBPP run log</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'WBPP_run_log', this );">[hide]</p>
    <div id="WBPP_run_log">
 <p>When you load or refresh the file list, Subframe Quality Review reads the newest timestamped run log in the selected WBPP output folder's <span class="pidoc_code">logs</span> directory. It uses the matching SmartReport if only that report is present. The acquisition-log folder is for autofocus and guiding.</p>
@@ -131,7 +149,7 @@
 </div>
 
 <div class="pidoc_section" id="__Rejected_originals__">
-   <h3 class="pidoc_sectionTitle">5&emsp;Rejected originals</h3>
+   <h3 class="pidoc_sectionTitle">6&emsp;Rejected originals</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Rejected_originals', this );">[hide]</p>
    <div id="Rejected_originals">
 <p>After importing WBPP, choose the <em>Rejected originals</em> folder and a filter group. Before measuring, open the <em>Rejected originals</em> tab. Use the blue arrows to browse matching raw lights set aside before WBPP, or choose a file from the <em>Rejected original</em> list at the right end of the coordinate row below the preview. Hover over the list to see the full file path.</p>
@@ -159,7 +177,7 @@
 </div>
 
 <div class="pidoc_section" id="__Repair_a_trail_and_create_a_reviewed_master_light__">
-   <h3 class="pidoc_sectionTitle">6&emsp;Repair a trail and create a reviewed master light</h3>
+   <h3 class="pidoc_sectionTitle">7&emsp;Repair a trail and create a reviewed master light</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Repair_a_trail_and_create_a_reviewed_master_light', this );">[hide]</p>
    <div id="Repair_a_trail_and_create_a_reviewed_master_light">
 <p>Select a retained registered light with at least one entry in the Trails column. Open the brush and click <em>Analyze trails</em>. The selected trail is yellow and the others are cyan. Solid lines mark detected stretches. Dashed lines show where the mask will extend beyond the detected endpoints. Choose a detection by its number, width and starting coordinates. Clear <em>Show detections</em> to inspect the original pixels. Analyzing the image leaves the masks, Trails count, score and ranks unchanged.</p>
@@ -179,7 +197,7 @@
 </div>
 
 <div class="pidoc_section" id="__Blink_masters__">
-   <h3 class="pidoc_sectionTitle">7&emsp;Blink masters</h3>
+   <h3 class="pidoc_sectionTitle">8&emsp;Blink masters</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Blink_masters', this );">[hide]</p>
    <div id="Blink_masters">
 <p>Select a filter and exposure group, then open <em>Blink masters</em>. Choose a reviewed master by its creation time and the counts of integrated, excluded, trail-masked and recovered lights. The newest version is selected initially. Older masters can be listed when their group is identifiable; only counts recorded in the file are shown.</p>
@@ -197,7 +215,7 @@
 </div>
 
 <div class="pidoc_section" id="__Input_files_and_observing_conditions__">
-   <h3 class="pidoc_sectionTitle">8&emsp;Input files and observing conditions</h3>
+   <h3 class="pidoc_sectionTitle">9&emsp;Input files and observing conditions</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Input_files_and_observing_conditions', this );">[hide]</p>
    <div id="Input_files_and_observing_conditions">
 <p>Drag a window edge or corner to adjust its height and width. The minimum width keeps the Quality evaluation groups on one row, with compact Guiding controls and unwrapped threshold text. Folder paths are sized to this minimum width and stay fixed when the window is widened. The Autofocus times clock symbol remains aligned with the right edge of the path text fields, with Refresh file list and Import WBPP immediately to its left. The compact Filter / group selector and Quality evaluation groups also keep their widths; the review table and previews use the additional space. Some preview controls can move to additional rows as the window narrows. The window scrolls vertically only; the Review table has its own horizontal scrollbar for additional columns. Hover over Filter / group for the full group name. The log summary and Autofocus times stay on the UTC offset row even at minimum width; longer log summaries wrap within their text area. The REVIEW filter stays inside Sort and filter. The action buttons remain visible at the bottom. Workflow guidance and current messages appear together below the tabs.</p>
@@ -258,7 +276,7 @@
 </div>
 
 <div class="pidoc_section" id="__Review_configuration__">
-   <h3 class="pidoc_sectionTitle">9&emsp;Review configuration</h3>
+   <h3 class="pidoc_sectionTitle">10&emsp;Review configuration</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Review_configuration', this );">[hide]</p>
    <div id="Review_configuration">
 <p>Click the gear beside Reset in the bottom toolbar. OK applies your changes. Cancel discards edits, including site profile changes made in this dialog.</p>
@@ -321,7 +339,7 @@
 </div>
 
 <div class="pidoc_section" id="__Quality_evaluation_controls__">
-   <h3 class="pidoc_sectionTitle">10&emsp;Quality evaluation controls</h3>
+   <h3 class="pidoc_sectionTitle">11&emsp;Quality evaluation controls</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Quality_evaluation_controls', this );">[hide]</p>
    <div id="Quality_evaluation_controls">
 <p>Click the Quality evaluation bar to collapse or expand the section. It opens expanded by default. The window keeps its size when either section is toggled. Collapsing it retains all settings, measurements, scores, and rejection choices. Saved process instances remember the expanded or collapsed state.</p>
@@ -398,7 +416,7 @@
 </div>
 
 <div class="pidoc_section" id="__What_is_measured__">
-   <h3 class="pidoc_sectionTitle">11&emsp;What is measured</h3>
+   <h3 class="pidoc_sectionTitle">12&emsp;What is measured</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'What_is_measured', this );">[hide]</p>
    <div id="What_is_measured">
 <p>The script calls PixInsight's ImageAnalysis process to measure the registered lights and the matching masters. It uses a shared valid field inside the registered images, excluding registration borders as far as the sampled border checks can determine. FWHM is reported in pixels with one decimal place.</p>
@@ -411,7 +429,7 @@
 </div>
 
 <div class="pidoc_section" id="__Rejection_recommendation__">
-   <h3 class="pidoc_sectionTitle">12&emsp;Rejection recommendation</h3>
+   <h3 class="pidoc_sectionTitle">13&emsp;Rejection recommendation</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Rejection_recommendation', this );">[hide]</p>
    <div id="Rejection_recommendation">
 <p>After field measurements, click Recommend rejection for the current group. By default, trial stacks use subframes without a rejection mark. Include rejected subframes appears when the group contains marked frames whose originals are still in place. Select it to reconsider those frames. The integrated master and frames whose originals have already been moved are always excluded. After refreshing the file list or reopening a WBPP setup, use the same Rejected originals folder. Its move journals identify moved frames and keep them available for Undo. Restoring an original makes its frame eligible again. Each filter and exposure group uses its current Review Score.</p>
@@ -445,7 +463,7 @@
 </div>
 
 <div class="pidoc_section" id="__Sky_brightness__">
-   <h3 class="pidoc_sectionTitle">13&emsp;Sky brightness</h3>
+   <h3 class="pidoc_sectionTitle">14&emsp;Sky brightness</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Sky_brightness', this );">[hide]</p>
    <div id="Sky_brightness">
 <p>With Include corner measurements (R2) enabled, Sky brightness is the minimum of the arithmetic means of the five previews: Center, Top left, Top right, Bottom left, and Bottom right. With the option off, it is the arithmetic mean of the whole registered image, including any registration borders.</p>
@@ -456,7 +474,7 @@
 </div>
 
 <div class="pidoc_section" id="__Transparency__">
-   <h3 class="pidoc_sectionTitle">14&emsp;Transparency</h3>
+   <h3 class="pidoc_sectionTitle">15&emsp;Transparency</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Transparency', this );">[hide]</p>
    <div id="Transparency">
 <p>Transparency uses the RelativeExtinction measurement from ImageAnalysis to compare stellar light within each filter group. Higher percentages indicate more transmitted stellar light. Measurements account for exposure time. For RGB images, ImageAnalysis uses HSI intensity.</p>
@@ -472,7 +490,7 @@
 </div>
 
 <div class="pidoc_section" id="__Cloud_extinction__">
-   <h3 class="pidoc_sectionTitle">15&emsp;Cloud extinction</h3>
+   <h3 class="pidoc_sectionTitle">16&emsp;Cloud extinction</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Cloud_extinction', this );">[hide]</p>
    <div id="Cloud_extinction">
 <p>Cloud extinction uses ImageAnalysis to estimate stellar dimming beyond the normal change with airmass. It is reported in magnitudes in the Review table, in Sort by, on the Quality indicators tab, and on either axis of Correlation plot. Lower values indicate less additional dimming. It is a comparison indicator and does not enter Score or R1–R4.</p>
@@ -489,7 +507,7 @@
 </div>
 
 <div class="pidoc_section" id="__Sky_quality__">
-   <h3 class="pidoc_sectionTitle">16&emsp;Sky quality</h3>
+   <h3 class="pidoc_sectionTitle">17&emsp;Sky quality</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Sky_quality', this );">[hide]</p>
    <div id="Sky_quality">
 <p>Sky quality combines the existing Transparency and Sky brightness indicators. Higher values favour frames with more transmitted stellar light and a darker background. It is available as an additional column in Review, in Sort by, on the Quality indicators tab, and on either axis of Correlation plot.</p>
@@ -503,7 +521,7 @@
 </div>
 
 <div class="pidoc_section" id="__Score_and_Belowmean_Quality__">
-   <h3 class="pidoc_sectionTitle">17&emsp;Score and Below-mean Quality</h3>
+   <h3 class="pidoc_sectionTitle">18&emsp;Score and Below-mean Quality</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Score_and_Belowmean_Quality', this );">[hide]</p>
    <div id="Score_and_Belowmean_Quality">
 <p>Higher Score means better relative quality. Scores range from 0 to 1 and are displayed with three decimal places. The default Score sort puts the lowest, worst scores first. The score combines penalties for weak signal, few detected stars, large or elongated stars, poor results in the selected sky indicator, optional corner problems, guiding errors when logs are available, and the breadth of below-mean quality across indicators.</p>
@@ -606,7 +624,7 @@
 </div>
 
 <div class="pidoc_section" id="__R4_Rank_of_ranks__">
-   <h3 class="pidoc_sectionTitle">18&emsp;R4: Rank of ranks</h3>
+   <h3 class="pidoc_sectionTitle">19&emsp;R4: Rank of ranks</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'R4_Rank_of_ranks', this );">[hide]</p>
    <div id="R4_Rank_of_ranks">
 <p>R4 combines three views of image quality into one ranking. Each available ranking has equal influence after normalization. It averages the rank positions, rather than the underlying quality scores.</p>
@@ -652,7 +670,7 @@
 </div>
 
 <div class="pidoc_section" id="__Review_and_measurements__">
-   <h3 class="pidoc_sectionTitle">19&emsp;Review and measurements</h3>
+   <h3 class="pidoc_sectionTitle">20&emsp;Review and measurements</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Review_and_measurements', this );">[hide]</p>
    <div id="Review_and_measurements">
 <p>Above the table, Sort and filter places the sort criterion and order on one row, with the REVIEW filter below. Beside it, Reading the table shows the rank descriptions on the left and the score direction, Below-mean Quality, and missing-data symbols on the right. Both halves use matching rows with aligned labels and descriptions. Both groups keep fixed widths fitted to the minimum window width, and the guide's explanations remain on single lines as the window is resized. Below the table, Selected image shows a subframe's keep or reject decision, REVIEW status, Score, and main issue. For the master, it identifies its exclusion from scoring and ranking. Its compact measurement table aligns FWHM, eccentricity, and star count across the field, center, and four corners.</p>
@@ -801,7 +819,7 @@
 </div>
 
 <div class="pidoc_section" id="__Blink_frame_and_reference__">
-   <h3 class="pidoc_sectionTitle">20&emsp;Blink frame and reference</h3>
+   <h3 class="pidoc_sectionTitle">21&emsp;Blink frame and reference</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Blink_frame_and_reference', this );">[hide]</p>
    <div id="Blink_frame_and_reference">
 <p>Blink mode defaults to Best scoring subframe. This uses the highest-ranked retained light in the group for the active Score mode. It skips rejected, moved and recovered lights. If none of the retained lights has a rank in that mode, Blink uses the highest available Score. Filter master uses the automatically matched linear integration. The master association is retained for each filter group.</p>
@@ -876,7 +894,7 @@
 </div>
 
 <div class="pidoc_section" id="__Quality_indicators_and_acquisition_order__">
-   <h3 class="pidoc_sectionTitle">21&emsp;Quality indicators and acquisition order</h3>
+   <h3 class="pidoc_sectionTitle">22&emsp;Quality indicators and acquisition order</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Quality_indicators_and_acquisition_order', this );">[hide]</p>
    <div id="Quality_indicators_and_acquisition_order">
 <p>The Quality indicators tab starts with Score and shows one indicator at a time. Each image has its own bar position. When you use the blue arrows or rotate subframes in Blink frame, the Review table follows the selection. Open Quality indicators or Correlation plot to see the same image highlighted whenever it appears in the plot.</p>
@@ -957,7 +975,7 @@
 </div>
 
 <div class="pidoc_section" id="__Skybackground_comparison__">
-   <h3 class="pidoc_sectionTitle">22&emsp;Sky-background comparison</h3>
+   <h3 class="pidoc_sectionTitle">23&emsp;Sky-background comparison</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Skybackground_comparison', this );">[hide]</p>
    <div id="Skybackground_comparison">
 <p>With Session SQM supplied, enter the reading's local date and time beside it. The script automatically estimates the Bortle class and selects the eligible subframe whose exposure midpoint is nearest to that time in each directly calibrated group. Masters, rejected or moved frames, and frames without usable exposure times or backgrounds are excluded. Equal time differences prefer the earlier exposure. Click the information symbol button on the Quality indicators tab to open the reference frame, reading time, exposure midpoint in UTC, time difference and reference background. With Gaia calibration, this information window shows the reference, accepted-star count and calibration scatter. It also lists the SQM-to-Bortle ranges used by the script, including exact boundary handling and the shared range for classes 8–9. The table adds the calibrated sky-background range in the plot's image units and the shading color for each class. The shading legend identifies the Bortle classes covered by each color. Before calibration, the SQM ranges remain available; calibrated values and shading show a dash.</p>
@@ -1012,7 +1030,7 @@
 </div>
 
 <div class="pidoc_section" id="__FWHM_grading__">
-   <h3 class="pidoc_sectionTitle">23&emsp;FWHM grading</h3>
+   <h3 class="pidoc_sectionTitle">24&emsp;FWHM grading</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'FWHM_grading', this );">[hide]</p>
    <div id="FWHM_grading">
 <p>Use FWHM grading on the Quality indicators tab to set personalized Good, Medium, and Bad limits. Enter the telescope aperture in Input files and observing conditions; the FWHM dialog shows this value for reference. The script uses its validated image pixel scale to convert the calculated angular limits to pixels, matching the FWHM measurements. Bands are unavailable until both aperture and pixel scale are available. The X and Y pixel scales must agree within 0.1%. Clear Show FWHM quality bands to hide the shading. The dialog uses a single column of aligned controls: Telescope and image summarizes the current setup, Observing conditions holds altitude, wavelength and optional optical blur, and the next section sets the Good and Medium boundaries. The result shows three distinct Good, Medium and Bad rows in pixels. The information icon opens the model details, organized into labeled tables for current grading limits, reference conditions, blur contributions and filter defaults.</p>
@@ -1204,7 +1222,7 @@
 </div>
 
 <div class="pidoc_section" id="__Correlation_plot__">
-   <h3 class="pidoc_sectionTitle">24&emsp;Correlation plot</h3>
+   <h3 class="pidoc_sectionTitle">25&emsp;Correlation plot</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Correlation_plot', this );">[hide]</p>
    <div id="Correlation_plot">
 <p>Open the Correlation plot tab and choose any two quality indicators with X axis and Y axis. The plot and Pearson correlation coefficient update immediately. The Correlation plot and Quality indicators tabs use the same plot margins as you resize the window. Extra legend lines and longer axis labels have room when needed. Swap axes exchanges the selections without changing the correlation. The initial pair is Field FWHM on X and PSF signal weight on Y.</p>
@@ -1260,7 +1278,7 @@
 </div>
 
 <div class="pidoc_section" id="__Log_folder_timing_and_autofocus_markers__">
-   <h3 class="pidoc_sectionTitle">25&emsp;Log folder, timing, and autofocus markers</h3>
+   <h3 class="pidoc_sectionTitle">26&emsp;Log folder, timing, and autofocus markers</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Log_folder_timing_and_autofocus_markers', this );">[hide]</p>
    <div id="Log_folder_timing_and_autofocus_markers">
 <p>Select Log folder in the directory section. All Autorun_log and PHD2_GuideLog files are read directly from this folder, regardless of letter case. Include continuation logs if acquisition was restarted. Files marked _CHN are ignored because they are translated copies. Subfolders and unrelated logs are not processed. Select the folder again to refresh its contents.</p>
@@ -1275,7 +1293,7 @@
 </div>
 
 <div class="pidoc_section" id="__Guiding_measurements_and_quality__">
-   <h3 class="pidoc_sectionTitle">26&emsp;Guiding measurements and quality</h3>
+   <h3 class="pidoc_sectionTitle">27&emsp;Guiding measurements and quality</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Guiding_measurements_and_quality', this );">[hide]</p>
    <div id="Guiding_measurements_and_quality">
 <p>The script matches PHD2 samples to each subframe's UTC exposure start and duration. Guide min, Guide max, and Guide avg report the combined RA/Dec displacement in arcseconds. The guider's recorded pixel scale converts its measurements to arcseconds; the imaging camera's pixel scale sets the quality thresholds.</p>
@@ -1353,18 +1371,18 @@
 </div>
 
 <div class="pidoc_section" id="__Session_report__">
-   <h3 class="pidoc_sectionTitle">27&emsp;Session report</h3>
+   <h3 class="pidoc_sectionTitle">28&emsp;Session report</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Session_report', this );">[hide]</p>
    <div id="Session_report">
 <p>After importing WBPP or loading the file list, click <em>Session report…</em> on the bottom toolbar. The preview covers all groups, including lights hidden by Review filters. Select <em>Current group only</em> to restrict the report to the selected group. Clear <em>Include subframe details</em> for a shorter summary. The preview limits detailed tables to 100 lights. Saved reports include every light in the selected scope when details are enabled.</p>
-<p>Choose <em>Save Markdown…</em> for editable text with pipe tables or <em>Save HTML…</em> for a self-contained page with links to each group and a print layout. Both exports use the same snapshot. Close and reopen the report after changing decisions or taking measurements. On PixInsight build 1729 or later, use <em>File &gt; Open Location</em> to read either saved format in the integrated browser.</p>
+<p>Choose <em>Save Markdown…</em> for editable text with pipe tables or <em>Save HTML…</em> for a self-contained page with links to each group and a print layout. Both exports use the same snapshot. After changing decisions or taking measurements, click <em>Refresh</em> in the report on build 1729 or later. On earlier builds, close and reopen the report. On PixInsight build 1729 or later, use <em>File &gt; Open Location</em> to read either saved format in the integrated browser.</p>
 <p>Kept exposure reflects the current Review decisions. Moved originals have their own count. A REVIEW flag alone does not reject a light. Approved recoveries count toward the totals and show estimated scores when available. They do not affect medians or the best retained subframe. The WBPP master appears only for comparison. Missing values are shown as dashes. Before measurement the report can still record file counts, exposure and decisions.</p>
 <p>Run <em>Recommend rejection</em> to include the tested counts and retained SNR. A proposal is listed separately from applied decisions. For master SNR, define an object region in <em>Blink masters</em> and use <em>Compare SNR</em> to include more versions. The report reuses current results without opening images or running measurements. It omits outdated analyses. The full report also lists WBPP findings outside the registered groups and available autofocus runs. A single-group report limits autofocus starts to the group's exposure start range.</p>
    </div>
 </div>
 
 <div class="pidoc_section" id="__Move_rejected_originals__">
-   <h3 class="pidoc_sectionTitle">28&emsp;Move rejected originals</h3>
+   <h3 class="pidoc_sectionTitle">29&emsp;Move rejected originals</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Move_rejected_originals', this );">[hide]</p>
    <div id="Move_rejected_originals">
 <p>The <em>Move rejected originals</em> button opens a plan for all groups. Check each list and its destinations before confirming.</p>
@@ -1398,7 +1416,7 @@
 </div>
 
 <div class="pidoc_section" id="__Common_questions__">
-   <h3 class="pidoc_sectionTitle">29&emsp;Common questions</h3>
+   <h3 class="pidoc_sectionTitle">30&emsp;Common questions</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Common_questions', this );">[hide]</p>
    <div id="Common_questions">
 
@@ -1471,7 +1489,7 @@
 </div>
 
 <div class="pidoc_section" id="__File_locations_and_network_access__">
-   <h3 class="pidoc_sectionTitle">30&emsp;File locations and network access</h3>
+   <h3 class="pidoc_sectionTitle">31&emsp;File locations and network access</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'File_locations_and_network_access', this );">[hide]</p>
    <div id="File_locations_and_network_access">
 <p>Session report previews are generated in memory. The Markdown (.md) and HTML (.html) files are written only to locations you choose. Both can contain target names, file names, observing times and review decisions. Check them before sharing. The HTML report has no external dependencies and makes no network requests.</p>
@@ -1491,7 +1509,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2027-01-02 19:40:47 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2027-01-02 20:25:55 UTC</p>
 </div>
 <br/>
 <br/>

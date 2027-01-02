@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.7.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.8.1 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.7.0';
+const SQR_VERSION='1.8.1';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -6874,8 +6874,35 @@ class SQRMasterROIDialog extends Dialog {
    }
 }
 
-class SQRRecommendationDialog extends Dialog {
-   constructor(group,o,guideAvailable){super();this.windowTitle='Rejection recommendation — '+(group.filter||'group');this.group=group;this.o=o;this.guideAvailable=guideAvailable;this.recommendation=null;this.running=false;
+// In contained mode a second Dialog monopolizes workspace input, even
+// with show(). A parentless Control has its own frame and accepts input
+// alongside the main dialog. Only the main dialog runs an event loop.
+class SQRComparisonControl extends Control {
+   constructor(){
+      super();
+      this.exitCode=0;
+      this.onKeyPress=key=>{
+         if(key!==KeyCode.Escape)return false;
+         if(this.running)this.cancelButton.onClick();
+         else this.cancel();
+         return true;
+      };
+   }
+   fitWorkspace(owner,pane,table=null){
+      // Leave space for the title bar and action buttons in short workspaces.
+      const limit=(owner||this).availableScreenRect.height-this.logicalPixelsToPhysical(40);
+      if(this.height<=limit)return;
+      pane.setScaledMinHeight(160);
+      if(table)table.setScaledMinHeight(86);
+      this.resize(this.width,Math.max(limit,this.smartMinHeight));
+   }
+   ok(){this.exitCode=1;this.hide();}
+   cancel(){this.exitCode=0;this.hide();}
+}
+const SQRComparisonBase=CoreApplication.versionBuild>=1729&&CoreApplication.isContainedMode?SQRComparisonControl:Dialog;
+
+class SQRRecommendationDialog extends SQRComparisonBase {
+   constructor(group,o,guideAvailable,owner=null){super(owner);this.review=owner;this.windowTitle='Rejection recommendation — '+(group.filter||'group');this.group=group;this.o=o;this.guideAvailable=guideAvailable;this.recommendation=null;this.running=false;
       let config=sqrRecommendationOptions({recommendation:group.recommendationSettings||o.recommendation}),field=group.roi||[0,0,group.width,group.height],w=field[2]-field[0],h=field[3]-field[1];
       const key=sqrMasterROIKey(group),shared=o.masterROIs?.[key];
       if(group.recommendationSettings?.masterKey&&group.recommendationSettings.masterKey!==key){
@@ -6925,6 +6952,7 @@ class SQRRecommendationDialog extends Dialog {
       let buttons=new HorizontalSizer;buttons.spacing=10;buttons.add(this.analyzeButton);buttons.add(this.applyButton);buttons.addStretch();buttons.add(this.cancelButton);
       this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=10;for(let c of [top,roiRow,coordinates,this.note,plotRow,this.plot,this.table,this.status,buttons])this.sizer.add(c,c===this.plot?100:0);
       this.onClose=()=>!this.running;this.changed(false);this.refreshResult();this.restoreResult();this.adjustToContents();
+      if(this instanceof SQRComparisonControl)this.fitWorkspace(owner,this.plot,this.table);
    }
    setObjectROI([x,y,r,b]){
       this.settingROI=true;
@@ -6940,10 +6968,27 @@ class SQRRecommendationDialog extends Dialog {
    }
    storeResult(key=this.key()){
       this.group.recommendationSettings=this.options();
-      if(this.recommendation){this.analysisKey=key;this.group.recommendationCache={key:this.analysisKey,result:this.recommendation};}
+      if(this.recommendation){this.reviewKey=this.key(()=>null);this.analysisKey=key;this.group.recommendationCache={key:this.analysisKey,result:this.recommendation};}
+   }
+   // The user can change Review decisions and scores behind this window.
+   // Keep the chart on a presentation-only change. Recheck file fingerprints
+   // separately immediately before Analyze and Apply.
+   syncReview(){
+      const owner=this.review;
+      if(!owner)return true;
+      if(owner.group()!==this.group||owner.scanRequired||!this.group.roi){
+         owner.comparisons.dismiss('recommend');return false;
+      }
+      this.o=owner.session.options;this.guideAvailable=!!owner.session.guiding?.enabled;
+      this.includeRejected.visible=this.group.rows.some(r=>r.reject&&!r.moved&&!r.isMaster);
+      if(this.recommendation&&(!this.group.recommendationCache||this.reviewKey!==this.key(()=>null))){
+         this.recommendation=null;delete this.group.recommendationCache;
+         this.refreshResult();this.status.text='Review inputs changed. Analyze again for a current recommendation.';
+      }
+      return true;
    }
    applyRecommendation(){
-      if(this.running||!this.recommendation||this.recommendation.applied)return;
+      if(this.running||this.review?.running||!this.syncReview()||!this.recommendation||this.recommendation.applied)return;
       // Recheck immediately before changing any decision. Reuse this exact
       // fingerprint snapshot when caching the accepted result so a later file
       // change cannot silently bless old measurements with a new fingerprint.
@@ -6961,13 +7006,14 @@ class SQRRecommendationDialog extends Dialog {
    }
    restoreResult(){
       let cache=this.group.recommendationCache;this.analysisKey=this.key(sqrFingerprint,cache?.result);
-      if(cache?.key===this.analysisKey){this.recommendation=cache.result;this.refreshResult();}
+      if(cache?.key===this.analysisKey){this.recommendation=cache.result;this.reviewKey=this.key(()=>null);this.refreshResult();}
       else if(cache){delete this.group.recommendationCache;this.status.text='Inputs, measurements or analysis settings changed. Analyze again to refresh the recommendation.';}
    }
    changed(clear=true){
       if(this.useROI.checked)this.roiDefined=true;
       for(let c of [...this.coords,this.preview])c.enabled=this.useROI.checked&&!this.running;
       this.drawROI.enabled=this.hasROIMaster&&!this.running;
+      if(clear&&this.review)this.review.saveRecommendationSettings(this);
       this.group.recommendationSettings=this.options();
       if(clear){let key=this.key();if(key!==this.analysisKey){this.analysisKey=key;this.recommendation=null;delete this.group.recommendationCache;
          this.refreshResult();this.status.text='Analysis settings changed. Analyze again to obtain a current recommendation.';}}
@@ -6991,8 +7037,10 @@ class SQRRecommendationDialog extends Dialog {
       this.applyButton.enabled=!this.running&&!r.applied;
    }
    analyze(){
-      if(this.running)return;this.changed();let previous=this.recommendation,startKey=this.key(sqrFingerprint,null);this.applyButton.enabled=false;this.running=true;this.abortRequested=false;
+      if(this.running||this.review?.running||!this.syncReview())return;
+      this.changed();let previous=this.recommendation,startKey=this.key(sqrFingerprint,null);this.applyButton.enabled=false;this.running=true;this.abortRequested=false;
       for(let c of [this.snr,this.minimum,this.includeRejected,this.useROI,this.preview,this.drawROI,...this.coords,this.plotKPI,this.analyzeButton,this.infoButton])c.enabled=false;
+      if(this.review)this.review.busy(true);
       this.cancelButton.text='Stop';let abort=console.abortEnabled;console.abortEnabled=true;console.show();
       try{
          let result=sqrRecommendationAnalyze(this.group,this.o,this.options(),this.guideAvailable,text=>{if(this.abortRequested)throw Error('Operation aborted.');this.status.text=text;});
@@ -7001,7 +7049,8 @@ class SQRRecommendationDialog extends Dialog {
          this.recommendation=result;sqrRecommendationPlanReview(this.group,this.o,result,this.guideAvailable);this.storeResult();this.refreshResult();
       }catch(e){this.recommendation=previous;this.refreshResult();this.status.text=(e.message||String(e))+(previous?' Previous results retained.':'');}
       finally{console.abortEnabled=abort;this.running=false;for(let c of [this.snr,this.minimum,this.includeRejected,this.useROI,this.plotKPI,this.analyzeButton,this.infoButton])c.enabled=true;
-         this.applyButton.enabled=!!this.recommendation&&!this.recommendation.applied;this.cancelButton.text='Close';this.changed(false);}
+         this.applyButton.enabled=!!this.recommendation&&!this.recommendation.applied;this.cancelButton.text='Close';this.changed(false);
+         if(this.review)this.review.busy(false);}
    }
 
 }
@@ -7266,10 +7315,27 @@ function sqrSaveSessionReport(path,format,report,only,details){
       throw Error('Choose a file name ending in .'+format+'.');
    TGFileProtection.writeTextFile(path,sqrRenderSessionReport(report,format==='html',only,details),'Session report');
 }
-class SQRSessionReportDialog extends Dialog {
-   constructor(report,current){
-      super();this.windowTitle='Session report';this.userMaximizable=true;
-      this.report=report;this.current=current;
+// A modeless report can outlive changes to the Review rows. Keep its file
+// exports consistent with the preview, including rows beyond the preview cap.
+function sqrReportSnapshot(report,current){
+   const groups=report.groups.map(item=>{
+      const copy=r=>({...r,metrics:{0:{...r.metrics[0]}},trailBands:{length:r.trailBands?.length||0}});
+      const map=new Map(item.rows.map(row=>[row,copy(row)]));
+      const source=item.g,g={width:source.width,height:source.height,channels:source.channels,
+         master:source.master,masterRow:source.masterRow?copy(source.masterRow):null,
+         directoryName:source.directoryName,activeRankKey:source.activeRankKey,reviewComplete:source.reviewComplete,
+         rows:source.rows.map(row=>map.get(row))};
+      const r=item.recommendation;
+      const recommendation=r?{applied:r.applied,options:r.options,scoreMode:r.scoreMode,peak:r.peak,
+         best:r.best,trials:r.trials,rows:r.rows.map(row=>map.get(row)),rejected:r.rejected.map(row=>map.get(row))}:null;
+      return {...item,g,rows:[...map.values()],best:map.get(item.best),recommendation};
+   });
+   return {report:{...report,groups},current:groups[report.groups.findIndex(item=>item.g===current)]?.g};
+}
+class SQRSessionReportDialog extends SQRComparisonBase {
+   constructor(report,current,owner=null){
+      super(owner);this.windowTitle='Session report';if(this instanceof Dialog)this.userMaximizable=true;
+      Object.assign(this,owner?sqrReportSnapshot(report,current):{report,current});
       const options=new HorizontalSizer;options.spacing=12;
       this.currentOnly=new CheckBox(this);this.currentOnly.text='Current group only';
       this.currentOnly.visible=report.groups.length>1;
@@ -7277,6 +7343,17 @@ class SQRSessionReportDialog extends Dialog {
       this.details=new CheckBox(this);this.details.text='Include subframe details';this.details.checked=true;
       this.details.onCheck=()=>this.refresh();
       options.add(this.currentOnly);options.add(this.details);options.addStretch();
+      if(owner){
+         this.refreshButton=sqrButton(this,'Refresh',()=>{
+            if(owner.running||owner.scanRequired||!owner.group())return;
+            const updated=sqrSessionReport(owner.session,owner.masterROIs,owner.autofocusRuns);
+            Object.assign(this,sqrReportSnapshot(updated,owner.group()));
+            this.refresh();
+         });
+         this.refreshButton.toolTip='Update the report with current Review decisions and measurements.';
+         this.currentOnly.toolTip='Use the group selected when the report was opened or last refreshed.';
+         options.add(this.refreshButton);
+      }
       this.preview=new WebView(this);this.preview.setScaledMinSize(650,300);
       this.status=new Label(this);this.status.useRichText=false;
       const buttons=new HorizontalSizer;buttons.spacing=8;
@@ -7381,14 +7458,19 @@ function sqrFallbackSite(o,profiles){
    if(profiles===undefined)try{profiles=sqrSiteProfiles();}catch(e){return null;}
    return sqrDefaultSite(profiles);
 }
-class SQRPlotInfoDialog extends Dialog {
-   constructor(info){super();this.windowTitle=info.title;
-      this.content=new TextBox(this);this.content.readOnly=true;this.content.font=this.font;this.content.setScaledMinSize(info.plot||info.model?780:720,info.plot||info.model?640:info.sky?620:480);this.content.text=info.html;this.content.home();
-      this.closeButton=sqrButton(this,'Close',()=>this.ok());this.closeButton.defaultButton=true;this.closeButton.escapeButton=true;
-      let buttons=new HorizontalSizer;buttons.addStretch();buttons.add(this.closeButton);
-      this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=10;this.sizer.add(this.content,100);this.sizer.add(buttons);this.adjustToContents();
-   }
+function sqrPlotInfoView(Base){
+   return class extends Base {
+      constructor(info,owner=null){super(owner);this.windowTitle=info.title;this.lastHTML=info.html;
+         this.content=new TextBox(this);this.content.readOnly=true;this.content.font=this.font;this.content.setScaledMinSize(info.plot||info.model?780:720,info.plot||info.model?640:info.sky?620:480);this.content.text=info.html;this.content.home();
+         this.closeButton=sqrButton(this,'Close',()=>this.ok());this.closeButton.defaultButton=true;this.closeButton.escapeButton=true;
+         let buttons=new HorizontalSizer;buttons.addStretch();buttons.add(this.closeButton);
+         this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=10;this.sizer.add(this.content,100);this.sizer.add(buttons);this.adjustToContents();
+         if(this instanceof SQRComparisonControl)this.fitWorkspace(owner,this.content);
+      }
+   };
 }
+const SQRPlotInfoDialog=sqrPlotInfoView(Dialog);
+const SQRPlotInfoWindow=sqrPlotInfoView(SQRComparisonBase);
 // Build 1727 renders at the resource density and tags the bitmap for the
 // control's display. On Retina these two scales can differ.
 function sqrLogicalSVGFlags(){
@@ -8751,11 +8833,11 @@ function sqrOriginalMasterDetails(path){
    return details;
 }
 
-class SQRMasterSNRDialog extends Dialog {
-   constructor(page){
-      super();
+class SQRMasterSNRDialog extends SQRComparisonBase {
+   constructor(page,owner=null){
+      super(owner);
       this.windowTitle='Compare object SNR — '+(page.objectField().filter||'masters');
-      this.userMaximizable=true;
+      if(this instanceof Dialog)this.userMaximizable=true;
       const cache=page.snrCache;
       if(!cache.details)cache.details=sqrOriginalMasterDetails(page.refPath);
       const baseline={...cache.details,path:page.refPath,snr:cache.original,change:0};
@@ -8779,7 +8861,8 @@ class SQRMasterSNRDialog extends Dialog {
       const top=new HorizontalSizer;top.spacing=8;top.add(label);top.add(order);top.add(direction);top.addStretch();
       const choose=node=>{
          if(!node?.version||node.version===baseline)return;
-         this.selectedPath=node.version.path;this.ok();
+         if(owner)page.blinkComparedMaster(node.version.path,cache);
+         else{this.selectedPath=node.version.path;this.ok();}
       };
       const select=sqrButton(this,'Blink selected',()=>choose(tree.currentNode));
       const close=sqrButton(this,'Close',()=>this.cancel());close.escapeButton=true;
@@ -8828,6 +8911,7 @@ class SQRMasterSNRDialog extends Dialog {
       let index=0;
       this.timer=new Timer(0.02,true,this);
       this.timer.onTimeout=()=>{
+         if(owner&&(owner.running||!this.enabled||!this.visible))return;
          const v=versions[index];
          try{
             v.snr=sqrReviewedSNR(cache,v.path);
@@ -9406,20 +9490,32 @@ class SQRMasterBlinkPage extends Control {
       this.onHide=()=>{this.resumeGroup=this.playing?owner.group():null;this.setPlaying(false);};
    }
    compareVersions(){
-      if(!this.pair||!this.objectROI||this.ownerDialog.running)return;
+      const owner=this.ownerDialog,windows=owner.comparisons;
+      if(!this.pair||!this.objectROI||owner.running||windows.raise('snr'))return;
       const resume=this.playing;
       this.setPlaying(false);
       try{
          // New integrations may have appeared since the tab was opened.
          this.refresh(this.reviewedPath,true);
          if(!this.snrCache||!this.pair)return;
-         const dialog=new SQRMasterSNRDialog(this);
-         if(dialog.execute()&&dialog.selectedPath){
-            this.versionList.currentItem=this.versions.findIndex(v=>v.path===dialog.selectedPath);
-            this.loadPair();
-         }
+         const dialog=new SQRMasterSNRDialog(this,windows.modeless?owner:null);
+         windows.show('snr',dialog,result=>{
+            if(result&&dialog.selectedPath)this.blinkComparedMaster(dialog.selectedPath,this.snrCache);
+         });
       }catch(e){this.ownerDialog.error(e);}
       finally{this.setPlaying(resume);}
+   }
+   blinkComparedMaster(path,cache){
+      const owner=this.ownerDialog;
+      if(owner.running||this.snrCache!==cache)return;
+      if(owner.tabs.currentPageIndex!==4){
+         // Let onShow load the requested master just once.
+         this.selections.set(this.selectionKey,path);owner.tabs.currentPageIndex=4;
+      }else if(path!==this.reviewedPath){
+         const i=this.versions.findIndex(v=>v.path===path);
+         if(i<0){owner.comparisons.dismiss('snr');return;}
+         this.versionList.currentItem=i;this.loadPair();
+      }
    }
    objectField(){
       const g=this.ownerDialog.group();
@@ -9439,6 +9535,8 @@ class SQRMasterBlinkPage extends Control {
       if(!this.pair)return;
       const owner=this.ownerDialog,group=owner.group(),key=sqrMasterROIKey(group);
       const active=owner.masterROIs[key]?.useROI||false;
+      if(JSON.stringify(owner.masterROIs[key]?.roi||null)!==JSON.stringify(roi))
+         owner.comparisons.dismiss('recommend');
       const invalidated=owner.rememberMasterROI(group,roi,active);
       owner.syncOptions();
       if(invalidated){
@@ -9455,13 +9553,14 @@ class SQRMasterBlinkPage extends Control {
       this.view.scrollbox.viewport.update();
       const label=this.objectSNR,roi=this.objectROI;
       label.visible=!!roi;this.compareSNR.enabled=false;
-      if(!roi){this.snrCache=null;label.text='';label.toolTip='';return;}
+      if(!roi){this.ownerDialog.comparisons.dismiss('snr');this.snrCache=null;label.text='';label.toolTip='';return;}
       let side='Original';
       try{
          const group=this.objectField(),source=this.ownerDialog.group();
          const multiscaleSky=!!this.ownerDialog.measurementOptions.multiscaleSky;
          const {radius,key}=sqrMasterSNRContext(this.selectionKey,originalKey,group,roi,multiscaleSky);
          if(this.snrCache?.key!==key){
+            this.ownerDialog.comparisons.dismiss('snr');
             this.snrCache=null;
             const geometry=sqrRecommendationGeometry(group,{useROI:true,roi,multiscaleSky});
             const previous=source.reportSNR?.key===key?source.reportSNR:null;
@@ -9483,6 +9582,7 @@ class SQRMasterBlinkPage extends Control {
          label.toolTip='Original → reviewed. Background-limited SNR'+(group.channels===3?' (green)':'')+' · Change relative to original.\nX '+roi[0]+'   Y '+roi[1]+'   '+(roi[2]-roi[0])    +' × '+(roi[3]-roi[1])+' px'+
             (this.snrCache.geometry.skyNote?'\n'+this.snrCache.geometry.skyNote:'');
       }catch(e){
+         this.ownerDialog.comparisons.dismiss('snr');
          label.text=side+' object SNR unavailable · hover for details';
          label.toolTip=e.message||String(e);
       }
@@ -9509,7 +9609,11 @@ class SQRMasterBlinkPage extends Control {
       if(!revealing&&this.ownerDialog.tabs.currentPageIndex!==4){this.clearPair();this.view.reset();return;}
       let selected=this.selections.get(this.selectionKey);
       try{
-         let list=sqrReviewedMasterVersions(wbpp,g,session.groups);this.versions=list.versions;
+         let list=sqrReviewedMasterVersions(wbpp,g,session.groups);
+         if(this.ownerDialog.comparisons.open.has('snr')&&(list.versions.length!==this.versions.length||
+            list.versions.some((v,i)=>v.path!==this.versions[i].path||v.fingerprint!==this.versions[i].fingerprint)))
+            this.ownerDialog.comparisons.dismiss('snr');
+         this.versions=list.versions;
          this.versionList.clear();for(let v of this.versions)this.versionList.addItem(v.label);
          this.versionList.enabled=this.versions.length>0;
          if(!this.versions.length){this.empty(list.unreadable?'No readable reviewed master was found for this group. See the process console.':'Create a reviewed master for this group to compare it here.');return;}
@@ -9553,9 +9657,64 @@ class SQRMasterBlinkPage extends Control {
          (!this.reference?'\nNo retained subframe. Select WBPP master.':'');this.caption.toolTip=path;
    }
 }
+// Build 1729 added reliable workspace raising. Keep one window per comparison.
+class SQRComparisonWindows {
+   constructor(owner,build=CoreApplication.versionBuild){
+      this.modeless=build>=1729;this.parent=this.modeless?owner:null;this.open=new Map;
+   }
+   raise(name){
+      const dialog=this.open.get(name);
+      if(!dialog)return false;
+      dialog.bringToFront();dialog.activateWindow();
+      return true;
+   }
+   show(name,dialog,finished=null){
+      if(!this.modeless){
+         const result=dialog.execute();
+         if(finished)finished(result);
+         return;
+      }
+      this.open.set(name,dialog);
+      const returned=result=>{
+         if(this.open.get(name)!==dialog)return;
+         this.open.delete(name);
+         if(finished)finished(result);
+      };
+      try{
+         if(dialog instanceof SQRComparisonControl){
+            // Workspace construction can issue an initial hide before show.
+            // Observe later hides, including the native title-bar close, and
+            // keep the SNR table's timer cleanup intact.
+            const hide=dialog.onHide;
+            dialog.show();
+            dialog.onHide=()=>{
+               if(hide)hide.call(dialog);
+               returned(dialog.exitCode);
+            };
+         }else{
+            dialog.onReturn=returned;
+            dialog.show();
+         }
+         this.raise(name);
+      }catch(e){this.dismiss(name);throw e;}
+   }
+   // A reset or group change must never commit a closing window's old state.
+   dismiss(name){
+      const dialog=this.open.get(name);
+      if(!dialog)return;
+      this.open.delete(name);
+      dialog.cancel();
+   }
+   closeAll(){for(const key of this.open.keys())this.dismiss(key);}
+   busy(value){
+      for(const dialog of this.open.values())if(!dialog.running)dialog.enabled=!value;
+   }
+}
+
 class SQRDialog extends Dialog {
    constructor(o,session=null){
-      super();o={...sqrDefaults(),...o,logFolder:sqrLogFolderOption(o)};this.windowTitle='Subframe Quality Review '+SQR_VERSION;
+      super();this.comparisons=new SQRComparisonWindows(this);
+      o={...sqrDefaults(),...o,logFolder:sqrLogFolderOption(o)};this.windowTitle='Subframe Quality Review '+SQR_VERSION;
       this.userMaximizable=true;
       this.measurementOptions=sqrMeasurementOptions(o);
       this.fwhmOptions=sqrFWHMOptions(o);this.wbppImport=o.wbppImport||null;this.recommendationOptions=sqrRecommendationOptions(o);this.masterROIs={...o.masterROIs};
@@ -9733,7 +9892,10 @@ class SQRDialog extends Dialog {
       this.maxFits=o.maxFits;
       this.groupRow=new Control(this);this.groupRow.sizer=new HorizontalSizer;this.groupRow.sizer.spacing=0;
       let groupLabel=new Label(this.groupRow);groupLabel.text='Filter / group:';
-      this.groupSelect=new ComboBox(this.groupRow);this.groupSelect.setScaledFixedWidth(240);this.groupSelect.onItemSelected=()=>{this.clearPreviewKeepingView();this.current=null;this.selectionCleared=false;this.recoveryPage.refresh();this.populateRows();this.masterBlink.refresh();};
+      this.groupSelect=new ComboBox(this.groupRow);this.groupSelect.setScaledFixedWidth(240);this.groupSelect.onItemSelected=()=>{
+         this.comparisons.dismiss('recommend');this.comparisons.dismiss('snr');
+         if(this.tabs.currentPageIndex!==2)this.comparisons.dismiss('plot');
+         this.clearPreviewKeepingView();this.current=null;this.selectionCleared=false;this.recoveryPage.refresh();this.populateRows();this.masterBlink.refresh();};
       // Match the input section's left inset, but let this shorter label use
       // its natural width so the selector follows it with the standard gap.
       this.groupRow.sizer.addSpacing(10);
@@ -9969,6 +10131,7 @@ class SQRDialog extends Dialog {
       this.bodyScroll.onHorizontalScrollPosUpdated=()=>this.positionBody();this.bodyScroll.onVerticalScrollPosUpdated=()=>this.positionBody();
       this.onShow=()=>{this.layoutBody();this.layoutTimer.start();};
       this.onClose=()=>{if(this.running)return false;this.plotTimer.stop();this.stopBlink();this.clearFrames();this.masterBlink.clearPair();return true;};
+      this.onReturn=()=>this.comparisons.closeAll();
       this.onHide=()=>{this.layoutTimer.stop();this.plotTimer.stop();this.resumeBlinkOnReturn=false;this.stopBlink();this.masterBlink.setPlaying(false);};
       this.tabs.onPageSelected=()=>{
          let page=this.tabs.currentPageIndex;
@@ -10062,31 +10225,53 @@ class SQRDialog extends Dialog {
       return invalidated;
    }
    showSessionReport(){
-      if(this.running||!this.session||this.scanRequired||!this.group())return;
-      this.running=true;
+      if(this.running||!this.session||this.scanRequired||!this.group()||this.comparisons.raise('report'))return;
       try{
          const report=sqrSessionReport(this.session,this.masterROIs,this.autofocusRuns);
-         new SQRSessionReportDialog(report,this.group()).execute();
+         this.comparisons.show('report',new SQRSessionReportDialog(report,this.group(),this.comparisons.parent));
       }catch(e){this.error(e);}
-      finally{this.running=false;}
    }
    recommendRejection(){
-      if(this.running||!this.session||this.scanRequired||!this.group())return;
-      this.stopBlink();this.syncOptions();sqrRank(this.session);let dialog=new SQRRecommendationDialog(this.group(),this.session.options,!!this.session.guiding?.enabled);
-      dialog.execute();
-      const config=dialog.options();
+      if(this.running||!this.session||this.scanRequired||!this.group()||this.comparisons.raise('recommend'))return;
+      this.syncOptions();sqrRank(this.session);
+      const dialog=new SQRRecommendationDialog(this.group(),this.session.options,!!this.session.guiding?.enabled,
+         this.comparisons.parent);
+      this.comparisons.show('recommend',dialog,()=>this.finishRecommendation(dialog));
+   }
+   saveRecommendationSettings(dialog){
+      const config=dialog.options(),previous=this.masterROIs[config.masterKey];
+      const roiChanged=JSON.stringify(previous?.roi||null)!==JSON.stringify(config.roi);
       // Carry general defaults forward without passing this master's aperture
       // to an unrelated image of the same size.
       this.recommendationOptions=sqrRecommendationOptions({recommendation:{...config,roi:null,geometry:null,useROI:false}});
-      this.rememberMasterROI(this.group(),config.roi,config.useROI);
-      this.syncOptions();sqrRank(this.session);
-      if(this.tabs.currentPageIndex===4)this.masterBlink.loadPair();
-      if(dialog.reviewApplied){this.clearFrames();let reinstated=dialog.recommendation.reinstate.length;
-         this.status.text='Recommendation applied for '+(this.group().filter||'the selected group')+'. New rejection marks: '+dialog.applied+'.'+(reinstated?' Rejection marks cleared: '+reinstated+'.':'')+' No originals moved.'+sqrTrailNotice(this.group().rows.filter(r=>!r.reject&&!r.moved&&!r.isMaster));}
-      this.populateRows(false);
-      this.updateButtons();
+      const invalidated=this.rememberMasterROI(dialog.group,config.roi,config.useROI);
+      this.syncOptions();
+      if(invalidated&&this.comparisons.open.has('recommend')){
+         sqrRank(this.session);this.populateRows(false);
+      }
+      if(roiChanged){
+         this.comparisons.dismiss('snr');
+         if(this.tabs.currentPageIndex===4)this.masterBlink.loadPair(true);
+      }
    }
-   showPlotInformation(){if(this.running)return;let info=this.plotInformation;if(info)(new SQRPlotInfoDialog(info)).execute();}
+   finishRecommendation(dialog){
+      if(this.group()!==dialog.group||this.scanRequired)return;
+      this.saveRecommendationSettings(dialog);
+      sqrRank(this.session);
+      if(dialog.reviewApplied){let reinstated=dialog.recommendation.reinstate.length;
+         this.status.text='Recommendation applied for '+(this.group().filter||'the selected group')+'. New rejection marks: '+dialog.applied+'.'+(reinstated?' Rejection marks cleared: '+reinstated+'.':'')+' No originals moved.'+sqrTrailNotice(this.group().rows.filter(r=>!r.reject&&!r.moved&&!r.isMaster));}
+      // A user may now apply the proposal from an active Blink tab. Retain
+      // its zoom and playback if the selected frame and reference still match.
+      this.populateRows();
+      if(dialog.reviewApplied){
+         if(this.tabs.currentPageIndex===4&&this.masterBlink.blink.best)this.masterBlink.loadPair(true);
+         if(this.tabs.currentPageIndex===5&&this.recoveryPage.blink.best)this.recoveryPage.load();
+      }
+   }
+   showPlotInformation(){
+      if(this.running||!this.plotInformation||this.comparisons.raise('plot'))return;
+      this.comparisons.show('plot',new SQRPlotInfoWindow(this.plotInformation,this.comparisons.parent));
+   }
    requestObservingSite(){
       let dialog=new SQRObservingSiteDialog(this.observingSite,true,sqrSiteProfiles(),sqrRunSite(this.session));
       if(!dialog.execute())return false;
@@ -10202,6 +10387,7 @@ class SQRDialog extends Dialog {
       // Apply the strongest change once, after all settings have been accepted.
       if(next.margin!==old.margin){this.invalidateMeasurements();return;}
       if(skyChanged){
+         this.comparisons.dismiss('snr');
          this.masterBlink.snrCache=null;
          for(const g of this.session?.groups||[])if(g.recommendationCache?.result?.options?.useROI)delete g.recommendationCache;
       }
@@ -10485,6 +10671,7 @@ class SQRDialog extends Dialog {
    // keep original associations and the user's manual rejection decisions.
    invalidateMeasurements(){
       if(this.running)return;
+      this.comparisons.dismiss('recommend');this.comparisons.dismiss('snr');
       let hadCorners=sqrHasCornerMeasurements(this.session);this.useCornerMeasurements=false;
       if(this.session){for(let g of this.session.groups){delete g.recommendationReview;delete g.recommendationPendingReview;delete g.recommendationCache;g.reviewComplete=false;g.measureSignature='';g.correlationScoring=null;g.transparencySummary='';g.cloudExtinctionSummary='';g.skyQualitySummary='';for(let r of sqrDisplayRows(g)){r.measureSignature='';r.metrics={};sqrClearTransparency(r);delete r.backgroundMeans;r.skyBackground=null;r.score=null;r.scoreWithoutCorners=null;r.scoreWithCorners=null;r.scoreCorrelated=null;r.rankCorrelated=null;r.scoreRankOfRanks=null;r.rankOfRanks=null;r.rankComponents=[];r.rankOfRanksDetail='';r.rankWithoutCorners=null;r.rankWithCorners=null;r.candidate=false;r.reasons=[];r.dataReviewReasons=[];r.mainIssue='';r.mainIssueDetail='';r.scoreContributions=[];r.cornerSeverity=null;r.measuredCornerSeverity=null;r.worstCorner='';r.belowMeanCount=null;r.belowMeanFraction=null;r.belowMeanFieldFraction=null;r.belowMeanCornerFraction=null;r.belowMeanAvailable=0;r.belowMeanTotal=0;r.belowMeanComplete=false;r.belowMeanDetail='';}}}
       this.updateCornerControls();this.syncOptions();this.clearFrames();this.populateRows();
@@ -10499,7 +10686,7 @@ class SQRDialog extends Dialog {
       if(this.tabs.currentPageIndex===5)this.recoveryPage.load();
       if(this.tabs.currentPageIndex===4&&this.masterBlink.blink.best)this.masterBlink.loadPair();
    }catch(e){this.error(e);}}
-   busy(value){this.running=value;for(let c of [...this.inputControls,this.inputsBar,this.qualityBar,this.settings,this.groupSelect,this.tabs,this.instance,this.calculate,this.measureCornersButton,this.configurationButton,this.reset,this.moveButton,this.undoMoveButton,this.closeButton,this.helpButton])c.enabled=!value;this.updateLogOffsetControls();this.autorunTimes.enabled=!value&&!!this.loadedLogFolder;this.updateButtons();}
+   busy(value){this.running=value;this.comparisons.busy(value);for(let c of [...this.inputControls,this.inputsBar,this.qualityBar,this.settings,this.groupSelect,this.tabs,this.instance,this.calculate,this.measureCornersButton,this.configurationButton,this.reset,this.moveButton,this.undoMoveButton,this.closeButton,this.helpButton])c.enabled=!value;this.updateLogOffsetControls();this.autorunTimes.enabled=!value&&!!this.loadedLogFolder;this.updateButtons();}
    // Override only the face color. PixInsight supplies the standard border,
    // font and interactive states; clearing the style restores its normal face.
    updateFileButtons(){
@@ -10572,7 +10759,7 @@ class SQRDialog extends Dialog {
       this.previous.enabled=this.next.enabled=rotation?canRotate&&count>0:ready&&selected;
       this.updateBlinkButton();
       this.sortDirection.enabled=ready&&this.visibleRows?.length>1;}
-   populateGroups(){this.selectionCleared=false;this.groupSelect.clear();let groups=this.session?.groups||[];
+   populateGroups(){this.comparisons.closeAll();this.selectionCleared=false;this.groupSelect.clear();let groups=this.session?.groups||[];
       this.groupRow.visible=groups.length>1;
       for(let g of groups){let duplicate=groups.some(other=>other!==g&&other.filter===g.filter&&other.exposure===g.exposure);
          this.groupSelect.addItem((g.filter||'Group')+' · '+g.exposure+' s · '+g.rows.length+' frames'+(duplicate?' — '+g.directoryName:''));}
@@ -10670,6 +10857,7 @@ class SQRDialog extends Dialog {
       let found=false;for(let i=0;i<this.table.numberOfChildren;++i)if(this.table.child(i).row===this.current){this.table.currentNode=this.table.child(i);found=true;break;}
       if(!found){let next=this.selectionCleared?null:rows[0]||null;if(this.current!==next)this.clearFrames(!next);this.current=next;if(next)this.table.currentNode=this.table.child(0);else this.table.deselectAllNodes();}
       this.populating=false;
+      this.comparisons.open.get('recommend')?.syncReview();
       this.updateDetails();this.updateButtons();this.updatePlots();
       if(loadPreview)this.ensurePreview();
    }
@@ -10735,6 +10923,11 @@ class SQRDialog extends Dialog {
          'Score = 1 − weighted mean penalty / 10. '+(options.correlationOnly&&g?.correlationScoring?.available!==false?'The selected strongly correlated KPIs receive equal weight.':'The configured manual KPI weights are used.'+(options.correlationOnly?' No strongly correlated KPIs; R3 is unavailable.':''))+' A value of 1.000 means no measured penalty.';
       let info=this.plotInformation=sqrPlotInformation(data);this.plotInfoButton.visible=!!info;this.plotInfoButton.enabled=!this.running&&!!info;
       this.plotInfoButton.toolTip=info?'Histogram information':'';
+      const help=this.comparisons.open.get('plot');
+      if(!info)this.comparisons.dismiss('plot');
+      else if(help&&(help.lastHTML!==info.html||help.windowTitle!==info.title)){
+         help.lastHTML=info.html;help.windowTitle=info.title;help.content.text=info.html;help.content.home();
+      }
       this.bortleControls.visible=kpi.key==='skyBackground'&&this.sqm.value===0;
       this.calibrateSkyButton.visible=sky&&!calibration;
       this.calibrateSkyButton.enabled=!this.running&&sqrSkyComparisonEnabled(this.options())&&!!g&&sqrSkyFilterSupported(g)&&
@@ -10835,6 +11028,7 @@ class SQRDialog extends Dialog {
          if(!sqrRunSite(this.session).site&&!sqrFallbackSite(this)&&!this.siteHeadersOnly&&this.sitePromptSession!==this.session&&
             this.session.groups.some(g=>g.rows.length>=5&&sqrGroupNeedsSite(g))&&!this.requestObservingSite())return;
          previewSignature=this.measurementPreviewSignature(true);
+         this.comparisons.dismiss('snr');
          this.syncOptions();this.session.options.measureCorners=withCorners;started=true;
          sqrAnalyze(this.session,s=>this.setStatus(s));
          measured=true;
@@ -10992,6 +11186,7 @@ class SQRDialog extends Dialog {
       this.populating=true;try{this.table.currentNode=node;}finally{this.populating=false;}
       node.setIcon(4,this.rejectIcons[reject?1:0]);
       node.setToolTip(4,sqrRejectTip(this.current));
+      this.comparisons.open.get('recommend')?.syncReview();
       this.updateDetails();this.updateButtons();this.updatePlots();this.ensurePreview();}
    setSession(s){this.clearFrames();this.session=s;this.scannedInputs=s.options;this.useCornerMeasurements=sqrHasCornerMeasurements(s)&&s.options.measureCorners!==false;this.current=null;let o={...sqrDefaults(),...s.options,logFolder:sqrLogFolderOption(s.options)};
       this.runFolders={wbpp:o.wbpp,originals:o.originals};this.cornerScoreChoice=sqrHasCornerMeasurements(s)?this.useCornerMeasurements:null;
@@ -11020,7 +11215,7 @@ class SQRDialog extends Dialog {
       this.maxFits=o.maxFits;this.displaySTF.checked=o.displaySTF;this.alignBrightness.checked=o.alignBrightness;this.removeGradient.checked=!!o.removeGradient;this.histogramOrder.currentItem=o.histogramOrder==='time'?1:0;
       this.setScatterOptions(o);
       this.order.currentItem=sqrReviewOrderIndex(o.reviewOrder);this.reviewReverse=!!o.reviewReverse;this.loadAutorun(false);if(this.session){this.syncOptions();if(this.session.groups.some(g=>g.rows.some(r=>r.metrics[0])))sqrRank(this.session);}this.populateGroups();this.setInputsCollapsed(o.inputsCollapsed);this.setQualityCollapsed(o.qualityCollapsed);this.setReviewInfoCollapsed(o.reviewInfoCollapsed);this.setMessagesCollapsed(o.messagesCollapsed);}
-   resetSettings(){let defaults=sqrDefaults(),folders=this.options();this.measurementOptions=sqrMeasurementOptions(defaults);this.recommendationOptions=sqrRecommendationOptions(defaults);this.masterROIs={};if(this.session)for(let g of this.session.groups)delete g.recommendationSettings;this.correlationOnly.checked=false;this.rankScoring.checked=false;this.manualWeights=Object.fromEntries(SQR_SCORE_COMPONENTS.map(c=>[c.weight,defaults[c.weight]]));for(let k of Object.keys(this.weights))this.weights[k].setValue(defaults[k]);
+   resetSettings(){this.comparisons.closeAll();let defaults=sqrDefaults(),folders=this.options();this.measurementOptions=sqrMeasurementOptions(defaults);this.recommendationOptions=sqrRecommendationOptions(defaults);this.masterROIs={};if(this.session)for(let g of this.session.groups)delete g.recommendationSettings;this.correlationOnly.checked=false;this.rankScoring.checked=false;this.manualWeights=Object.fromEntries(SQR_SCORE_COMPONENTS.map(c=>[c.weight,defaults[c.weight]]));for(let k of Object.keys(this.weights))this.weights[k].setValue(defaults[k]);
       this.skyScoreKPI.currentItem=0;
       this.fwhmOptions=sqrFWHMOptions(defaults);
       this.observingSite=null;this.siteHeadersOnly=false;this.sitePromptSession=null;
@@ -11107,6 +11302,7 @@ class SQRDialog extends Dialog {
             return dialog.execute()?dialog.inputChoice():null;
          });
          if(!path)return;
+         this.comparisons.dismiss('snr');
          this.status.text='Created reviewed master: '+path;
          this.masterBlink.refresh(path);
       }catch(e){this.error(e);}finally{this.busy(false);}
@@ -11185,7 +11381,7 @@ function sqrMain(){
    CoreApplication.ensureMinimumVersion(1,9,6,0,1723);
    if(typeof ImageAnalysis==='undefined')throw new Error('The ImageAnalysis process is required. Check your PixInsight installation.');
    if(Parameters.isViewTarget)throw new Error('Run this file-based review script globally.');
-   let dialog=new SQRDialog(sqrLoadInstanceOptions());console.hide();try{dialog.execute();}finally{dialog.clearFrames();dialog.masterBlink.clearPair();dialog.recoveryPage.release();}
+   let dialog=new SQRDialog(sqrLoadInstanceOptions());console.hide();try{dialog.execute();}finally{dialog.comparisons.closeAll();dialog.clearFrames();dialog.masterBlink.clearPair();dialog.recoveryPage.release();}
 }
 sqrMain();
 #endif
