@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 #endif
 
-/* Astro Bucket List 1.8.0 — PixInsight 1.9.6 build 1727+, PJSR V8.
+/* Astro Bucket List 1.9.0 — PixInsight 1.9.6 build 1727+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.8.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.9.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.8.0 — portable data model and astronomy functions.
+/* Astro Bucket List 1.9.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.8.0', EXT = '_astroBucketList';
+   const VERSION = '1.9.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2164,7 +2164,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.8.0 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.9.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2172,7 +2172,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.8.0"
+#define VERSION "1.9.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3199,7 +3199,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.8.0';
+const ABL_VERSION='1.9.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -9920,6 +9920,34 @@ class ABLImageReviewPage extends Control { constructor(parent,manager){
    this.updateOverlays();
 }}
 
+// Build 1729 fixes raising and activating dialogs inside PixInsight workspaces.
+// Wait for the show event so the window is mapped. Never poll for focus while
+// a catalog update or an export is running.
+function ablRaiseDialog(dialog){
+   if(dialog.visible&&dialog.enabled&&!dialog.isMinimized){
+      dialog.bringToFront();
+      dialog.activateWindow();
+   }
+}
+function ablExecuteChild(manager,dialog,build=CoreApplication.versionBuild){
+   // Native file choosers and message boxes manage their own focus.
+   if(build<1729||!(dialog instanceof Dialog))return dialog.execute();
+   const previous=manager.activeChild,show=dialog.onShow;
+   dialog.onShow=()=>{
+      ablRaiseDialog(dialog);
+      return show?.call(dialog); // Refresh display scaling or start the export timer.
+   };
+   manager.activeChild=dialog;
+   try{return dialog.execute();}
+   finally{
+      manager.activeChild=previous;
+      dialog.onShow=show??null;
+      // Return to the enclosing editor, if any. PixInsight handles the main
+      // window when the outermost dialog closes, including unattended exports.
+      if(previous)ablRaiseDialog(previous);
+   }
+}
+
 class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    super();
    // Let PixInsight handle the native title-bar + in contained mode.
@@ -9946,7 +9974,8 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
          if(!this.chartPauseDepth)for(let page of [this.finderPage,this.dssPage,this.planningPage])if(page?.pendingRedraw)page.queueRedraw();
       }
    };
-   this.executeDialog=dialog=>this.withChartPaused(()=>dialog.execute());
+   this.activeChild=null;
+   this.executeDialog=dialog=>this.withChartPaused(()=>ablExecuteChild(this,dialog));
    this.error=e=>this.withChartPaused(()=>(options.error||ablError)(e));
    this.notice=s=>this.withChartPaused(()=>(options.notice||ablNotice)(s));
    this.chartStyle='modern-editorial';
