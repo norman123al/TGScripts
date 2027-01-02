@@ -6,7 +6,7 @@
 CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 #endif
 
-/* Astro Bucket List 1.5.6 — PixInsight 1.9.6 build 1727+, PJSR V8.
+/* Astro Bucket List 1.6.0 — PixInsight 1.9.6 build 1727+, PJSR V8.
  * Copyright (c) 2026 Thorsten Glebe. Program code: SPDX-License-Identifier: MIT
  * SIMBAD-derived type data: ODbL-1.0; see AstroBucketList-DataNotices.txt.
  * Collection files are written only by explicit Save / Export actions.
@@ -15,7 +15,7 @@ CoreApplication.ensureMinimumVersion( 1, 9, 6, 0, 1727 );
 // Constellation tables and the portable list model live here so the
 // portable model has no generated or separate runtime copy. Tests read this
 // section directly; native filesystem operations use the shared guard above.
-// Astro Bucket List 1.5.6. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
+// Astro Bucket List 1.6.0. IAU boundaries: Roman (1987), CDS VI/42, via Astropy.
 // https://github.com/astropy/astropy/tree/main/astropy/coordinates/data
 var ABL_CONSTELLATIONS = {
   "And": "Andromeda",
@@ -527,13 +527,13 @@ var ABL_BOUNDARIES = [
    [0,24,-90,"Oct"]
 ];
 
-/* Astro Bucket List 1.5.6 — portable data model and astronomy functions.
+/* Astro Bucket List 1.6.0 — portable data model and astronomy functions.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * This section has no GUI or filesystem dependencies; shared by PJSR V8 and tests.
  */
 var ABL = (function () {
    'use strict';
-   const VERSION = '1.5.6', EXT = '_astroBucketList';
+   const VERSION = '1.6.0', EXT = '_astroBucketList';
    const MONTHS = ['Unassigned','January','February','March','April','May','June',
       'July','August','September','October','November','December'];
    const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
@@ -2164,7 +2164,7 @@ var ABL = (function () {
 // END ABL_PORTABLE
 
 // Sky charts use the standard engines already installed by PixInsight.
-/* Astro Bucket List 1.5.6 — Styled star maps using bundled PJSR engines.
+/* Astro Bucket List 1.6.0 — Styled star maps using bundled PJSR engines.
  * Copyright (c) 2026 Thorsten Glebe. SPDX-License-Identifier: MIT
  * The included engines remain part of the user's PixInsight installation.
  */
@@ -2172,7 +2172,7 @@ var ABL = (function () {
 #define __ABL_CHARTS
 #define SETTINGS_MODULE "AstroBucketListCharts"
 #define ANNOT_SETTINGS_MODULE "AstroBucketListChartsAnnotate"
-#define VERSION "1.5.6"
+#define VERSION "1.6.0"
 #define TITLE "Astro Bucket List"
 #include <pjsr/astrometry/AstrometricMetadata.js>
 #include <pjsr/astrometry/AstronomicalCatalogs.js>
@@ -3199,7 +3199,7 @@ function ablExportChart(chart,path,options={}){
 
 // Native dialogs, file operations, and application entry point.
 
-const ABL_VERSION='1.5.6';
+const ABL_VERSION='1.6.0';
 const ABL_FILE=#__FILE__;
 const ABL_TITLE='Astro Bucket List';
 const ABL_SIMBAD=[
@@ -6544,6 +6544,37 @@ class ABLSequencePanel extends Control { constructor(page){
    loadMode('RGBL');
 }}
 
+// WebView renders local Markdown and PDF documents directly from build 1729.
+// Keep the viewer lazy: a session spent browsing targets needs no web engine.
+function ablReportViewerAvailable(build=CoreApplication.versionBuild){return build>=1729;}
+class ABLReportPage extends Control { constructor(parent){
+   super(parent);
+   this.files=[];
+   this.back=ablButton(this,'Back to plan',()=>{parent.currentPageIndex=this.origin;});
+   this.title=new Label(this);this.title.useRichText=false;
+   this.reader=new WebView(this);
+   this.reader.onLoadFinished=ok=>{
+      this.title.text=ok?this.caption:'Cannot display this document. Check the file and try again.';
+   };
+   const bar=new HorizontalSizer;bar.spacing=10;bar.add(this.back);bar.add(this.title,100);
+   this.sizer=new VerticalSizer;this.sizer.margin=8;this.sizer.spacing=6;
+   this.sizer.add(bar);this.sizer.add(this.reader,100);
+   this.releasePreview=()=>{
+      // Only paths allocated by ablReportTemp are owned by this page.
+      for(const path of this.files)ablRemoveCubeTemp(path);
+      this.files=[];
+   };
+   this.display=(path,caption,origin,files)=>{
+      this.origin=origin;
+      this.back.text=origin===1?'Back to Finder chart':'Back to plan';
+      this.caption=caption;
+      this.title.text=caption;this.title.toolTip=files.length?'':path;
+      this.reader.loadContent(File.fileURI(path));
+      this.releasePreview();this.files=files;
+      parent.currentPageIndex=parent.numberOfPages-1;
+   };
+}}
+
 // The planner processes short timer slices. Leaving the tab or opening a
 // modal dialog pauses it; a new date, site or filtered set discards stale work.
 class ABLPlanningPage extends Control { constructor(parent,manager){
@@ -6645,6 +6676,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       const enabled=scope=>resultsReady(scope)&&(scope===0||scope===1&&this.displayedUsableCount>0||scope===2&&selected);
       if(this.exportButton)this.exportButton.enabled=this.focusOnly.checked?this.exportRows().length===1:enabled(exportScope(selected));
       if(this.libraryButton)this.libraryButton.enabled=ablLibraryAvailable()&&this.exportButton.enabled;
+      if(this.previewButton)this.previewButton.enabled=this.exportButton.enabled;
       if(this.planListButton)this.planListButton.enabled=enabled(this.exportScope.currentItem);
    };
    this.chooseExportPath=()=>{
@@ -6655,7 +6687,8 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       d.defaultExtension='md';d.overwritePrompt=true;d.initialPath='Observing-plan-'+this.date+'.md';
       return manager.executeDialog(d)?d.filePath:'';
    };
-   this.exportPlan=(library=false)=>{
+   this.exportPlan=(library=false,preview=false)=>{
+      if(preview&&(!ablReportViewerAvailable()||library))return false;
       const focusId=()=>this.focusOnly.checked?displayedId:null,focus=focusId();
       this.refreshInput();let rows=this.exportRows();if(!rows.length||focus!==focusId())return false;
       const scope=focus?'Current target only':this.exportScope.itemText(exportScope());
@@ -6674,9 +6707,9 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
       // Confirm the actual selection before opening either destination
       // dialog. Clearing a single highlight can expose the whole ranking.
       if(rows.length>1){
-         const question=new MessageBox('<p>Export <b>'+rows.length+' targets</b> ('+ABL.html(scope)+')?</p>'+
-            '<p>To export just one target, choose No and click its row.</p>',
-            library?'Export observing library':'Export observing plan',StdIcon.Question,StdButton.No,StdButton.Yes);
+         const question=new MessageBox('<p>'+(preview?'Preview':'Export')+' <b>'+rows.length+' targets</b> ('+ABL.html(scope)+')?</p>'+
+            '<p>For just one target, choose No and click its row.</p>',
+            preview?'Preview observing report':library?'Export observing library':'Export observing plan',StdIcon.Question,StdButton.No,StdButton.Yes);
          question.defaultButton=question.escapeButton=0;
          if(manager.executeDialog(question)!==StdButton.Yes)return false;
       }
@@ -6685,19 +6718,33 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          if(!manager.executeDialog(dialog))return false;
          showMessage('Library saved to '+dialog.output+' · Open the .xpsm file in PixInsight on Workspace01.');return true;
       }
-      const path=this.chooseExportPath();if(!path)return false;
+      const files=[];
+      const path=preview?ablReportTemp(files,'.md'):this.chooseExportPath();if(!path)return false;
       rows=currentRows();
       const ext=File.extractExtension(path).toLowerCase(),markdown=ext==='.md'||ext==='.xpsm';
       const options=markdown?{...this.sequence.reportOptions(),manager,
          pictures:ABL_REPORT_IMAGES[this.reportImages.currentItem]}:ablPDFOptions(manager.previewPreferences);
+      if(preview)options.previewFiles=files;
       const write=()=>ablExportPlan(night,rows,path,scope,options);
-      if(markdown&&(options.pictures.plot||options.pictures.finder)&&rows.length>1){
-         const progress=new ABLReportProgress(manager,rows.length,write);
-         options.progress=progress.updateProgress;
-         const completed=manager.executeDialog(progress);
-         if(progress.failure)throw progress.failure;
-         if(!completed){showMessage('Report export cancelled.');return false;}
-      }else ablBusy(manager,'Exporting observing plan…',write,false);
+      let displayed=false;
+      try{
+         if(markdown&&(preview||options.pictures.plot||options.pictures.finder)&&rows.length>1){
+            const progress=new ABLReportProgress(manager,rows.length,write,preview);
+            options.progress=progress.updateProgress;
+            const completed=manager.executeDialog(progress);
+            if(progress.failure)throw progress.failure;
+            if(!completed){showMessage(preview?'Preview cancelled.':'Report export cancelled.');return false;}
+         }else manager.withChartPaused(()=>ablBusy(manager,preview?'Preparing report preview…':'Exporting observing plan…',write,false));
+         if(preview){
+            manager.showReport(path,'Preview · '+night.period.date+' · '+rows.length+(rows.length===1?' target':' targets')+' · '+scope,3,files);
+            displayed=true;
+            return true;
+         }
+      }finally{if(!displayed)for(const file of files)ablRemoveCubeTemp(file);}
+      if(this.openLastButton&&(ext==='.md'||ext==='.pdf')){
+         this.lastReport=path;this.openLastButton.enabled=true;this.openLastButton.toolTip=path;
+         if(this.openAfterExport.checked)manager.safe(()=>this.openLastReport());
+      }
       showMessage((ext==='.xpsm'?'Document saved. Open in PixInsight: ':'Plan exported: ')+path+(options.report?' · '+options.report:''));return true;
    };
    this.exportButton=ablButton(this.actionsGroup,'Export plan…',()=>manager.safe(()=>this.exportPlan()),
@@ -6729,7 +6776,22 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    addRow(this.rankGroup,'Rank by:',rankWidth,this.sort);
    addRow(this.rankGroup,'Then by:',rankWidth,this.thenBy);
    addRow(this.rankGroup,'Results:',rankWidth,this.exportScope);
-   addRow(this.actionsGroup,'',0,this.exportButton,this.libraryButton,this.planListButton);
+   const previewActions=[],openActions=[];
+   if(ablReportViewerAvailable()){
+      this.lastReport='';
+      this.previewButton=ablButton(this.actionsGroup,'Preview report',()=>manager.safe(()=>this.exportPlan(false,true)),
+         'Preview the Markdown report for the same targets and images as Export plan.');
+      this.openLastReport=()=>manager.showReport(this.lastReport,'Observing report',3);
+      this.openLastButton=ablButton(this.actionsGroup,'Open last report',()=>manager.safe(()=>this.openLastReport()),
+         'Open the most recent Markdown or PDF plan exported in this session.');
+      this.openLastButton.enabled=false;
+      this.openAfterExport=new CheckBox(this.actionsGroup);this.openAfterExport.text='Open after export';
+      this.openAfterExport.checked=false;
+      this.openAfterExport.toolTip='Show Markdown and PDF plans and Finder chart PDFs in the Report tab for this session.';
+      previewActions.push(this.previewButton);
+      openActions.push(this.openLastButton,this.openAfterExport);
+   }
+   addRow(this.actionsGroup,'',0,...previewActions,this.exportButton,this.libraryButton,this.planListButton);
    this.view=ablPlanningViewCombo(this.actionsGroup);
    const imagesLabel=new Label(this.actionsGroup);imagesLabel.text='Report images:';
    this.reportImages=new ComboBox(this.actionsGroup);
@@ -6737,7 +6799,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
    this.reportImages.currentItem=0;this.reportImages.adjustToContents();this.reportImages.setFixedWidth();
    imagesLabel.toolTip=this.reportImages.toolTip='Markdown links to PNG files in a folder beside the report. PixInsight documents embed the images. Choose None for text only. CSV and PDF are unchanged.';
    addRow(this.actionsGroup,'View:',this.font.width('View:')+2,this.view,imagesLabel,this.reportImages);
-   addRow(this.actionsGroup,'',0,this.focusOnly,this.stopButton,this.retryButton);
+   addRow(this.actionsGroup,'',0,this.focusOnly,this.stopButton,this.retryButton,...openActions);
    this.timeGroup.sizer.addStretch();this.actionsGroup.sizer.addStretch();
    this.controlsSection.sizer=new HorizontalSizer;this.controlsSection.sizer.spacing=8;
    for(const group of [this.timeGroup,this.rankGroup,this.actionsGroup])this.controlsSection.sizer.add(group);
@@ -6897,7 +6959,7 @@ class ABLPlanningPage extends Control { constructor(parent,manager){
          this.redrawTimer.interval=.01;this.redrawTimer.start();
       }
    };
-   this.activate=()=>{this.refreshInput(true);this.syncDefaultView();this.syncClock();this.queueRedraw();};
+   this.activate=(returning=false)=>{this.refreshInput(!returning);this.syncDefaultView();this.syncClock();this.queueRedraw();};
    this.step=(budget=25)=>{
       if(!this.pendingRedraw||this.disposed)return;
       try{
@@ -9968,6 +10030,7 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.cubeButton=ablTool(this,':/icons/polyhedron-cube.png','Export a PixInsight process cube for the current target.',()=>this.safe(()=>this.exportCube()));
    this.cubeTargetId=()=>{
       const tab=this.tabs.currentPageIndex;
+      if(tab===5)return null; // A report may cover several targets or a previous night.
       if(tab===3)return this.planningPage?.currentTargetId();
       if(tab===4){
          const rows=this.imagePage?.selection();
@@ -10094,7 +10157,11 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       let p=this.activePreview();if(!p||!p.sky||!p.vectorChart||p.previewState!=='ready'||p.rendering||p.disposed)return false;
       let path=this.chooseChartExportPath();if(!path)return false;
       let exportOptions=ablPDFOptions(this.previewPreferences);
-      ablBusy(this,'Exporting Finder chart…',()=>ablExportChart(p.vectorChart,path,exportOptions),false);p.exportPath=path;p.exportReport=exportOptions.report||'';p.updateInfo();return true;
+      ablBusy(this,'Exporting Finder chart…',()=>ablExportChart(p.vectorChart,path,exportOptions),false);
+      p.exportPath=path;p.exportReport=exportOptions.report||'';p.updateInfo();
+      if(this.planningPage.openAfterExport?.checked&&/\.pdf$/i.test(path))
+         this.safe(()=>this.showReport(path,'Finder chart',1));
+      return true;
    };
    this.exportChartButton=ablTool(this,':/icons/document-save.png','Export the full Finder chart as SVG or PDF, including its close-up or object key, regardless of preview zoom. For editable PDF text, see Configuration → General → PDF export.',()=>this.safe(()=>this.exportChart()));this.exportChartButton.enabled=false;
    this.updateFinderActions=()=>{
@@ -10123,6 +10190,17 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
    this.finderPage=new ABLChartPage(this.tabs,this,true);this.dssPage=new ABLChartPage(this.tabs,this,false);
    this.planningPage=new ABLPlanningPage(this.tabs,this);
    this.imagePage=new ABLImageReviewPage(this.tabs,this);
+   this.showReport=(path,caption,origin,files=[])=>{
+      if(!ablReportViewerAvailable()||!/\.(md|pdf)$/i.test(path)||!File.exists(path))
+         throw Error('The report is unavailable. Export the plan again or check the saved file.\n\n'+path);
+      if(!this.reportPage){
+         this.reportPage=new ABLReportPage(this.tabs);
+         this.tabs.addPage(this.reportPage,'Report');
+      }
+      if(!files.length)caption+=' · '+File.extractName(path)+File.extractExtension(path);
+      this.reportPage.display(path,caption,origin,files);
+      return true;
+   };
    this.tabs.addPage(this.tablePage,'Table');this.tabs.addPage(this.finderPage,'Finder chart');this.tabs.addPage(this.dssPage,'DSS survey image');this.tabs.addPage(this.planningPage,'Observing night');this.tabs.addPage(this.imagePage,'Image review');this.tabs.currentPageIndex=0;
    this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;this.sizer.add(this.titleLabel);this.sizer.add(this.collectionBar);this.sizer.add(this.collectionSection);this.sizer.add(this.tabs,100);this.sizer.add(footer);
    this.safe=f=>{try{return f();}catch(e){this.error(e);return false;}};
@@ -10440,7 +10518,15 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       this.exportToPath(target,mode);
    };
    this.onClose=()=>this.canClose();
-   this.cleanup=()=>{this.planningPage.dispose();this.finderPage.disposed=this.dssPage.disposed=true;this.finderPage.redrawTimer.stop();this.dssPage.redrawTimer.stop();this.stateRefreshTimer.stop();this.selectionUpdateTimer.stop();this.rowClick=null;this.imagePage.clearPreview();this.finderPage.clearPreview();this.finderPage.resetNavigation();this.dssPage.clearPreview();this.updateFinderActions();for(let path of this.chartFiles)try{if(File.exists(path))TGFileProtection.removeFile(path,"Collection or preview file");}catch(e){}this.chartFiles=[];this.chartCache.clear();};
+   this.cleanup=()=>{
+      this.reportPage?.releasePreview();this.reportPlots?.clear();
+      this.planningPage.dispose();this.finderPage.disposed=this.dssPage.disposed=true;
+      this.finderPage.redrawTimer.stop();this.dssPage.redrawTimer.stop();this.stateRefreshTimer.stop();
+      this.selectionUpdateTimer.stop();this.rowClick=null;this.imagePage.clearPreview();
+      this.finderPage.clearPreview();this.finderPage.resetNavigation();this.dssPage.clearPreview();this.updateFinderActions();
+      for(let path of this.chartFiles)try{if(File.exists(path))TGFileProtection.removeFile(path,"Collection or preview file");}catch(e){}
+      this.chartFiles=[];this.chartCache.clear();
+   };
    let initialLists=Object.keys(this.doc.observingLists);this.listId=initialLists.length===1&&!ABL.refs(this.doc).some(r=>!r.listId)?initialLists[0]:'';
    // Explicit minimums override PJSR's computed ones. Measure without that
    // override, then enforce the complete native layout instead of allowing
@@ -10496,13 +10582,19 @@ class ABLDialog extends Dialog { constructor(doc,path='',options={}){
       this.planningPage.graph.update();
    });
    this.onResize=()=>{this.refreshDisplay();this.updateMinimumSize();};
+   let previousPage=0;
    this.tabs.onPageSelected=()=>{
+      const returning=previousPage===5;
+      previousPage=this.tabs.currentPageIndex;
       this.refreshDisplay();
       this.updateMinimumSize();
       this.planningPage.clockTimer.stop();
       for(let page of [this.finderPage,this.dssPage,this.planningPage])page.redrawTimer.stop();
       const page=[null,this.finderPage,this.dssPage,this.planningPage,this.imagePage][this.tabs.currentPageIndex];
-      if(page)page.activate();this.updateImageAction();this.updateFinderActions();
+      // Coming back from the viewer must not reselect the Table target.
+      if(page===this.planningPage)page.activate(returning);
+      else if(page)page.activate();
+      this.updateImageAction();this.updateFinderActions();
    };
    this.onHide=()=>{this.finderPage.redrawTimer.stop();this.dssPage.redrawTimer.stop();this.planningPage.redrawTimer.stop();this.planningPage.clockTimer.stop();};
    this.onShow=()=>this.tabs.onPageSelected();
@@ -10718,7 +10810,7 @@ function ablRemoveCubeTemp(path){
 
 // Make a target-centered chart independently of navigation, group views and
 // image footprints. The DSS path always goes through the verified cache.
-function ablCubePreview(manager,record,sky,keepGoing=null){
+function ablCubePreviewSource(manager,record,sky,keepGoing=null){
    const object=record.object,page=manager.finderPage;
    const settings=ablPreviewSettings(object,sky,manager.previewPreferences[sky?'sky':'dss']);
    let source;
@@ -10730,6 +10822,10 @@ function ablCubePreview(manager,record,sky,keepGoing=null){
       options.labelEdits=manager.labelLayouts.get(ablNavigationIdentity(object,null,null));
       source=manager.io.skyChart(object,ABL.chartFraming(object,true).field,settings.coverage,options);
    }else source=manager.io.finder(object,ABL.dssField(object,settings.coverage),keepGoing);
+   return source;
+}
+function ablCubePreview(manager,record,sky,keepGoing=null){
+   const source=ablCubePreviewSource(manager,record,sky,keepGoing);
    const bitmap=new Bitmap(typeof source==='string'?source:source.path);
    try{
       if(bitmap.isNull)throw Error('The preview could not be decoded.');
@@ -10881,9 +10977,9 @@ function ablLibraryLocation(a){
 
 // Recalculate just one transient curve at a time. Rasterize at a fixed
 // resolution, independent of the current view, monitor scale or cursor.
-function ablLibraryPlot(night,result,site,schedule){
-   const r=ablPlanningTarget(night,result.record);
-   r.airmass=r.curve.altitudes.map(ablRelativeAirmass);
+function ablLibraryPlot(night,result,site,schedule,current=null){
+   const r=current?{...current,record:result.record}:ablPlanningTarget(night,result.record);
+   if(!r.airmass)r.airmass=r.curve.altitudes.map(ablRelativeAirmass);
    const b=new Bitmap(1800,680);
    try{
       const g=new Graphics(b);
@@ -10954,20 +11050,66 @@ function ablReportDocumentXML(id,report,resources,title=''){
       ablLibraryDescription(title||'Observing windows and imaging sequence')+file(id+'.md',report)+
       resources.map(r=>file(r.name,r.attachment)).join('')+'</document>';
 }
-function ablReportIllustrations(manager,night,result,site,schedule,pictures,tick,store,native){
-   const entries={};
-   function add(name,caption,create){
-      tick(caption);
-      const image=create();
-      try{
-         const link=store(name,image);
-         // Width is a PixInsight extension. Keep external .md files portable.
-         return '!['+caption+']('+link+')'+(native?'{width=100%}':'');
-      }finally{image.free();}
+// Check the cached PNG before publishing it. A relabel creates a new file.
+// Unchanged bytes need no second decode, resize or render.
+function ablReportFinderBytes(manager,record){
+   const chart=ablCubePreviewSource(manager,record,true);
+   const path=typeof chart==='string'?chart:chart.path;
+   const bytes=File.readFile(path),digest=ablSHA256(bytes);
+   if(chart.reportPNG?.path===path){
+      if(chart.reportPNG.digest!==digest)throw Error('The cached Finder chart changed. Recreate the chart before exporting.');
+   }else{
+      const bitmap=new Bitmap(path);
+      try{if(bitmap.isNull)throw Error('Cannot verify the Finder chart image.');}
+      finally{bitmap.clear();}
+      if(typeof chart!=='string')chart.reportPNG={path,digest};
    }
-   if(pictures.plot)entries.plot=add('Altitude',schedule?'Altitude and filter sequence':'Altitude plot',
-      ()=>ablLibraryPlot(night,result,site,schedule));
-   if(pictures.finder)entries.finder=add('Finder_chart','Finder chart',()=>ablCubePreview(manager,result.record,true));
+   return bytes;
+}
+
+// Retain a bounded set of compressed plots for preview, Markdown and XPSM.
+// The clock conversion is a function, so include its actual block boundaries
+// in the key. Comments and the choice of other images do not affect a plot.
+function ablReportPlotBytes(manager,night,row,site,schedule){
+   const record=row.record;
+   const key=ablSHA256(ByteArray.stringToUTF8(JSON.stringify([
+      night.period,night.preferences,site,record.id,record.designation,record.name,
+      ABL.position(record.object),row.band,row.windows,row.transits,schedule,
+      schedule?.blocks.map(b=>[schedule.localClock(b.start),schedule.localClock(b.end)])
+   ])));
+   const cache=manager?(manager.reportPlots??=new Map):new Map;
+   if(cache.has(key)){
+      const bytes=cache.get(key);cache.delete(key);cache.set(key,bytes);return bytes;
+   }
+   const page=manager?.planningPage,current=page?.night===night?page.plotResult:null;
+   const image=ablLibraryPlot(night,row,site,schedule,current?.record.id===record.id?current:null);
+   const temps=[];
+   try{
+      const file=ablReportTemp(temps,'.png');
+      ablReportPNG(file,image);
+      const bytes=File.readFile(file);
+      cache.set(key,bytes);
+      let total=Array.from(cache.values()).reduce((sum,data)=>sum+data.length,0);
+      while(cache.size>16||total>16*1024*1024){
+         const first=cache.keys().next().value;
+         total-=cache.get(first).length;cache.delete(first);
+      }
+      return bytes;
+   }finally{image.free();for(const path of temps)ablRemoveCubeTemp(path);}
+}
+
+// Keep the report links identical for a preview, a portable document and
+// a library. Only the library needs live Image objects for its XISF copies.
+function ablReportIllustrations(schedule,pictures,tick,store,native){
+   const entries={};
+   function add(name,caption){
+      tick(caption);
+      const link=store(name);
+      // Width is a PixInsight extension. Keep external .md files portable.
+      return '!['+caption+']('+link+')'+(native?'{width=100%}':'');
+   }
+   if(pictures.plot)entries.plot=add('Altitude',schedule?'Altitude and filter sequence':'Altitude plot');
+   if(pictures.finder)entries.finder=add('Finder_chart','Finder chart');
    return entries;
 }
 
@@ -10982,7 +11124,7 @@ function ablExportReport(night,rows,path,scope,options,native){
    let folder='',directory='',published=false;
    // Create a fresh sibling directory only if an actual chart is produced.
    // Replacing a report must never overwrite files used by the old report.
-   const savePNG=(name,image)=>{
+   const savePNG=(name,bytes)=>{
       if(!directory){
          const token=ABL.uuid().slice(1,13);
          folder='ABL-images-'+token;
@@ -10994,22 +11136,29 @@ function ablExportReport(night,rows,path,scope,options,native){
       const file=TGFileProtection.assertOutsideInstallation(directory+'/'+name,'Report image');
       if(File.exists(file)||File.directoryExists(file))throw Error('Report image path is occupied.');
       created.push(file);
-      ablReportPNG(file,image);
+      TGFileProtection.writeFile(file,bytes,'Report image');
       return folder+'/'+name;
    };
    const illustrate=(row,index,schedule)=>{
       const tick=label=>update((index+1)+' / '+rows.length+' · '+row.record.designation+' · '+label,.85*index/rows.length);
-      return ablReportIllustrations(options.manager,night,row,options.site??night.preferences,schedule,pictures,tick,
-         (kind,image)=>{
-            const name='target-'+(index+1)+'-'+kind+'.png';
-            if(!native)return savePNG(name,image);
-            resources.push(ablReportResource(temporary,name,image));
-            return name;
-         },native);
+      return ablReportIllustrations(schedule,pictures,tick,kind=>{
+         // Ask the Finder cache for the current target's complete settings
+         // and label layout. Reuse its PNG without rasterizing a second time.
+         const bytes=kind==='Altitude'?
+            ablReportPlotBytes(options.manager,night,row,options.site??night.preferences,schedule):
+            ablReportFinderBytes(options.manager,row.record);
+         const name='target-'+(index+1)+'-'+kind+'.png';
+         if(!native&&!options.previewFiles)return savePNG(name,bytes);
+         const file=ablReportTemp(options.previewFiles??temps,'.png');
+         TGFileProtection.writeFile(file,bytes,'Temporary report image');
+         if(options.previewFiles)return File.extractName(file)+'.png';
+         resources.push({name,attachment:ablCubeAttachment(file)});
+         return name;
+      },native||!!options.previewFiles);
    };
    try{
       const text=ablPlanningMarkdown(night,rows,scope,{...options,illustrate});
-      update('Writing report…',.85);
+      update(options.previewFiles?'Preparing preview…':'Writing report…',.85);
       if(native){
          const id='ABL_Report_'+night.period.date.replace(/-/g,'_');
          const title='Observing report · '+night.period.date+' · '+night.preferences.siteName+' · '+scope;
@@ -11036,9 +11185,9 @@ function ablExportReport(night,rows,path,scope,options,native){
 
 // Keep the active plan fixed while the user can stop a batch between
 // renderings, during staging, or before the final replacement.
-class ABLReportProgress extends Dialog { constructor(manager,count,write){
+class ABLReportProgress extends Dialog { constructor(manager,count,write,preview=false){
    super(manager);
-   this.windowTitle='Export observing report';this.autoDefaultButton=false;
+   this.windowTitle=preview?'Preview observing report':'Export observing report';this.autoDefaultButton=false;
    this.sizer=new VerticalSizer;this.sizer.margin=12;this.sizer.spacing=8;
    const label=new Label(this);label.useRichText=false;label.text='Preparing '+count+' targets…';
    label.setFixedWidth(this.logicalPixelsToPhysical(460));this.sizer.add(label);
@@ -11060,11 +11209,16 @@ class ABLReportProgress extends Dialog { constructor(manager,count,write){
       return !stopped;
    };
    this.timer=new Timer(.01,false,this);
+   // updateProgress pumps the event loop. A queued timer callback must
+   // never enter the same export twice, even if the dialog is shown again.
+   let started=false;
    this.timer.onTimeout=()=>{
+      if(started)return;
+      started=true;
       if(stopped)return this.cancel();
       let success=false;
       running=true;
-      try{ablBusy(null,'Exporting observing report…',write,false);success=true;}
+      try{ablBusy(null,preview?'Preparing report preview…':'Exporting observing report…',write,false);success=true;}
       catch(e){if(!stopped&&!console.abortRequested)this.failure=e;}
       finally{running=false;}
       if(success)this.ok();else this.cancel();
@@ -11131,13 +11285,16 @@ function ablExportNightLibrary(manager,night,rows,scope,reportOptions,options,pa
          const images=new Map,resources=[];
          // The document viewer reads PNG resources. Keep the corresponding
          // editable XISF images in the tree, reusing the same rendering.
-         const illustrate=(row,index,schedule)=>ablReportIllustrations(manager,night,row,reportOptions.site??night.preferences,
-            schedule,options,tick,(name,image)=>{
+         const illustrate=(row,index,schedule)=>ablReportIllustrations(schedule,options,tick,name=>{
+            const image=name==='Altitude'?ablLibraryPlot(night,row,reportOptions.site??night.preferences,schedule):
+               ablCubePreview(manager,row.record,true);
+            try{
                const resource=ablReportResource(temporary,name+'.png',image);
                resources.push(resource);
                images.set(name,ablLibraryImage(image,id+'_'+name,temporary));
                return resource.name;
-            },true);
+            }finally{image.free();}
+         },true);
          const text=ablPlanningMarkdown(night,[result],scope,{...reportOptions,illustrate});
          const report=ablReportAttachment(temporary,text);
          parts.push({attachment:report},...resources);
