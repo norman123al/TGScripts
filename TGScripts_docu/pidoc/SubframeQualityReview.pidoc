@@ -1,7 +1,7 @@
 \documentclass{PIScriptDoc}
 \script{SubframeQualityReview}
 \keywords{WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights}
-\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.6.0.}
+\brief{Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.7.0.}
 
 \description{
 Subframe Quality Review integrates the retained registered light frames from a completed WeightedBatchPreprocessing (WBPP) run into a reviewed master light. It measures the calibrated and registered images from a completed WBPP run, identifies potentially poor subframes within each comparable group, and lets you inspect them against the best scoring subframe or the linear filter master.
@@ -816,6 +816,16 @@ Only valid guide measurements are used. Lost-star and rejected samples do not co
 Hover over a guiding column for its category, sample count, coverage, and thresholds. The selected-row details also show the guiding category or the reason it is unavailable. If an exposure is outside the loaded log coverage, add the missing continuation log and reselect the folder. Refreshing logs or changing their offset updates guiding and rankings without repeating image measurements or changing manual rejection choices.
 }
 
+\section{Session report}{
+After importing WBPP or loading the file list, click \e{Session report…} on the bottom toolbar. The preview covers all groups, including lights hidden by Review filters. Select \e{Current group only} to restrict the report to the selected group. Clear \e{Include subframe details} for a shorter summary. The preview limits detailed tables to 100 lights. Saved reports include every light in the selected scope when details are enabled.
+
+Choose \e{Save Markdown…} for editable text with pipe tables or \e{Save HTML…} for a self-contained page with links to each group and a print layout. Both exports use the same snapshot. Close and reopen the report after changing decisions or taking measurements. On PixInsight build 1729 or later, use \e{File > Open Location} to read either saved format in the integrated browser.
+
+Kept exposure reflects the current Review decisions. Moved originals have their own count. A REVIEW flag alone does not reject a light. Approved recoveries count toward the totals and show estimated scores when available. They do not affect medians or the best retained subframe. The WBPP master appears only for comparison. Missing values are shown as dashes. Before measurement the report can still record file counts, exposure and decisions.
+
+Run \e{Recommend rejection} to include the tested counts and retained SNR. A proposal is listed separately from applied decisions. For master SNR, define an object region in \e{Blink masters} and use \e{Compare SNR} to include more versions. The report reuses current results without opening images or running measurements. It omits outdated analyses. The full report also lists WBPP findings outside the registered groups and available autofocus runs. A single-group report limits autofocus starts to the group's exposure start range.
+}
+
 \section{Move rejected originals}{
 The \e{Move rejected originals} button opens a plan for all groups. Check each list and its destinations before confirming.
 
@@ -877,6 +887,8 @@ Create the reviewed master from the retained registered lights with the \e{Integ
 
 
 \section{File locations and network access}{
+Session report previews are generated in memory. The Markdown (.md) and HTML (.html) files are written only to locations you choose. Both can contain target names, file names, observing times and review decisions. Check them before sharing. The HTML report has no external dependencies and makes no network requests.
+
 File saves, temporary writes, and image move/undo operations reject locations inside the PixInsight installation. On Windows, choose direct local drive paths; network shares, substituted drive letters, symbolic links, junctions, and ambiguous device names are refused. Ordinary cloud placeholders are supported. On Linux and macOS, resolved links and directory identities are checked against the installation.
 
 On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.

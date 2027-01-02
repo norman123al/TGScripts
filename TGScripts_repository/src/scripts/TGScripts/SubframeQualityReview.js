@@ -34,7 +34,7 @@
 #feature-info Review registered WBPP lights against a filter master or the best subframe, measure field quality with optional corners, and review WBPP run-log exclusions and move marked original light files.
 #endif
 
-/* Subframe Quality Review 1.6.0 -- PixInsight 1.9.6 build 1723+, V8.
+/* Subframe Quality Review 1.7.0 -- PixInsight 1.9.6 build 1723+, V8.
  * Original implementation for the TGScripts workflow, 2026.
  * Run-log rejection marks are editable. Moving originals requires confirmation.
  * Uses native ImageAnalysis measurements, including independent regional fits.
@@ -57,7 +57,7 @@
  */
 // Release policy: PATCH for fixes/performance, MINOR for new features or
 // meaningful behavior changes, and MAJOR for incompatible changes.
-const SQR_VERSION='1.6.0';
+const SQR_VERSION='1.7.0';
 const SQR_MASTER_GROUP_PROPERTY='SubframeQualityReview:RegisteredGroup';
 const SQR_MAX_CORNER_PERCENT=40;
 const SQR_EXTINCTION_RETRY_SENSITIVITY=0.65;
@@ -7015,6 +7015,300 @@ function sqrTool(parent,resource,tip,action){
    b.toolTip=tip;if(action)b.onClick=action;return b;
 }
 function sqrButton(parent,text,fn){let b=new PushButton(parent);b.text=text;b.onClick=fn;return b;}
+
+// Session reports use the same decisions and completed results in both formats.
+// No image opens, remeasurement or implicit changes to the Review selection.
+function sqrReportNumber(value,digits=3){return Number.isFinite(value)?value.toFixed(digits):'—';}
+function sqrReportName(row){return row.recovery?.name||sqrFileName(row.registered?.path||row.original.path);}
+function sqrReportDecision(row){return row.moved?'Moved':row.reject?'Reject':'Keep';}
+function sqrReportROI(roi){return 'ROI at ('+roi[0]+', '+roi[1]+'), '+(roi[2]-roi[0])+' × '+(roi[3]-roi[1])+' px';}
+function sqrReportCounts(rows){
+   const kept=rows.filter(sqrRetainedRegistered),moved=rows.filter(r=>r.moved).length;
+   const times=kept.map(sqrExposure),unknown=times.filter(t=>!Number.isFinite(t)).length;
+   const seconds=times.reduce((sum,t)=>sum+(t||0),0);
+   return {total:rows.length,kept:kept.length,moved,rejected:rows.length-kept.length-moved,
+      review:rows.filter(sqrNeedsReview).length,recovered:rows.filter(r=>r.recovery).length,
+      masked:rows.filter(r=>r.trailBands?.length).length,measured:rows.filter(r=>r.metrics[0]?.valid).length,
+      exposure:unknown&&unknown===times.length?'—':(seconds/3600).toFixed(2)+' h'+(unknown?' + '+unknown+' unknown':'')};
+}
+function sqrReportRecommendation(session,g){
+   const cache=g.recommendationCache,r=cache?.result;
+   if(!r)return null;
+   const accepted=r.applied&&r.options.includeRejected?new Set(r.rejected):null;
+   const key=sqrRecommendationKey(g,session.options,g.recommendationSettings||r.options,!!session.guiding?.enabled,sqrFingerprint,accepted);
+   return key===cache.key?r:null;
+}
+function sqrMasterSNRContext(selectionKey,originalKey,g,roi,multiscaleSky){
+   const fwhm=g.masterRow?.metrics?.[0]?.fwhm,radius=fwhm>0?6*fwhm:16;
+   return {radius,key:JSON.stringify([selectionKey,originalKey,g.roi||[0,0,g.width,g.height],roi,radius,!!multiscaleSky])};
+}
+function sqrReportMasterSNR(session,g,masterROIs){
+   const saved=g.reportSNR,roi=masterROIs[sqrMasterROIKey(g)]?.roi;
+   if(!saved||!roi||!g.master)return null;
+   const o=session.options,selection=JSON.stringify([sqrPath(o.wbpp),sqrMasterGroupKey(o.wbpp,g)]);
+   let original;
+   try{original=JSON.stringify([g.master,sqrFingerprint(g.master)]);}catch(e){return null;}
+   if(saved.key!==sqrMasterSNRContext(selection,original,g,roi,o.multiscaleSky).key)return null;
+   const rows=[[sqrFileName(g.master),'Original',saved.original.toFixed(2),'Baseline']];
+   for(const v of saved.masters){
+      let snr;
+      try{snr=saved.versions.get(JSON.stringify([v.path,sqrFingerprint(v.path)]));}catch(e){continue;}
+      if(Number.isFinite(snr))rows.push([sqrFileName(v.path),v.label,snr.toFixed(2),sqrSNRPercent(100*(snr/saved.original-1))]);
+   }
+   return {roi,rows};
+}
+function sqrSessionReport(session,masterROIs={},focusRuns=[]){
+   const o=session.options,groups=session.groups.map((g,index)=>{
+      const rows=sqrDisplayRows(g,false),counts=sqrReportCounts(rows);
+      const exposure=sqrPositiveMetadata(g.exposure);
+      const label=(index+1)+'. '+(g.filter||'Unspecified filter')+(exposure?' · '+exposure+' s':'');
+      const best=sqrBestRow(g),mode=({rankWithoutCorners:'R1',rankWithCorners:'R2',rankCorrelated:'R3',rankOfRanks:'R4'})[g.activeRankKey];
+      return {g,label,rows,counts,best,mode,recommendation:sqrReportRecommendation(session,g),snr:sqrReportMasterSNR(session,g,masterROIs)};
+   });
+   const extra=(session.logOnly||[]).map(r=>[sqrReportName(r),sqrReportDecision(r),r.wbppReason||'—']);
+   for(const f of session.wbppLog?.findings||[])if(!f.row)extra.push([sqrFileName(f.path),'Unmatched',f.reason]);
+   const conditions=['Review worst '+o.percent+'%','Minimum '+o.minStars+' stars','Edge guard '+o.margin+'%',
+      'Selected sky indicator · '+sqrSkyScoreChoice(o).name];
+   if(o.fwhmAperture>0)conditions.push('Aperture '+o.fwhmAperture+' mm');
+   if(o.fwhmSeeing>0)conditions.push('Seeing '+o.fwhmSeeing+'″');
+   if(sqrSQMReading(o))conditions.push('SQM '+o.sqmReading.toFixed(2)+' mag/arcsec²');
+   else if(o.bortleClass)conditions.push('Bortle '+o.bortleClass);
+   return {groups,created:new Date().toISOString().slice(0,19).replace('T',' ')+' UTC',conditions,extra,focusRuns};
+}
+
+// Group statistics deliberately exclude the master and recovered lights. Use the
+// valid subset for each column, so an unavailable measurement never becomes zero.
+function sqrReportMetrics(label,rows){
+   const median=fn=>sqrMedian(rows.map(fn)),field=r=>r.metrics[0]?.valid?r.metrics[0]:null;
+   const pct=v=>Number.isFinite(v)?sqrPercent(v):'—';
+   return [label,sqrReportNumber(median(r=>r.isMaster?null:r.score)),sqrReportNumber(median(r=>field(r)?.fwhm),1),
+      sqrReportNumber(median(r=>sqrEccentricityValid(field(r))?field(r).eccentricity:null)),
+      sqrReportNumber(median(r=>field(r)?.stars),1),sqrReportNumber(median(r=>r.skyBackground),6),
+      pct(median(r=>r.relativeTransparency)),pct(median(r=>r.skyQuality))];
+}
+function sqrReportText(value){return String(value??'—').replace(/[\x00-\x1f\x7f\u2028\u2029]+/g,' ').trim()||'—';}
+function sqrReportMarkdown(value){
+   // Escape metadata even in table cells. Keep pipes and line breaks inside a single cell.
+   return sqrReportText(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+      .replace(/\|/g,'&#124;').replace(/[\\\x60*_[\]~$!]/g,'\\$&');
+}
+
+const SQR_REPORT_CSS=`
+*{box-sizing:border-box}
+body{margin:0;background:#edf2f6;color:#18324a;font:15px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1180px;margin:auto;padding:20px}
+header,section{border-radius:12px;padding:22px 26px;margin:0 0 16px}
+header{background:#152e46;color:white;border-top:4px solid #35bda3}
+header p{color:#c3d6e4;margin:0}
+header small{letter-spacing:.13em;color:#89e4d3;font-weight:600}
+h1{font-size:30px;margin:4px 0}
+h2{font-size:21px;margin:0 0 8px}
+h3{font-size:16px;margin:20px 0 6px}
+p{margin:6px 0;color:#446079}
+p,h1,h2,td{overflow-wrap:anywhere}
+section{background:white;border:1px solid #dce5ec}
+a{color:#096285;text-underline-offset:3px}
+.facts{display:flex;flex-wrap:wrap;gap:12px 30px;margin-top:18px}
+.facts span{color:#c3d6e4;font-size:13px}
+.facts b{display:block;color:white;font-size:22px}
+.scroll{overflow-x:auto;margin:10px 0}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid #dfe7ee}
+td{min-width:4.5em}
+td:first-child{min-width:2.5em}
+.decisions td:nth-child(2){min-width:15em}
+.decisions td:nth-child(3){min-width:9em}
+.decisions td:nth-child(8){min-width:7em}
+th{background:#e8eff5;white-space:nowrap;font-weight:600}
+tbody tr:nth-child(even){background:#f6f9fb}
+.keep,.reject,.moved{font-weight:600}
+.keep{color:#00694e}.reject{color:#ae3d2c}.moved{color:#785926}
+.back{float:right;font-size:13px}
+@media(max-width:700px){main{padding:8px}header,section{padding:14px}h1{font-size:24px}}
+@media print{
+ @page{size:landscape;margin:12mm}
+ body,main,header,section{background:white;color:black;padding:0;border:none;font-size:10pt}
+ header small,header p,.facts b,.facts span,p,a{color:black}
+ .facts b{font-size:14pt}.back{display:none}.scroll{overflow:visible}
+ table{font-size:9pt}th,td{white-space:normal;padding:4px 6px;min-width:0!important}
+ thead{display:table-header-group}tr{break-inside:avoid}h2,h3{break-after:avoid}
+}`;
+
+// Both writers consume the same sections and cells. Only the in-dialog preview
+// limits long per-frame tables. Exports always include every requested row.
+function sqrRenderSessionReport(report,html,only=null,details=true,preview=false){
+   const groups=report.groups.filter(item=>!only||item.g===only),rows=groups.flatMap(item=>item.rows);
+   const counts=sqrReportCounts(rows),objects=new Set;
+   let first=null,last=null;
+   for(const r of rows){
+      const name=r.original?.object||r.registered?.object;
+      if(name)objects.add(name);
+      const time=sqrAcquisitionTime(r);
+      if(time!==null){if(first===null||time<first)first=time;if(last===null||time>last)last=time;}
+   }
+   const target=objects.size>3?objects.size+' targets':objects.size?[...objects].join(', '):'Imaging session';
+   const title=target+' · Session report',stamp='Subframe Quality Review '+SQR_VERSION+' · '+report.created;
+   const facts=[['Lights',counts.total],['Kept',counts.kept],['Kept exposure',counts.exposure],
+      ['Rejected',counts.rejected],['Moved',counts.moved],['REVIEW',counts.review]];
+   const out=[],escape=html?(s=>sqrHTML(sqrReportText(s))):sqrReportMarkdown;
+   const paragraph=s=>out.push(html?'<p>'+escape(s)+'</p>':escape(s)+'\n');
+   const heading=s=>out.push(html?'<h3>'+escape(s)+'</h3>':'### '+escape(s)+'\n');
+   const section=(name,id)=>out.push(html?'</section><section id="'+id+'"><a class="back" href="#top">Overview ↑</a><h2>'+escape(name)+'</h2>':'## '+escape(name)+'\n');
+   function table(headers,data,index=false,decision=-1){
+      if(html){
+         out.push('<div class="scroll"><table'+(decision===3?' class="decisions"':'')+'><thead><tr>'+
+            headers.map(h=>'<th scope="col">'+escape(h)+'</th>').join('')+'</tr></thead><tbody>');
+         for(let j=0;j<data.length;++j)out.push('<tr>'+data[j].map((cell,i)=>{
+            const text=escape(cell),content=index&&i===0?'<a href="#group-'+j+'">'+text+'</a>':text;
+            const cls=i===decision&&['Keep','Reject','Moved'].includes(cell)?' class="'+cell.toLowerCase()+'"':'';
+            return '<td'+cls+'>'+content+'</td>';
+         }).join('')+'</tr>');
+         out.push('</tbody></table></div>');
+      }else{
+         const line=cells=>'| '+cells.map(escape).join(' | ')+' |';
+         out.push(line(headers),line(headers.map(()=>'---')));
+         for(const row of data)out.push(line(row));
+         out.push('');
+      }
+   }
+   if(html){
+      out.push('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+         '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; base-uri \'none\'; form-action \'none\'">',
+         '<title>'+escape(title)+'</title><style>'+SQR_REPORT_CSS+'</style></head><body><main id="top">',
+         '<header><small>SESSION REPORT</small><h1>'+escape(target)+'</h1><p>'+escape(stamp)+'</p>',
+         '<div class="facts">'+facts.map(([name,value])=>'<span>'+escape(name)+'<b>'+escape(value)+'</b></span>').join('')+'</div></header>',
+         '<section><h2>Review overview</h2>');
+   }else{
+      out.push('# '+escape(title)+'\n');paragraph(stamp);
+      table(facts.map(f=>f[0]),[facts.map(f=>f[1])]);
+   }
+   const utc=t=>new Date(t).toISOString().slice(0,19).replace('T',' ');
+   if(first!==null)paragraph('Exposure starts · '+utc(first)+(last===first?'':' to '+utc(last))+' UTC');
+   paragraph((only?'Current group':'All groups')+' · '+counts.measured+' measured · '+counts.recovered+' recovered · '+counts.masked+' with trail masks');
+   table(['Group','Lights','Kept','Kept exposure','Rejected','Moved','REVIEW'],groups.map(({label,counts:c})=>
+      [label,c.total,c.kept,c.exposure,c.rejected,c.moved,c.review]),true);
+   paragraph('Kept exposure follows the current decisions. REVIEW flags a light for inspection. Moved lights have a separate count. Integration may use a different selection.');
+   paragraph(report.conditions.join(' · '));
+   paragraph('Medians and best-frame selection exclude recovered lights and masters. A dash means unavailable or inapplicable.');
+   let remaining=preview?100:Infinity;
+   if(details&&rows.length>remaining)paragraph('Preview shows the first '+remaining+' lights in detail. Both saved formats include all '+rows.length+'.');
+   for(const [i,item] of groups.entries()){
+      const {g,label,rows:lights,counts:c,best,mode,recommendation:r,snr}=item;
+      section(label,'group-'+i);
+      if(g.directoryName)paragraph(g.directoryName);
+      paragraph(g.width+' × '+g.height+' px · '+(g.channels===1?'Mono':'RGB')+' · '+c.measured+' of '+c.total+' measured'+
+         (mode?' · '+mode+' score':'')+(g.reviewComplete&&!c.review?' · REVIEW complete':''));
+      if(best)paragraph('Best retained subframe · '+sqrReportName(best)+' · Score '+sqrReportNumber(best.score));
+      if(g.master)paragraph('WBPP master · '+sqrFileName(g.master));
+      const metrics=[sqrReportMetrics('All · median',g.rows),sqrReportMetrics('Kept · median',g.rows.filter(sqrRetainedRegistered))];
+      if(g.masterRow?.metrics[0]?.valid)metrics.push(sqrReportMetrics('Master',[g.masterRow]));
+      table(['Field','Score','FWHM (px)','Eccentricity','Stars','Sky brightness','Transparency','Sky quality'],metrics);
+      if(r){
+         heading('Rejection recommendation · '+(r.applied?'Applied':'Proposal'));
+         paragraph('Keep '+r.best.keep+' of '+r.rows.length+' tested · Reject '+r.rejected.length+' · '+r.scoreMode+
+            ' · Preserve '+r.options.snrPercent+'% of best tested SNR · Minimum '+r.options.minFrames+' lights'+
+            (r.options.includeRejected?' · Includes marked rejects':''));
+         paragraph(r.options.useROI?'Object SNR · '+sqrReportROI(r.options.roi):'Stellar SNR estimate');
+         table(['Keep','Reject','Kept exposure (h)','Mean score','SNR retained','Result'],r.trials.map(t=>[t.keep,r.rows.length-t.keep,
+            t.error?'—':sqrReportNumber(t.exposure/3600,2),t.error?'—':sqrReportNumber(t.score),
+            t.error?'—':sqrPercent(t.snr/r.peak),t.error?'Failed':t===r.best?'Recommended':t.snr>=r.peak*r.options.snrPercent/100?'Meets limit':'Below limit']));
+      }
+      if(snr){
+         heading('Master comparison · Object SNR');
+         paragraph(sqrReportROI(snr.roi)+' · Measured versions only');
+         table(['Master','Version','Object SNR','Change'],snr.rows);
+      }
+      if(!details||!remaining)continue;
+      const listed=lights.slice(0,remaining);remaining-=listed.length;
+      heading('Review decisions');
+      const decisions=['#','File','Start (UTC)','Decision','Flags','Rank','Score','Main issue'];
+      const proposed=r&&!r.applied?new Map(r.rows.map(row=>[row,'Keep'])):null;
+      if(proposed)for(const row of r.rejected)proposed.set(row,'Reject');
+      if(proposed)decisions.push('Proposal');
+      table(decisions,listed.map((row,j)=>{
+         const flags=[row.recovery?(row.returnedTo?'Recovered and returned':'Recovered'):'',
+            sqrNeedsReview(row)?'REVIEW':'',row.trailBands?.length?'Trail mask':''].filter(Boolean);
+         const cells=[j+1,sqrReportName(row),sqrAcquisitionText(row),sqrReportDecision(row),flags.join(' · '),
+            row[g.activeRankKey]??'—',(row.recovery&&Number.isFinite(row.score)?'≈':'')+sqrReportNumber(row.score),
+            [row.mainIssue,row.wbppReason].filter(Boolean).join(' · ')];
+         if(proposed)cells.push(proposed.get(row)||'—');
+         return cells;
+      }),false,3);
+      heading('Subframe measurements');
+      table(['#','FWHM (px)','Eccentricity','PSF signal weight','Stars','Worst corner','Trails','Mask bands'],listed.map((row,j)=>{
+         const m=row.metrics[0];
+         return [j+1,sqrReportNumber(m?.fwhm,1),sqrReportNumber(sqrEccentricityValid(m)?m.eccentricity:null),
+            sqrReportNumber(m?.signal),m?.stars,row.worstCorner,m?.trails,row.trailBands?.length||0];
+      }));
+      table(['#','Sky brightness','Transparency','Sky quality','Cloud extinction (mag)','Guide avg (″)','Guide min (″)','Guide max (″)'],
+         listed.map((row,j)=>[j+1,sqrReportNumber(row.skyBackground,6),Number.isFinite(row.relativeTransparency)?sqrPercent(row.relativeTransparency):'—',
+            Number.isFinite(row.skyQuality)?sqrPercent(row.skyQuality):'—',sqrReportNumber(row.cloudExtinction,4),
+            ...['guideAvg','guideMin','guideMax'].map(k=>sqrGuideCell(row,k))]));
+      if(listed.some(row=>row.recovery))paragraph('≈ marks an estimated score for a recovered light.');
+      if(listed.some(row=>row.guiding&&!row.guiding.scorable))paragraph('An asterisk marks partial guiding data.');
+   }
+   if(!only&&report.extra.length){
+      section('WBPP log · Outside the registered groups','wbpp');
+      paragraph('These entries are excluded from the totals.');
+      table(['Original','Status','WBPP finding'],report.extra,false,1);
+   }
+   const focus=report.focusRuns.filter(run=>Number.isFinite(run.start)&&(!only||(first!==null&&run.start>=first&&run.start<=last)));
+   if(focus.length){
+      section('Autofocus','focus');
+      table(['Start (UTC)','Final focus position','Temperature at start'],focus.map(run=>[utc(run.start),sqrFocusPositionText(run),sqrAutofocusTemperatureText(run)]));
+   }
+   if(html)out.push('</section></main></body></html>');
+   return out.join('\n')+'\n';
+}
+
+function sqrSaveSessionReport(path,format,report,only,details){
+   if(!['md','html'].includes(format)||!path.toLowerCase().endsWith('.'+format))
+      throw Error('Choose a file name ending in .'+format+'.');
+   TGFileProtection.writeTextFile(path,sqrRenderSessionReport(report,format==='html',only,details),'Session report');
+}
+class SQRSessionReportDialog extends Dialog {
+   constructor(report,current){
+      super();this.windowTitle='Session report';this.userMaximizable=true;
+      this.report=report;this.current=current;
+      const options=new HorizontalSizer;options.spacing=12;
+      this.currentOnly=new CheckBox(this);this.currentOnly.text='Current group only';
+      this.currentOnly.visible=report.groups.length>1;
+      this.currentOnly.onCheck=()=>this.refresh();
+      this.details=new CheckBox(this);this.details.text='Include subframe details';this.details.checked=true;
+      this.details.onCheck=()=>this.refresh();
+      options.add(this.currentOnly);options.add(this.details);options.addStretch();
+      this.preview=new WebView(this);this.preview.setScaledMinSize(650,300);
+      this.status=new Label(this);this.status.useRichText=false;
+      const buttons=new HorizontalSizer;buttons.spacing=8;
+      const close=sqrButton(this,'Close',()=>this.ok());close.escapeButton=true;
+      buttons.add(this.status);buttons.addStretch();
+      buttons.add(sqrButton(this,'Save Markdown…',()=>this.save('md')));
+      buttons.add(sqrButton(this,'Save HTML…',()=>this.save('html')));buttons.add(close);
+      this.sizer=new VerticalSizer;this.sizer.margin=10;this.sizer.spacing=8;
+      this.sizer.add(options);this.sizer.add(this.preview,100);this.sizer.add(buttons);
+      this.resize(Math.min(this.logicalPixelsToPhysical(1080),this.availableScreenRect.width*.9),
+                  Math.min(this.logicalPixelsToPhysical(780),this.availableScreenRect.height*.85));
+      this.refresh();
+   }
+   scope(){return this.currentOnly.checked?this.current:null;}
+   refresh(){
+      this.status.text='';this.status.toolTip='';
+      this.preview.setHTML(sqrRenderSessionReport(this.report,true,this.scope(),this.details.checked,true));
+   }
+   save(format){
+      const d=new SaveFileDialog,kind=format==='html'?'HTML':'Markdown';
+      d.caption='Save '+kind+' session report';d.filters=[[kind+' session report','*.'+format]];
+      d.defaultExtension=format;d.overwritePrompt=true;
+      d.initialPath='Subframe-review-'+this.report.created.slice(0,10)+'.'+format;
+      if(!d.execute())return;
+      try{
+         sqrSaveSessionReport(d.filePath,format,this.report,this.scope(),this.details.checked);
+         this.status.text=kind+' report saved';this.status.toolTip=sqrHTML(d.filePath);
+      }catch(e){new MessageBox(String(e),this.windowTitle,StdIcon.Error,StdButton.Ok).execute();}
+   }
+}
+
+
 class SQRObservingSiteDialog extends Dialog {
    constructor(site,required,profiles,headers=null,headersOnly=false){
       super();this.windowTitle='Observing site';this.site=site;
@@ -9164,17 +9458,20 @@ class SQRMasterBlinkPage extends Control {
       if(!roi){this.snrCache=null;label.text='';label.toolTip='';return;}
       let side='Original';
       try{
-         const group=this.objectField(),fwhm=group.masterRow?.metrics?.[0]?.fwhm;
-         const radius=fwhm>0?6*fwhm:16;
+         const group=this.objectField(),source=this.ownerDialog.group();
          const multiscaleSky=!!this.ownerDialog.measurementOptions.multiscaleSky;
-         const key=JSON.stringify([this.selectionKey,originalKey,group.roi,roi,radius,multiscaleSky]);
+         const {radius,key}=sqrMasterSNRContext(this.selectionKey,originalKey,group,roi,multiscaleSky);
          if(this.snrCache?.key!==key){
             this.snrCache=null;
             const geometry=sqrRecommendationGeometry(group,{useROI:true,roi,multiscaleSky});
-            const original=sqrMasterObjectSNR(this.refPath,geometry,radius);
-            this.snrCache={key,geometry,original,radius,versions:new Map};
+            const previous=source.reportSNR?.key===key?source.reportSNR:null;
+            const original=previous?.original??sqrMasterObjectSNR(this.refPath,geometry,radius);
+            this.snrCache={key,geometry,original,radius,versions:previous?.versions||new Map};
          }
          const original=this.snrCache.original;
+         // Keep only scalar readings and version metadata per group. The live
+         // map also receives subsequent measurements made by Compare SNR.
+         source.reportSNR={key,original,versions:this.snrCache.versions,masters:this.versions};
          this.compareSNR.enabled=true;side='Reviewed';
          const reviewed=sqrReviewedSNR(this.snrCache,this.reviewedPath,reviewedKey);
          const from=original.toFixed(2),to=reviewed.toFixed(2),change=sqrSNRPercent(100*(reviewed/original-1));
@@ -9632,6 +9929,8 @@ class SQRDialog extends Dialog {
       this.instance.onMousePress=()=>{sqrSaveInstanceOptions(this.savedOptions());this.newInstance();};
       this.calculate=sqrTool(this,':/toolbar/view-zoom.png','Measure registered frames and rank review candidates. Loads the file list on first use.',()=>this.analyze());
       this.measureCornersButton=sqrTool(this,':/icons/grid.png','Measure corners: measure the center and four corners for all groups and matched masters. Loads the file list on first use and reuses existing field and regional measurements.',()=>this.analyze(true));
+      this.reportButton=sqrButton(this,'Session report…',()=>this.showSessionReport());
+      this.reportButton.toolTip='Preview and save the current review as Markdown or HTML. No measurements will run.';
       this.recommendButton=sqrButton(this,'Recommend rejection…',()=>this.recommendRejection());
       this.rejectLowerButton=sqrTool(this,':/icons/table-arrow-down.png','Reject lower scores',()=>this.rejectLowerScores());
       this.recommendButton.toolTip='Compare SNR and sharpness for the selected group before marking recommended rejects. Optional object ROI; adjustable SNR preservation and minimum retained count.';
@@ -9654,7 +9953,7 @@ class SQRDialog extends Dialog {
       this.undoMoveButton=sqrTool(this,':/icons/undo.png','Undo moved originals. Select a moved row to restore that file, or choose a move journal to restore several files, including after reopening the script.',()=>this.restoreRejected());
       this.closeButton=sqrTool(this,':/process-interface/cancel.png','Close the review. Measurements and pending decisions are kept only while this dialog is open.',()=>this.cancel());
       this.helpButton=sqrTool(this,':/process-interface/browse-documentation.png','Open the PIDoc user guide.',sqrShowDocumentation);
-      let actions=new HorizontalSizer;actions.spacing=8;actions.add(this.instance);actions.add(this.calculate);actions.add(this.measureCornersButton);actions.add(this.recommendButton);actions.add(this.rejectLowerButton);actions.add(this.configurationButton);actions.add(this.reset);actions.addStretch();actions.add(this.trailButton);actions.add(this.masterButton);actions.add(this.moveButton);actions.add(this.undoMoveButton);actions.add(this.closeButton);actions.add(this.helpButton);
+      let actions=new HorizontalSizer;actions.spacing=8;actions.add(this.instance);actions.add(this.calculate);actions.add(this.measureCornersButton);actions.add(this.recommendButton);actions.add(this.rejectLowerButton);actions.add(this.reportButton);actions.add(this.configurationButton);actions.add(this.reset);actions.addStretch();actions.add(this.trailButton);actions.add(this.masterButton);actions.add(this.moveButton);actions.add(this.undoMoveButton);actions.add(this.closeButton);actions.add(this.helpButton);
       // The action row stays visible while the body can scroll independently.
       // Its natural minimum no longer fixes the whole window at expanded height.
       this.bodyScroll=new ScrollBox(this);this.bodyScroll.autoScroll=false;this.bodyScroll.tracking=true;
@@ -9761,6 +10060,15 @@ class SQRDialog extends Dialog {
          g.recommendationSettings={...old,...state,masterKey:key,geometry:[g.width,g.height]};
       }
       return invalidated;
+   }
+   showSessionReport(){
+      if(this.running||!this.session||this.scanRequired||!this.group())return;
+      this.running=true;
+      try{
+         const report=sqrSessionReport(this.session,this.masterROIs,this.autofocusRuns);
+         new SQRSessionReportDialog(report,this.group()).execute();
+      }catch(e){this.error(e);}
+      finally{this.running=false;}
    }
    recommendRejection(){
       if(this.running||!this.session||this.scanRequired||!this.group())return;
@@ -10210,6 +10518,7 @@ class SQRDialog extends Dialog {
    }
    updateButtons(){let ready=!!this.session&&!this.running,selected=!!this.current,original=selected&&!this.current.isMaster&&!this.current.moved;
       this.updateFileButtons();
+      this.reportButton.enabled=ready&&!this.scanRequired&&!!this.group();
       this.recommendButton.enabled=ready&&!this.scanRequired&&!!this.group()?.roi&&this.group().rows.some(r=>r.metrics[0]?.valid);
       if(this.plotInfoButton)this.plotInfoButton.enabled=!this.running&&!!this.plotInformation;
       if(this.sqmTime){this.sqmTime.enabled=this.sqmTimePicker.enabled=!this.running&&this.sqm.value>0;this.validateSQMTime();}

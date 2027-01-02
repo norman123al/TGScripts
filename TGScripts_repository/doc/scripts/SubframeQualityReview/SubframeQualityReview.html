@@ -5,7 +5,7 @@
    <title>PixInsight Reference Documentation | SubframeQualityReview</title>
    <meta name="keywords" content="WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights" />
    <meta name="author" content="" />
-   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.6.0." />
+   <meta name="description" content="Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.7.0." />
    <meta name="robots" content="INDEX,FOLLOW" />
    <meta name="generator" content="PixInsight Documentation Compiler script version 1.9.0" />
    <meta name="pidoc-document-class" content="PIScriptDoc" />
@@ -25,7 +25,7 @@
 <hr class="separator"/>
 
 <div id="brief">
-<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.6.0. <a href="#__contents__">[more]</a></p></div>
+<p>Review WBPP subframes, compare their quality, move rejected lights and return recovered exposures. User guide for version 1.7.0. <a href="#__contents__">[more]</a></p></div>
 
 <div id="keywords">
 <p><strong>Keywords:</strong> WBPP, subframe quality, review, blink, FWHM, eccentricity, PSF signal weight, sky background, autofocus, PHD2, guiding, original lights</p>
@@ -61,9 +61,10 @@
 <li class="pidoc_tocItem"><a href="#__Correlation_plot__">24&emsp;Correlation plot</a></li>
 <li class="pidoc_tocItem"><a href="#__Log_folder_timing_and_autofocus_markers__">25&emsp;Log folder, timing, and autofocus markers</a></li>
 <li class="pidoc_tocItem"><a href="#__Guiding_measurements_and_quality__">26&emsp;Guiding measurements and quality</a></li>
-<li class="pidoc_tocItem"><a href="#__Move_rejected_originals__">27&emsp;Move rejected originals</a></li>
-<li class="pidoc_tocItem"><a href="#__Common_questions__">28&emsp;Common questions</a></li>
-<li class="pidoc_tocItem"><a href="#__File_locations_and_network_access__">29&emsp;File locations and network access</a></li>
+<li class="pidoc_tocItem"><a href="#__Session_report__">27&emsp;Session report</a></li>
+<li class="pidoc_tocItem"><a href="#__Move_rejected_originals__">28&emsp;Move rejected originals</a></li>
+<li class="pidoc_tocItem"><a href="#__Common_questions__">29&emsp;Common questions</a></li>
+<li class="pidoc_tocItem"><a href="#__File_locations_and_network_access__">30&emsp;File locations and network access</a></li>
 </ul>
 </div>
 
@@ -1351,8 +1352,19 @@
    </div>
 </div>
 
+<div class="pidoc_section" id="__Session_report__">
+   <h3 class="pidoc_sectionTitle">27&emsp;Session report</h3>
+   <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Session_report', this );">[hide]</p>
+   <div id="Session_report">
+<p>After importing WBPP or loading the file list, click <em>Session report…</em> on the bottom toolbar. The preview covers all groups, including lights hidden by Review filters. Select <em>Current group only</em> to restrict the report to the selected group. Clear <em>Include subframe details</em> for a shorter summary. The preview limits detailed tables to 100 lights. Saved reports include every light in the selected scope when details are enabled.</p>
+<p>Choose <em>Save Markdown…</em> for editable text with pipe tables or <em>Save HTML…</em> for a self-contained page with links to each group and a print layout. Both exports use the same snapshot. Close and reopen the report after changing decisions or taking measurements. On PixInsight build 1729 or later, use <em>File &gt; Open Location</em> to read either saved format in the integrated browser.</p>
+<p>Kept exposure reflects the current Review decisions. Moved originals have their own count. A REVIEW flag alone does not reject a light. Approved recoveries count toward the totals and show estimated scores when available. They do not affect medians or the best retained subframe. The WBPP master appears only for comparison. Missing values are shown as dashes. Before measurement the report can still record file counts, exposure and decisions.</p>
+<p>Run <em>Recommend rejection</em> to include the tested counts and retained SNR. A proposal is listed separately from applied decisions. For master SNR, define an object region in <em>Blink masters</em> and use <em>Compare SNR</em> to include more versions. The report reuses current results without opening images or running measurements. It omits outdated analyses. The full report also lists WBPP findings outside the registered groups and available autofocus runs. A single-group report limits autofocus starts to the group's exposure start range.</p>
+   </div>
+</div>
+
 <div class="pidoc_section" id="__Move_rejected_originals__">
-   <h3 class="pidoc_sectionTitle">27&emsp;Move rejected originals</h3>
+   <h3 class="pidoc_sectionTitle">28&emsp;Move rejected originals</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Move_rejected_originals', this );">[hide]</p>
    <div id="Move_rejected_originals">
 <p>The <em>Move rejected originals</em> button opens a plan for all groups. Check each list and its destinations before confirming.</p>
@@ -1386,7 +1398,7 @@
 </div>
 
 <div class="pidoc_section" id="__Common_questions__">
-   <h3 class="pidoc_sectionTitle">28&emsp;Common questions</h3>
+   <h3 class="pidoc_sectionTitle">29&emsp;Common questions</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'Common_questions', this );">[hide]</p>
    <div id="Common_questions">
 
@@ -1459,9 +1471,10 @@
 </div>
 
 <div class="pidoc_section" id="__File_locations_and_network_access__">
-   <h3 class="pidoc_sectionTitle">29&emsp;File locations and network access</h3>
+   <h3 class="pidoc_sectionTitle">30&emsp;File locations and network access</h3>
    <p class="pidoc_sectionToggleButton" onclick="pidoc_toggleSection( 'File_locations_and_network_access', this );">[hide]</p>
    <div id="File_locations_and_network_access">
+<p>Session report previews are generated in memory. The Markdown (.md) and HTML (.html) files are written only to locations you choose. Both can contain target names, file names, observing times and review decisions. Check them before sharing. The HTML report has no external dependencies and makes no network requests.</p>
 <p>File saves, temporary writes, and image move/undo operations reject locations inside the PixInsight installation. On Windows, choose direct local drive paths; network shares, substituted drive letters, symbolic links, junctions, and ambiguous device names are refused. Ordinary cloud placeholders are supported. On Linux and macOS, resolved links and directory identities are checked against the installation.</p>
 <p>On Windows, file protection runs the operating system utility mountvol.exe from the Windows System32 directory, using the read-only /L option to identify volumes and reject alternate drive mappings. It does not change mounts, request administrator privileges, process images, or use a command shell.</p>
 <p>Replacing a text or data file briefly creates verified .tgscripts-write- and .tgscripts-recovery- files with unique names beside that file. The outside directory entry is replaced without writing through a pre-existing hard link. Successful operations remove these temporary files. If restoration fails, the error identifies the retained recovery file; keep it until the previous contents have been recovered.</p>
@@ -1478,7 +1491,7 @@
 <hr class="separator"/>
 
 <div id="footer">
-   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2027-01-02 19:25:43 UTC</p>
+   <p>Generated by the PixInsight Documentation Compiler script version 1.9.0 on 2027-01-02 19:40:47 UTC</p>
 </div>
 <br/>
 <br/>
